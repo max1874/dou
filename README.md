@@ -1,21 +1,91 @@
-# Dou
+<h1 align="center">Dou</h1>
 
-A personal agent for your Markdown workspace. Dou can keep chatting while separate workers look up your notes.
+<p align="center"><strong>A personal agent for your Markdown workspace.</strong><br>
+Keep chatting while Dou looks things up.</p>
 
-Dou runs directly on Node.js 22.18+ (22 LTS) or 24+. It needs no package installation or build step. From this checkout, install the command:
+<p align="center">
+  <code>TypeScript</code> · <code>Node.js</code> · <code>Read-only workspace</code>
+</p>
+
+---
+
+Open a terminal in `~/AI` and run `dou`. Ask about your notes, then move on to the next question. Dou keeps the conversation going and posts the lookup result when it’s ready, with the paths it actually read.
+
+```text
+$ cd ~/AI && dou
+
+你 › 我把唤起 Raycast 的快捷键设成了什么？
+Dou #1 · 正在后台查阅，可以继续聊。
+
+你 › 等它查的时候，给我讲一句海獭冷笑话。
+Dou › 海獭把贝壳抱得很紧，因为那是它的存款。
+
+Dou #1 · 已完成
+连按两下 ⌘。来源：Guides/Mac快捷键.md
+实际读取：AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Mac快捷键.md
+```
+
+<sub>Illustrative session. The lookup runs while the conversation continues.</sub>
+
+## Quick start
+
+Dou runs directly on **Node.js 22.18+ (22 LTS) or 24+**. There’s no dependency install or build step.
+
+From the repository checkout, set `DOU_API_KEY` in your environment for DeepSeek Flash, then run:
+
+```sh
+./bin/dou --workspace ~/AI
+```
+
+The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. Dou reads those first, follows the relevant directory index, and links back to the source note.
+
+<details>
+<summary>Install the shorter <code>dou</code> command</summary>
+
+From the repository checkout:
 
 ```sh
 mkdir -p ~/.local/lib/dou-agent ~/.local/bin
 cp -R package.json bin src ~/.local/lib/dou-agent/
 ln -sf ~/.local/lib/dou-agent/bin/dou ~/.local/bin/dou
-cd ~/AI
-dou
 ```
 
-You can also run `./bin/dou --workspace ~/AI` from the checkout.
+With `~/.local/bin` on your `PATH`, open any workspace and run `dou`. Rerun the copy command to update an installed copy.
 
-Set `DOU_API_KEY` in the program's environment for the default DeepSeek Flash endpoint. To use another Chat Completions compatible endpoint, set `DOU_BASE_URL` (including any `/v1` prefix) and `DOU_MODEL`. A localhost endpoint can omit the key. The model sees recent dialogue for chat and, for each lookup, the task brief, workspace rules, indexes, and retrieved note excerpts.
+</details>
 
-Ask a normal question to chat, or ask about your own notes to start a numbered lookup. You can keep chatting while a lookup runs. Dou posts each result with the paths it actually read, and can discuss the two latest completed lookups from the current conversation. Use `/tasks` to see recent tasks and `/stop 1` to cancel task 1. `/new` clears the chat context without stopping existing tasks; `/quit` cancels outstanding lookups and exits. Chat and task state are in memory.
+## In the terminal
 
-The router owns conversation history and can submit, but cannot run, a lookup. Each worker gets a standalone brief and follows AGENTS.md and INDEX.md to the source in its own model conversation. Workers can only read Markdown and text within the workspace. Dou runs up to two lookups at once and delivers the results as completion events. The [Super-agent design and prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) informed that separation.
+| Command | What it does |
+| --- | --- |
+| `/tasks` | Show recent lookups and their status. |
+| `/stop 1` | Cancel lookup #1. |
+| `/new` | Start a fresh conversation while existing lookups continue. |
+| `/quit` | Cancel outstanding lookups and exit. |
+
+## How it works
+
+```mermaid
+flowchart LR
+    Terminal["Terminal · dou"] --> Router["Router · chat"]
+    Router -->|Stream replies| Terminal
+    Router -->|Delegate a lookup| Tasks["Task manager"]
+    Tasks --> Worker["Worker · independent context"]
+    Worker <-->|Read notes| Workspace["Markdown workspace"]
+    Worker -->|Answer and source paths| Tasks
+    Tasks -->|Post result| Terminal
+```
+
+The **router** keeps recent dialogue and decides whether to reply or delegate. It has no file tools. Each **worker** gets its own brief and can only read Markdown and text inside the workspace. Dou can run two lookups at once and use recent results to answer follow-ups.
+
+Chat and task state live in the running process. Always-on execution, restart recovery, and Feishu are outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
+
+## Model configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `DOU_API_KEY` | API key for your provider. Optional for localhost. |
+| `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
+| `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
+
+The configured provider receives recent dialogue for chat. For a lookup, it receives the task brief, the workspace rules and index, and the excerpts the worker reads.
