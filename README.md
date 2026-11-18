@@ -72,6 +72,8 @@ The **router** keeps recent dialogue and decides whether to reply or delegate. E
 
 The Swift background app supervises the TypeScript service. Chat history and recent tasks are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
+See [Architecture](docs/architecture.md) and [Verification](docs/verification.md) for module boundaries and acceptance scenarios.
+
 ## Model configuration
 
 | Variable | Purpose |

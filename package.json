@@ -2,5 +2,7 @@
   "name": "dou-agent",
   "private": true,
   "type": "module",
-  "engines": { "node": "^22.18.0 || >=24.0.0" }
+  "engines": { "node": "^22.18.0 || >=24.0.0" },
+  "scripts": { "lint": "node scripts/lint-architecture.mjs" },
+  "devDependencies": { "typescript": "5.9.3" }
 }
