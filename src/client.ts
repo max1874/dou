@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { openSync, closeSync, constants } from "node:fs";
+import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,6 +15,17 @@ const prompt = "\n你 › ";
 const print = (text: string) => process.stdout.write(text);
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/gu, "");
 
+async function configuredLauncher(path: string) {
+  if (process.env.DOU_API_KEY || process.env.DOU_BASE_URL || process.env.DOU_MODEL) return false;
+  try {
+    await access(path, constants.X_OK);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 async function attach(place: Location) {
   const tryConnect = async () => {
     try {
@@ -25,16 +37,18 @@ async function attach(place: Location) {
   const live = await tryConnect();
   if (live) return live;
 
-  new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
+  const useLauncher = await configuredLauncher(place.launcher);
+  if (!useLauncher) new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
   const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou.app");
   const executable = join(app, "Contents/MacOS/Dou");
   const script = fileURLToPath(new URL("./client.ts", import.meta.url));
+  const hostArgs = [place.state, process.execPath, script, place.workspace];
   const log = join(place.state, "host.log");
   const fd = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
   let exit: number | null | undefined;
   let failure: Error | undefined;
   try {
-    const host = spawn(executable, [place.state, process.execPath, script, place.workspace], {
+    const host = spawn(useLauncher ? place.launcher : executable, useLauncher ? [executable, ...hostArgs] : hostArgs, {
       detached: true,
       stdio: ["ignore", fd, fd],
       env: Object.fromEntries(
@@ -48,17 +62,19 @@ async function attach(place: Location) {
   } finally {
     closeSync(fd);
   }
-  for (let attempt = 0; attempt < 60; attempt++) {
+  const deadline = performance.now() + (useLauncher ? 30_000 : 6_000);
+  while (performance.now() < deadline) {
     const live = await tryConnect();
     if (live) return live;
     if (failure) {
-      if ((failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou.app，请先运行 ./bin/install-macos。");
+      if (!useLauncher && (failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou.app，请先运行 ./bin/install-macos。");
       throw failure;
     }
     if (exit !== undefined && exit !== 0) break;
     await delay(100);
   }
-  throw new Error("Dou 后台服务没能启动。启动日志：" + log);
+  const action = useLauncher ? "Dou 未能通过本机启动器启动。" : "Dou 后台服务没能启动。";
+  throw new Error(action + " 启动日志：" + log);
 }
 
 async function terminal(place: Location) {

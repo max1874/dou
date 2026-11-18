@@ -8,6 +8,7 @@ import type { Socket } from "node:net";
 export async function location(directory: string) {
   const workspace = await realpath(directory);
   const key = createHash("sha256").update(workspace).digest("hex").slice(0, 20);
+  const launcher = join(homedir(), ".config/dou", key, "start-host");
   const base = process.env.DOU_STATE_DIR || join(homedir(), ".local/state/dou");
   const state = join(base, key);
   await mkdir(base, { recursive: true, mode: 0o700 });
@@ -22,7 +23,7 @@ export async function location(directory: string) {
   if (process.platform === "darwin" && Buffer.byteLength(socket) > 103) {
     throw new Error("Dou 状态目录路径过长，请用 DOU_STATE_DIR 指定较短的目录。");
   }
-  return { workspace, state, socket };
+  return { workspace, state, socket, launcher };
 }
 
 export type Location = Awaited<ReturnType<typeof location>>;

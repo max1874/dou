@@ -80,4 +80,11 @@ The Swift background app supervises the TypeScript service. Chat history and rec
 | `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
 | `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
 
-The service inherits provider settings when it starts. Reconnecting requires no key while the service is running; a fresh start needs the provider settings again. Keys are not written into the workspace state. The configured provider receives recent dialogue for chat and the relevant rules, indexes, and excerpts for a lookup.
+The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue for chat and the relevant rules, indexes, and excerpts for a lookup.
+
+<details>
+<summary>Load credentials automatically on cold start</summary>
+
+For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-host`. The ID is the first 20 hex characters of the SHA-256 hash of the workspace's canonical absolute path, also used in its state directory. The launcher receives the host executable and its arguments; have your credential manager inject `DOU_API_KEY` and execute that command without printing the key. Dou only uses the launcher when no service is running and no `DOU_API_KEY`, `DOU_BASE_URL`, or `DOU_MODEL` is set.
+
+</details>
