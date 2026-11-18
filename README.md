@@ -5,7 +5,7 @@ A small terminal agent with its own streaming conversation loop and a read tool 
 Use Go 1.25 or newer to build it, then start it from the directory with your `AGENTS.md` and `INDEX.md`.
 
 ```sh
-cd ~/Projects/Repo/dou
+cd ~/Projects/Repo/dou-agent
 go build -o ~/.local/bin/dou .
 cd ~/AI
 dou

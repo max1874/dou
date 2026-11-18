@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/max1874/dou/internal/agent"
+	"github.com/max1874/dou-agent/internal/agent"
 )
 
 func main() {
