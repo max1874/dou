@@ -4,7 +4,7 @@
 Keep chatting while Dou works in the background.</p>
 
 <p align="center">
-  <code>TypeScript</code> · <code>Node.js</code> · <code>Runs locally</code>
+  <code>TypeScript</code> · <code>Node.js</code>
 </p>
 
 ---
@@ -14,18 +14,18 @@ Dou keeps the conversation moving while it works on separate tasks. Today, you c
 ```text
 $ cd ~/AI && dou
 
-你 › 我把唤起 Raycast 的快捷键设成了什么？
-Dou #1 · 正在后台查阅，可以继续聊。
+You › What shortcut did I set for opening Raycast?
+Dou #1 · Looking it up in the background. You can keep chatting.
 
-你 › 等它查的时候，给我讲一句海獭冷笑话。
-Dou › 海獭把贝壳抱得很紧，因为那是它的存款。
+You › While you look that up, tell me a sea otter joke.
+Dou › Why did the otter hold on to its shells? Those were its savings.
 
-Dou #1 · 已完成
-连按两下 ⌘。来源：Guides/Mac快捷键.md
-实际读取：AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Mac快捷键.md
+Dou #1 · Done
+Press ⌘ twice. Source: Guides/Keyboard Shortcuts.md
+Files read: AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Keyboard Shortcuts.md
 ```
 
-<sub>Illustrative session. The lookup runs while the conversation continues.</sub>
+<sub>Illustrative session. Terminal labels are translated for this example.</sub>
 
 ## Quick start
 
@@ -71,12 +71,12 @@ flowchart LR
     Router -->|Stream replies| Terminal
     Router -->|Delegate a lookup| Tasks["Task manager"]
     Tasks --> Worker["Worker · independent context"]
-    Worker <-->|Read notes| Workspace["Markdown workspace"]
+    Worker <-->|Look up notes| Workspace["Local files"]
     Worker -->|Answer and source paths| Tasks
     Tasks -->|Post result| Terminal
 ```
 
-The **router** keeps recent dialogue and decides whether to reply or delegate. It has no file tools. Each **worker** gets its own brief and can only read Markdown and text inside the workspace. Dou can run two lookups at once and use recent results to answer follow-ups.
+The **router** keeps recent dialogue and decides whether to reply or delegate. Each **worker** gets its own brief and a separate conversation with the model. Dou can run two lookups at once and use recent results to answer follow-ups. The lookup tool reads Markdown and text files inside the workspace without modifying them.
 
 Chat and task state live in the running process. Always-on execution, restart recovery, and Feishu are outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
