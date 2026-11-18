@@ -30,6 +30,8 @@ type Chunk = {
   }[];
 };
 
+const retryDelays = [1_000, 2_000, 4_000];
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -64,22 +66,40 @@ export class Model {
     this.#key = key;
   }
 
+  // Nothing has reached the caller yet, so a rate limit, a server error or a dropped connection is safe to send again.
+  async #send(signal: AbortSignal, body: string) {
+    for (let attempt = 0; ; attempt++) {
+      let failure: unknown;
+      try {
+        const response = await fetch(this.#endpoint, {
+          method: "POST",
+          signal,
+          redirect: "manual",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+            ...(this.#key ? { Authorization: "Bearer " + this.#key } : {}),
+          },
+          body,
+        });
+        if (![408, 429].includes(response.status) && response.status < 500) return response;
+        await response.body?.cancel();
+        failure = new Error("model endpoint returned HTTP " + response.status);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        failure = error;
+      }
+      if (attempt === retryDelays.length) throw failure;
+      await pause(retryDelays[attempt]!, signal);
+    }
+  }
+
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}) {
     const request = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
-    const response = await fetch(this.#endpoint, {
-      method: "POST",
-      signal: request,
-      redirect: "manual",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-        ...(this.#key ? { Authorization: "Bearer " + this.#key } : {}),
-      },
-      body: JSON.stringify({
-        model: this.#name, messages, tools, stream: true, max_tokens: 1200,
-        ...(this.#deepseek ? { thinking: { type: "disabled" } } : {}),
-      }),
-    });
+    const response = await this.#send(request, JSON.stringify({
+      model: this.#name, messages, tools, stream: true, max_tokens: 1200,
+      ...(this.#deepseek ? { thinking: { type: "disabled" } } : {}),
+    }));
     if (response.status !== 200 || !response.body) {
       await response.body?.cancel();
       throw new Error("model endpoint returned HTTP " + response.status);
@@ -117,6 +137,12 @@ export class Model {
     return { content, calls };
   }
 }
+
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) return reject(signal.reason);
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+});
 
 async function* serverEvents(stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader();

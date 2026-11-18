@@ -5,14 +5,13 @@ import { once } from "node:events";
 import { Router, Tasks } from "./agent.ts";
 import type { Task } from "./agent.ts";
 import { errorMessage, Model } from "./model.ts";
-import { Workspace } from "./workspace.ts";
+import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Location } from "./local.ts";
 
 function taskResult(task: Task) {
-  return `Dou #${task.id} · ${task.status}\n${task.result}` +
-    task.citations.map(({ path, line, quote }) => `\n原文 ${path}:${line} 「${quote}」`).join("") +
+  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
 }
 
@@ -36,7 +35,7 @@ export async function serve(location: Location) {
   const tasks = new Tasks(workspace, model, store, task => {
     for (const client of clients) write(client, { type: "result", text: taskResult(task) });
   }, fail);
-  const router = new Router(model, tasks, store);
+  const router = new Router(model, tasks, store, workspace);
   let turn: { client: Socket; id: number; controller: AbortController } | undefined;
   let fatal: unknown;
   let closing = false;
@@ -80,11 +79,11 @@ export async function serve(location: Location) {
       turn = { client, id, controller };
       let streamed = false;
       try {
-        const task = await router.reply(controller.signal, line, text => {
+        const { task, citations } = await router.reply(controller.signal, line, text => {
           send((streamed ? "" : "Dou › ") + text);
           streamed = true;
         });
-        if (streamed) send("\n");
+        if (streamed) send(cited(citations) + "\n");
         if (task) send(`Dou #${task.id} · 正在后台查阅，可以继续聊。\n`);
       } catch (error) {
         if (error instanceof StateError) throw error;

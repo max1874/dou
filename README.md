@@ -69,7 +69,7 @@ flowchart LR
     Tasks -->|Post result| Terminal
 ```
 
-The **router** keeps recent dialogue and decides whether to reply or delegate. Each **worker** gets its own brief and a separate conversation with the model. Dou can run two lookups at once and use recent results to answer follow-ups. The lookup tool reads Markdown and text files inside the workspace without modifying them.
+The **router** keeps recent dialogue and decides whether to reply or delegate. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it can look back at earlier lookups. Each **worker** gets your message, the router's brief and a separate conversation with the model. Dou can run two lookups at once. The lookup tool reads Markdown and text files inside the workspace without modifying them.
 
 The Swift background app supervises the TypeScript service. Chat history and recent tasks are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
@@ -83,7 +83,7 @@ See [Architecture](docs/architecture.md) and [Verification](docs/verification.md
 | `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
 | `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
 
-The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue for chat and the relevant rules, indexes, and excerpts for a lookup.
+The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue and the workspace's root `AGENTS.md` and `INDEX.md` with every chat message, and the relevant rules, indexes, and excerpts for a lookup.
 
 <details>
 <summary>Load credentials automatically on cold start</summary>
