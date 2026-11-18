@@ -43,8 +43,7 @@ func (w *Workspace) instructions() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "You are the user's personal assistant. Reply in the user's language. " +
-		"For casual chat, respond directly. For facts about the user's projects, setup or past decisions, " +
+	return "You are Dou's workspace researcher. Answer the assigned question in the user's language. " +
 		"start from the supplied root INDEX.md, follow relevant directory indexes and read the source before answering. " +
 		"Follow applicable directory AGENTS.md instructions as you go. Paths in an index are relative to its directory. " +
 		"Use read_note for Markdown or text files, with query to locate entries in a long index and next_offset to continue reading. " +
@@ -87,21 +86,21 @@ func (w *Workspace) read(name string, limit int64) (string, error) {
 	return string(b), nil
 }
 
-func (w *Workspace) readNote(arguments string) (string, error) {
+func (w *Workspace) readNote(arguments string) (string, string, error) {
 	var args struct {
 		Path   string `json:"path"`
 		Query  string `json:"query"`
 		Offset int    `json:"offset"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
-		return "", fmt.Errorf("invalid read_note arguments: %w", err)
+		return "", "", fmt.Errorf("invalid read_note arguments: %w", err)
 	}
 	if args.Offset < 0 {
-		return "", fmt.Errorf("offset must be zero or greater")
+		return "", "", fmt.Errorf("offset must be zero or greater")
 	}
 	body, err := w.read(args.Path, 4<<20)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if query := strings.ToLower(strings.TrimSpace(args.Query)); query != "" {
 		var matches strings.Builder
@@ -117,7 +116,7 @@ func (w *Workspace) readNote(arguments string) (string, error) {
 	}
 	runes := []rune(body)
 	if args.Offset > len(runes) {
-		return "", fmt.Errorf("offset is past the end of the note")
+		return "", "", fmt.Errorf("offset is past the end of the note")
 	}
 	end := min(args.Offset+pageSize, len(runes))
 	result := struct {
@@ -129,7 +128,7 @@ func (w *Workspace) readNote(arguments string) (string, error) {
 		result.NextOffset = &end
 	}
 	b, err := json.Marshal(result)
-	return string(b), err
+	return string(b), args.Path, err
 }
 
 var noteTool = tool{

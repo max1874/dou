@@ -84,7 +84,7 @@ func NewModel(base, name, key string) (*Model, error) {
 	}, nil
 }
 
-func (m *Model) complete(ctx context.Context, messages []message, emit func(string)) (message, error) {
+func (m *Model) complete(ctx context.Context, messages []message, tools []tool, emit func(string)) (message, error) {
 	data := struct {
 		Model     string          `json:"model"`
 		Messages  []message       `json:"messages"`
@@ -92,7 +92,7 @@ func (m *Model) complete(ctx context.Context, messages []message, emit func(stri
 		Stream    bool            `json:"stream"`
 		MaxTokens int             `json:"max_tokens"`
 		Thinking  json.RawMessage `json:"thinking,omitempty"`
-	}{Model: m.name, Messages: messages, Tools: []tool{noteTool}, Stream: true, MaxTokens: 1200}
+	}{Model: m.name, Messages: messages, Tools: tools, Stream: true, MaxTokens: 1200}
 	if m.deepseek {
 		data.Thinking = json.RawMessage(`{"type":"disabled"}`)
 	}

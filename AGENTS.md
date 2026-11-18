@@ -1,5 +1,5 @@
 # Dou
 
-The user-facing outcomes are a continued conversation in the terminal and an answer about the user's workspace that follows its instructions and cites the original note. Verify both by running the CLI from a workspace against a configured model. For a lookup, check the cited note itself for the claimed fact. A substitute model can check the streaming and file exchange, but cannot establish answer quality or model latency.
+The user-facing outcomes are a continued conversation in the terminal and a workspace answer with its original source, delivered while the user can keep chatting. Verify the ordering by holding a worker open through a successful foreground reply, then check the cited note itself for the claimed fact. A substitute model can check the ordering, role boundaries, and file exchange. A live model is needed to verify routing and answer quality.
 
-Keep the terminal I/O separate from the conversation loop. Read the workspace's AGENTS.md and INDEX.md, follow their links to relevant notes, and keep previous tool output out of subsequent turns. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
+Keep the terminal separate from the router and workers. The router owns chat history and can delegate; only workers can read notes. Each worker starts with its own brief, AGENTS.md and INDEX.md. Record the paths actually read. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.

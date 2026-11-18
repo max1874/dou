@@ -3,81 +3,60 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
 const (
-	maxHistoryBytes = 24 << 10
-	maxInputBytes   = 12 << 10
-	maxModelSteps   = 8
+	maxInputBytes = 12 << 10
+	maxModelSteps = 8
 )
 
-type Chat struct {
-	workspace *Workspace
-	model     *Model
-	history   []message
-}
-
-func NewChat(workspace *Workspace, model *Model) *Chat {
-	return &Chat{workspace: workspace, model: model}
-}
-
-func (c *Chat) Reset() { c.history = nil }
-
-func (c *Chat) Reply(ctx context.Context, prompt string, emit func(string)) error {
+func validatePrompt(prompt string) error {
 	if strings.TrimSpace(prompt) == "" || len(prompt) > maxInputBytes {
 		return fmt.Errorf("请发送一条不超过 12 KiB 的非空消息")
 	}
-	instructions, err := c.workspace.instructions()
-	if err != nil {
-		return err
-	}
-	user := message{Role: "user", Content: prompt}
-	messages := append([]message{{Role: "system", Content: instructions}}, c.history...)
-	messages = append(messages, user)
+	return nil
+}
 
+func research(ctx context.Context, workspace *Workspace, model *Model, brief string) (string, []string, error) {
+	instructions, err := workspace.instructions()
+	if err != nil {
+		return "", nil, err
+	}
+	sources := []string{"AGENTS.md", "INDEX.md"}
+	messages := []message{{Role: "system", Content: instructions}, {Role: "user", Content: brief}}
 	for step := 0; step < maxModelSteps; step++ {
-		reply, err := c.model.complete(ctx, messages, emit)
+		reply, err := model.complete(ctx, messages, []tool{noteTool}, func(string) {})
 		if err != nil {
-			return err
+			return "", sources, err
 		}
 		if len(reply.ToolCalls) == 0 {
 			if strings.TrimSpace(reply.Content) == "" {
-				return fmt.Errorf("模型没有返回正文")
+				return "", sources, fmt.Errorf("模型没有返回正文")
 			}
-			c.history = append(c.history, user, reply)
-			keep := len(c.history)
-			bytes := 0
-			for keep >= 2 && len(c.history)-keep < 12 {
-				bytes += len(c.history[keep-2].Content) + len(c.history[keep-1].Content)
-				if bytes > maxHistoryBytes {
-					break
-				}
-				keep -= 2
-			}
-			c.history = append([]message(nil), c.history[keep:]...)
-			return nil
+			return reply.Content, sources, nil
 		}
 		if step+1 == maxModelSteps {
 			break
 		}
-		if reply.Content != "" {
-			emit("\n")
-		}
 		messages = append(messages, reply)
 		for _, call := range reply.ToolCalls {
 			if err := ctx.Err(); err != nil {
-				return err
+				return "", sources, err
 			}
 			result := "Unknown tool."
 			if call.Function.Name == noteTool.Function.Name && call.Type == "function" {
-				result, err = c.workspace.readNote(call.Function.Arguments)
+				var path string
+				result, path, err = workspace.readNote(call.Function.Arguments)
 				if err != nil {
 					result = err.Error()
+				} else if !slices.Contains(sources, path) {
+					sources = append(sources, path)
 				}
 			}
 			messages = append(messages, message{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 	}
-	return fmt.Errorf("这轮查阅次数已达上限，请把问题缩小一些")
+	return "", sources, fmt.Errorf("这轮查阅次数已达上限，请把问题缩小一些")
 }
