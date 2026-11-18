@@ -12,6 +12,7 @@ import type { Command, Location } from "./local.ts";
 
 function taskResult(task: Task) {
   return `Dou #${task.id} · ${task.status}\n${task.result}` +
+    task.citations.map(({ path, line, quote }) => `\n原文 ${path}:${line} 「${quote}」`).join("") +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
 }
 

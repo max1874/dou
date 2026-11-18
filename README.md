@@ -9,7 +9,7 @@ Keep chatting while Dou works in the background.</p>
 
 ---
 
-Dou keeps the conversation moving while it works on separate tasks. Today, you can run it from your terminal and ask it to look things up in your local files. It posts the answer when it’s ready, along with the paths it actually read.
+Dou keeps the conversation moving while it works on separate tasks. Today, you can run it from your terminal and ask it to look things up in your local files. It posts the answer when it’s ready, with the quoted source lines and the paths it actually read.
 
 ```text
 $ cd ~/AI && dou
@@ -21,7 +21,8 @@ You › While you look that up, tell me a sea otter joke.
 Dou › Why did the otter hold on to its shells? Those were its savings.
 
 Dou #1 · Done
-Press ⌘ twice. Source: Guides/Keyboard Shortcuts.md
+Press ⌘ twice.
+Source Guides/Keyboard Shortcuts.md:13 “Open Raycast: press ⌘ twice”
 Files read: AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Keyboard Shortcuts.md
 ```
 
@@ -41,7 +42,7 @@ With `~/.local/bin` on your `PATH`, set `DOU_API_KEY` in your environment for De
 cd ~/AI && dou
 ```
 
-The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A lookup follows the relevant directory index and cites the source note.
+The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A lookup follows the relevant directory index and quotes the source note. Dou finds each quotation in the note itself and shows that line number instead of trusting one the model wrote.
 
 ## In the terminal
 

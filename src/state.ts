@@ -23,6 +23,7 @@ export function openState(directory: string, workspace: string) {
     state = { version: 1, workspace, history: [], afterID: 0, nextID: 0, tasks: [] };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
+  for (const task of state.tasks) task.citations ??= [];
   return {
     value: state,
     save() {

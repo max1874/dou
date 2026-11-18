@@ -23,7 +23,7 @@ Record the concrete failure and the observation that should have caught it. Repr
 | Failure | What let it through | Guard |
 | --- | --- | --- |
 | A successful isolated run did not mean plain `dou` could cold-start. An ordinary terminal got `set DOU_API_KEY or select a local model endpoint`. | The earlier real run injected credentials and stopped its isolated service. It did not exercise the user's cold-start entry point. | **V5**, with the installed command, empty service state and no injected provider variables. The machine launcher now supplies credentials. |
-| A recovered lookup returned the correct shortcut but cited line 37 instead of line 30. | The read trace proved which file was opened. It did not prove that a line number in the model's prose matched the file. | **V2** now treats a wrong line as failure. A reader-owned citation span and a repeatable runtime check are follow-up work, not implemented by lint. |
+| A recovered lookup returned the correct shortcut but cited line 37 instead of line 30. | The read trace proved which file was opened. It did not prove that a line number in the model's prose matched the file. | The worker now submits a quotation with `cite_note`; the workspace accepts it only from a note read in that task, where it occurs on exactly one line, and renders that line. A missing, invented or ambiguous quotation is rejected. **V2** with a substitute model checks the rejections and the rendered line against `grep -n`; a live run checks that the model calls the tool. |
 
 ## Static check
 

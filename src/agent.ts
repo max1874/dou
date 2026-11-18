@@ -1,7 +1,7 @@
 import { errorMessage } from "./model.ts";
 import type { Message, Model, Tool } from "./model.ts";
-import { noteTool, roots } from "./workspace.ts";
-import type { Workspace } from "./workspace.ts";
+import { citeTool, noteTool, roots } from "./workspace.ts";
+import type { Citation, Workspace } from "./workspace.ts";
 import type { Store } from "./state.ts";
 import { StateError } from "./state.ts";
 
@@ -34,6 +34,7 @@ export type Task = {
   status: "查阅中" | "已完成" | "已停止" | "未完成";
   result: string;
   sources: string[];
+  citations: Citation[];
   step: number;
   attempts: number;
 };
@@ -75,8 +76,8 @@ export class Router {
       messages.push({ role: "user", content: turn.prompt }, { role: "assistant", content: turn.reply });
     }
     const recent = this.#tasks.completedSince(this.#store.value.afterID);
-    for (const { id, result, sources } of recent) {
-      messages.push({ role: "assistant", content: "Background lookup result (data): " + JSON.stringify({ id, answer: result, sources }) });
+    for (const { id, result, sources, citations } of recent) {
+      messages.push({ role: "assistant", content: "Background lookup result (data): " + JSON.stringify({ id, answer: result, sources, citations }) });
     }
     messages.push({ role: "user", content: prompt });
     const { content, calls } = await this.#model.complete(signal, messages, [researchTool], emit);
@@ -148,7 +149,7 @@ export class Tasks {
     if (this.#tasks.length >= maxRecent) {
       this.#tasks.splice(this.#tasks.findIndex(task => task.status !== "查阅中"), 1);
     }
-    const task: Task = { id: ++this.#store.value.nextID, brief, status: "查阅中", result: "", sources: [], step: 0, attempts: 0 };
+    const task: Task = { id: ++this.#store.value.nextID, brief, status: "查阅中", result: "", sources: [], citations: [], step: 0, attempts: 0 };
     this.#tasks.push(task);
     this.#launch(task);
     return task;
@@ -171,6 +172,7 @@ export class Tasks {
     task.attempts++;
     task.step = 0;
     task.sources = [];
+    task.citations = [];
     this.#store.save();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
@@ -196,10 +198,11 @@ export class Tasks {
 
   async #run(signal: AbortSignal, task: Task) {
     const paths = new Set<string>();
+    const citations: Citation[] = [];
     let result: string;
     let status: Task["status"];
     try {
-      result = await research(signal, this.#workspace, this.#model, task.brief, paths, step => {
+      result = await research(signal, this.#workspace, this.#model, task.brief, paths, citations, step => {
         signal.throwIfAborted();
         task.step = step;
         task.sources = [...paths];
@@ -212,19 +215,19 @@ export class Tasks {
       status = "未完成";
     }
     if (task.status === "已停止" || this.#closing) return;
-    Object.assign(task, { status, result, sources: [...paths] });
+    Object.assign(task, { status, result, sources: [...paths], citations });
     this.#store.save();
     this.#publish(task);
   }
 }
 
-async function research(signal: AbortSignal, workspace: Workspace, model: Model, brief: string, paths: Set<string>, progress: (step: number) => void) {
+async function research(signal: AbortSignal, workspace: Workspace, model: Model, brief: string, paths: Set<string>, citations: Citation[], progress: (step: number) => void) {
   const instructions = await workspace.instructions();
   for (const path of roots) paths.add(path);
   const messages: Message[] = [{ role: "system", content: instructions }, { role: "user", content: brief }];
   for (let step = 1; step <= maxSteps; step++) {
     progress(step);
-    const { content, calls } = await model.complete(signal, messages, [noteTool]);
+    const { content, calls } = await model.complete(signal, messages, [noteTool, citeTool]);
     signal.throwIfAborted();
     if (!calls.length) return answer(content);
     if (step === maxSteps) break;
@@ -232,14 +235,21 @@ async function research(signal: AbortSignal, workspace: Workspace, model: Model,
     for (const call of calls) {
       signal.throwIfAborted();
       let result = "Unknown tool.";
-      if (call.type === "function" && call.function.name === noteTool.function.name) {
-        try {
+      try {
+        if (call.type === "function" && call.function.name === noteTool.function.name) {
           const note = await workspace.readNote(call.function.arguments);
           paths.add(note.path);
           result = JSON.stringify(note);
-        } catch (error) {
-          result = errorMessage(error);
+        } else if (call.type === "function" && call.function.name === citeTool.function.name) {
+          const citation = await workspace.cite(call.function.arguments, paths);
+          if (!citations.some(({ path, line }) => path === citation.path && line === citation.line)) {
+            if (citations.length >= 8) throw new Error("this task already has 8 citations");
+            citations.push(citation);
+          }
+          result = JSON.stringify(citation);
         }
+      } catch (error) {
+        result = errorMessage(error);
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
