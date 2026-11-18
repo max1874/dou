@@ -94,10 +94,10 @@ export class Model {
     }
   }
 
-  async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}) {
+  async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200) {
     const request = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     const response = await this.#send(request, JSON.stringify({
-      model: this.#name, messages, tools, stream: true, max_tokens: 1200,
+      model: this.#name, messages, tools, stream: true, max_tokens: maxTokens,
       ...(this.#deepseek ? { thinking: { type: "disabled" } } : {}),
     }));
     if (response.status !== 200 || !response.body) {

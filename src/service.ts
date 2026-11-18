@@ -12,13 +12,14 @@ import type { Command, Location } from "./local.ts";
 
 function taskResult(task: Task) {
   return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) +
+    (task.changes.length ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "") +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
 }
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
     let status: string = task.status;
-    if (task.status === "查阅中") {
+    if (task.status === "进行中") {
       if (task.attempts > 1) status += " · 重启后继续";
       if (task.step) status += ` · 第 ${task.step} 步`;
       if (task.sources.length) status += " · 已读 " + task.sources.at(-1);
@@ -64,12 +65,12 @@ export async function serve(location: Location) {
     const [command, argument] = line.split(/\s+/u, 2);
     const taskID = Number(argument);
     const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(taskID) && taskID > 0;
-    if (command === "/tasks") send((taskList(tasks.list()) || "还没有后台查阅。") + "\n");
+    if (command === "/tasks") send((taskList(tasks.list()) || "还没有后台任务。") + "\n");
     else if (command === "/show") {
       const task = tasks.list().find(task => task.id === taskID);
-      send((!validID ? "用法：/show 编号" : task ? (task.result ? taskResult(task) : taskList([task])) : `没有任务 #${taskID}。`) + "\n");
+      send((!validID ? "用法：/show 编号" : task ? (task.status === "进行中" ? taskList([task]) : taskResult(task)) : `没有任务 #${taskID}。`) + "\n");
     } else if (command === "/stop") {
-      send((!validID ? "用法：/stop 编号" : tasks.stop(taskID) ? `Dou #${taskID} · 已停止` : `没有正在查阅的任务 #${taskID}。`) + "\n");
+      send((!validID ? "用法：/stop 编号" : tasks.stop(taskID) ? `Dou #${taskID} · 已停止` : `没有正在进行的任务 #${taskID}。`) + "\n");
     } else if (turn) send("Dou 正在回答另一条消息，请稍后再发。\n");
     else if (command === "/new") {
       router.reset();
@@ -84,7 +85,7 @@ export async function serve(location: Location) {
           streamed = true;
         });
         if (streamed) send(cited(citations) + "\n");
-        if (task) send(`Dou #${task.id} · 正在后台查阅，可以继续聊。\n`);
+        if (task) send(`Dou #${task.id} · 已在后台开始，可以继续聊。\n`);
       } catch (error) {
         if (error instanceof StateError) throw error;
         if (streamed) send("\n");

@@ -26,6 +26,9 @@ export function openState(directory: string, workspace: string) {
   for (const task of state.tasks) {
     task.citations ??= [];
     task.prompt ??= "";
+    task.changes ??= [];
+    task.commit ??= "";
+    if ((task.status as string) === "查阅中") task.status = "进行中";
   }
   return {
     value: state,

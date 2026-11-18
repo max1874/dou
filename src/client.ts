@@ -133,7 +133,7 @@ async function terminal(place: Location) {
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", disconnect);
   process.on("SIGHUP", disconnect);
-  console.log("Dou  ·  /tasks 查阅进度  ·  /show 编号  ·  /stop 编号  ·  /new 新对话  ·  /quit 断开");
+  console.log("Dou  ·  /tasks 任务进度  ·  /show 编号  ·  /stop 编号  ·  /new 新对话  ·  /quit 断开");
   try {
     await ready;
     if (closing) return;

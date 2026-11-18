@@ -12,7 +12,7 @@ const allowedImports = {
     "node:fs/promises", "node:net", "node:events"],
   "agent.ts": ["model.ts", "workspace.ts", "state.ts"],
   "model.ts": [],
-  "workspace.ts": ["model.ts", "node:fs", "node:fs/promises", "node:path"],
+  "workspace.ts": ["model.ts", "node:child_process", "node:fs", "node:fs/promises", "node:path"],
   "state.ts": ["agent.ts", "node:fs", "node:path"],
 };
 

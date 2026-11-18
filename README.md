@@ -42,17 +42,17 @@ With `~/.local/bin` on your `PATH`, set `DOU_API_KEY` in your environment for De
 cd ~/AI && dou
 ```
 
-The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A lookup follows the relevant directory index and quotes the source note. Dou finds each quotation in the note itself and shows that line number instead of trusting one the model wrote.
+The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A task follows the relevant directory index and quotes the source note. Dou finds each quotation in the note itself and shows that line number instead of trusting one the model wrote.
 
 ## In the terminal
 
 | Command | What it does |
 | --- | --- |
-| `/tasks` | Show recent lookups and their status. |
-| `/show 1` | Show the saved result or current progress for lookup #1. |
-| `/stop 1` | Cancel lookup #1. |
-| `/new` | Start a fresh conversation while existing lookups continue. |
-| `/quit` | Disconnect and leave outstanding lookups running. |
+| `/tasks` | Show recent tasks and their status. |
+| `/show 1` | Show the saved result or current progress for task #1. |
+| `/stop 1` | Cancel task #1. |
+| `/new` | Start a fresh conversation while existing tasks continue. |
+| `/quit` | Disconnect and leave outstanding tasks running. |
 
 Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted read-only lookups under their original IDs. Login does not start Dou automatically.
 
@@ -62,14 +62,14 @@ Close the terminal whenever you like. Running `dou` again in the same workspace 
 flowchart LR
     Terminal["Terminal · dou"] -->|Local socket| Router["Background App · router"]
     Router -->|Stream replies| Terminal
-    Router -->|Delegate a lookup| Tasks["Task manager"]
+    Router -->|Delegate a task| Tasks["Task manager"]
     Tasks --> Worker["Worker · independent context"]
     Worker <-->|Look up notes| Workspace["Local files"]
     Worker -->|Answer and source paths| Tasks
     Tasks -->|Post result| Terminal
 ```
 
-The **router** keeps recent dialogue and decides whether to reply or delegate. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it can look back at earlier lookups. Each **worker** gets your message, the router's brief and a separate conversation with the model. Dou can run two lookups at once. The lookup tool reads Markdown and text files inside the workspace without modifying them.
+The **router** keeps recent dialogue and decides whether to reply or delegate. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it can look back at earlier tasks. Each **worker** is an agent loop with your message, the router's brief and its own conversation with the model. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it. Dou can run two tasks at once.
 
 The Swift background app supervises the TypeScript service. Chat history and recent tasks are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
