@@ -2,7 +2,7 @@
 
 ## Why Dou exists
 
-Dou replaces Hermes as Max's everyday agent (Max, 2026-11-17). Everyday chat with Hermes was slow, and Hermes kept its own memory and system that could not be unified or synced with `~/AI`. Dou is Max's own minimal agent core, not a wrapper around Codex or another agent. It has one knowledge base, `~/AI`, and two entrances on the same core: `dou` in a terminal on the Mac, and later Feishu through a Mac mini deployment.
+Dou is meant to be a deeply personal agent whose context is everything in `~/AI` (Max, 2026-11-18: "我想 build 一个 super super personal agent，然后 ~/AI 就是我个人的所有 context"). It replaces Hermes as Max's everyday agent (Max, 2026-11-17). Everyday chat with Hermes was slow, and Hermes kept its own memory and system that could not be unified or synced with `~/AI`. Dou is Max's own minimal agent core, not a wrapper around Codex or another agent. It has one knowledge base, `~/AI`, and two entrances on the same core: `dou` in a terminal on the Mac, and later Feishu through a Mac mini deployment.
 
 Dou has to deliver two outcomes. Instant chat replies are not one of them (Max, 2026-11-18: "聊天秒回不是核心"; he also declined a latency measurement against Hermes), so do not optimize or verify for reply speed.
 
