@@ -6,7 +6,7 @@ Dou replaces Hermes as Max's everyday agent (Max, 2026-11-17). Everyday chat wit
 
 Dou has to deliver three outcomes:
 
-- **Chat feels immediate.** Measure the time to the first streamed character of an ordinary reply. It has not been measured yet; take the reading before changing the chat path.
+- **Chat feels immediate.** An ordinary reply streams without waiting on lookups or extra model round trips. Max declined a latency measurement against Hermes (2026-11-18).
 - **Answers come from `~/AI` with sources.** Lookups run in the background without blocking chat, and the answer shows the quoted source line.
 - **What Max settles in chat lands in `~/AI`.** "Write this down" should update the file `~/AI/AGENTS.md` routes it to, so the other entrance reads it next time. Not built yet: it needs an authorization and replay rule first (see Architecture). Dou is not a read-only product; only its current lookup tool is read-only.
 
