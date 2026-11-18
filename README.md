@@ -2,14 +2,17 @@
 
 A personal agent for your Markdown workspace. Dou can keep chatting while separate workers look up your notes.
 
-Use Go 1.25 or newer to build it, then start it from the directory with your `AGENTS.md` and `INDEX.md`.
+Dou runs directly on Node.js 22.18+ (22 LTS) or 24+. It needs no package installation or build step. From this checkout, install the command:
 
 ```sh
-cd ~/Projects/Repo/dou-agent
-go build -o ~/.local/bin/dou .
+mkdir -p ~/.local/lib/dou-agent ~/.local/bin
+cp -R package.json bin src ~/.local/lib/dou-agent/
+ln -sf ~/.local/lib/dou-agent/bin/dou ~/.local/bin/dou
 cd ~/AI
 dou
 ```
+
+You can also run `./bin/dou --workspace ~/AI` from the checkout.
 
 Set `DOU_API_KEY` in the program's environment for the default DeepSeek Flash endpoint. To use another Chat Completions compatible endpoint, set `DOU_BASE_URL` (including any `/v1` prefix) and `DOU_MODEL`. A localhost endpoint can omit the key. The model sees recent dialogue for chat and, for each lookup, the task brief, workspace rules, indexes, and retrieved note excerpts.
 
