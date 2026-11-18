@@ -1,15 +1,15 @@
 <h1 align="center">Dou</h1>
 
-<p align="center"><strong>A personal agent for your Markdown workspace.</strong><br>
-Keep chatting while Dou looks things up.</p>
+<p align="center"><strong>Your own personal AI agent.</strong><br>
+Keep chatting while Dou works in the background.</p>
 
 <p align="center">
-  <code>TypeScript</code> · <code>Node.js</code> · <code>Read-only workspace</code>
+  <code>TypeScript</code> · <code>Node.js</code> · <code>Runs locally</code>
 </p>
 
 ---
 
-Open a terminal in `~/AI` and run `dou`. Ask about your notes, then move on to the next question. Dou keeps the conversation going and posts the lookup result when it’s ready, with the paths it actually read.
+Dou keeps the conversation moving while it works on separate tasks. Today, you can run it from your terminal and ask it to look things up in your local files. It posts the answer when it’s ready, along with the paths it actually read.
 
 ```text
 $ cd ~/AI && dou
