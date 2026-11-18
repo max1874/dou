@@ -1,7 +1,7 @@
 <h1 align="center">Dou</h1>
 
 <p align="center"><strong>Your own personal AI agent.</strong><br>
-Keep chatting while Dou works in the background.</p>
+It reads and writes your notes, and keeps talking while long work runs in the background.</p>
 
 <p align="center">
   <code>TypeScript</code> · <code>Node.js</code>
@@ -9,21 +9,24 @@ Keep chatting while Dou works in the background.</p>
 
 ---
 
-Dou keeps the conversation moving while it works on separate tasks. Today, you can run it from your terminal and ask it to look things up in your local files. It posts the answer when it’s ready, with the quoted source lines and the paths it actually read.
+Dou is an agent that lives in your notes. Run it from your terminal, ask about anything your notes hold or tell it to write something down; it looks things up with its own tools, answers with the quoted source lines, and commits what it changes. Work that runs long moves to the background, and you keep talking.
 
 ```text
 $ cd ~/AI && dou
 
 You › What shortcut did I set for opening Raycast?
-Dou #1 · Looking it up in the background. You can keep chatting.
-
-You › While you look that up, tell me a sea otter joke.
-Dou › Why did the otter hold on to its shells? Those were its savings.
-
-Dou #1 · Done
+Dou › 
+  · grep Raycast
+  · read Guides/Keyboard Shortcuts.md
 Press ⌘ twice.
 Source Guides/Keyboard Shortcuts.md:13 “Open Raycast: press ⌘ twice”
-Files read: AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Keyboard Shortcuts.md
+
+You › Write down that screenshots use CleanShot.
+Dou › 
+  · read Decisions.md
+  · edit Decisions.md
+Added it to Decisions.md.
+Changed: Decisions.md · committed 4f2a9c1
 ```
 
 <sub>Illustrative session. Terminal labels are translated for this example.</sub>
@@ -46,32 +49,35 @@ The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A task follows
 
 ## In the terminal
 
+Type a message and Dou answers in place, showing each tool step as it goes. Anything still running after 30 seconds moves to the background on its own and reports back when done; meanwhile you can keep talking.
+
 | Command | What it does |
 | --- | --- |
-| `/tasks` | Show recent tasks and their status. |
+| `/bg` | Move what Dou is doing now to the background. |
+| Ctrl+C | Stop what Dou is doing now. |
+| `/tasks` | Show background tasks and their status. |
 | `/show 1` | Show the saved result or current progress for task #1. |
 | `/stop 1` | Cancel task #1. |
-| `/new` | Start a fresh conversation while existing tasks continue. |
+| `/trace` or `/trace 1` | Show each model call and tool call of the latest task, or of task #1, with timings and tokens. |
+| `/new` | Start a fresh conversation while background tasks continue. |
 | `/quit` | Disconnect and leave outstanding tasks running. |
 
-Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted read-only lookups under their original IDs. Login does not start Dou automatically.
+Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted tasks that changed nothing under their original numbers. Login does not start Dou automatically.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    Terminal["Terminal · dou"] -->|Local socket| Router["Background App · router"]
-    Router -->|Stream replies| Terminal
-    Router -->|Delegate a task| Tasks["Task manager"]
-    Tasks --> Worker["Worker · independent context"]
-    Worker <-->|Look up notes| Workspace["Local files"]
-    Worker -->|Answer and source paths| Tasks
-    Tasks -->|Post result| Terminal
+    Terminal["Terminal · dou"] -->|Local socket| Agent["Background App · agent"]
+    Agent -->|Stream replies and tool steps| Terminal
+    Agent <-->|read, find, grep, cite, write, edit| Workspace["Local files"]
+    Agent -->|After 30 s or /bg| Background["Background tasks"]
+    Background -->|Post result| Terminal
 ```
 
-The **router** keeps recent dialogue and decides whether to reply or delegate. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it can look back at earlier tasks. Each **worker** is an agent loop with your message, the router's brief and its own conversation with the model. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it. Dou can run two tasks at once.
+One **agent** handles the conversation. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it remembers recent turns, including what background tasks came back with. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it.
 
-The Swift background app supervises the TypeScript service. Chat history and recent tasks are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
+The Swift background app supervises the TypeScript service. Chat history, recent tasks and a two-week trace of every model and tool call are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. Background tasks are adapted from the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
 See [Architecture](docs/architecture.md) and [Verification](docs/verification.md) for module boundaries and acceptance scenarios.
 
@@ -83,7 +89,7 @@ See [Architecture](docs/architecture.md) and [Verification](docs/verification.md
 | `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
 | `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
 
-The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue and the workspace's root `AGENTS.md` and `INDEX.md` with every chat message, and the relevant rules, indexes, and excerpts for a lookup.
+The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue and the workspace's root `AGENTS.md` and `INDEX.md` with every message, and the notes and excerpts the agent reads.
 
 <details>
 <summary>Load credentials automatically on cold start</summary>

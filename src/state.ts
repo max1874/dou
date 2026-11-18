@@ -25,7 +25,12 @@ export function openState(directory: string, workspace: string) {
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
   for (const task of state.tasks) {
     task.citations ??= [];
-    task.prompt ??= "";
+    // Before the conversation ran tasks itself, every task was a background lookup and kept the router's brief.
+    const old = task as Task & { brief?: string };
+    task.prompt ||= old.brief ?? "";
+    delete old.brief;
+    task.background ??= true;
+    task.delivered ??= true;
     task.changes ??= [];
     task.commit ??= "";
     if ((task.status as string) === "查阅中") task.status = "进行中";

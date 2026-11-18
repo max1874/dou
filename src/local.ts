@@ -28,12 +28,15 @@ export async function location(directory: string) {
 
 export type Location = Awaited<ReturnType<typeof location>>;
 
-export type Command = { id: number; line: string } | { cancel: number };
+export type Command = { line: string } | { interrupt: number };
+// `busy` names the task now in the conversation; `text` continues its output; `result` is an ended task the user did not
+// watch; `idle` means the conversation is free.
 export type Event =
   | { type: "snapshot"; text: string }
+  | { type: "text"; text: string }
+  | { type: "busy"; id: number }
   | { type: "result"; text: string }
-  | { type: "text"; id: number; text: string }
-  | { type: "done"; id: number };
+  | { type: "idle" };
 
 export function write(socket: Socket, message: Command | Event) {
   if (!socket.destroyed && socket.writable) {

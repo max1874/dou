@@ -18,6 +18,7 @@ export type Tool = {
 
 type Chunk = {
   error?: unknown;
+  usage?: Record<string, unknown> | null;
   choices?: {
     finish_reason?: string | null;
     delta?: {
@@ -97,7 +98,7 @@ export class Model {
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200) {
     const request = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     const response = await this.#send(request, JSON.stringify({
-      model: this.#name, messages, tools, stream: true, max_tokens: maxTokens,
+      model: this.#name, messages, tools, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
       ...(this.#deepseek ? { thinking: { type: "disabled" } } : {}),
     }));
     if (response.status !== 200 || !response.body) {
@@ -106,11 +107,13 @@ export class Model {
     }
     let content = "";
     let finish = "";
+    let usage: Record<string, unknown> | undefined;
     const calls: ToolCall[] = [];
     for await (const data of serverEvents(response.body)) {
       if (data === "[DONE]") break;
       const chunk = JSON.parse(data) as Chunk;
       if (chunk.error != null) throw new Error("model endpoint reported an error during the reply");
+      usage = chunk.usage ?? usage;
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       finish = choice.finish_reason || finish;
@@ -134,7 +137,7 @@ export class Model {
     if ((finish === "tool_calls") !== (calls.length > 0) || calls.some(call => !call.id || !call.function.name)) {
       throw new Error("model returned an incomplete tool request");
     }
-    return { content, calls };
+    return { content, calls, usage };
   }
 }
 

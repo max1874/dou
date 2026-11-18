@@ -80,16 +80,14 @@ async function attach(place: Location) {
 async function terminal(place: Location) {
   const socket = await attach(place);
   const input = createInterface({ input: process.stdin, terminal: false, crlfDelay: Infinity });
-  let pending: { id: number; resolve: () => void } | undefined;
-  let nextID = 0;
+  // The task now in the conversation, as the service last reported it; lines typed meanwhile wait in the service's queue.
+  let busy: number | undefined;
   let closing = false;
   const results: string[] = [];
-  const flush = () => { for (const text of results.splice(0)) print("\n" + clean(text) + "\n"); };
   const disconnect = () => {
     if (closing) return;
     closing = true;
     input.close();
-    pending?.resolve();
     socket.destroy();
   };
   const lost = () => {
@@ -100,7 +98,7 @@ async function terminal(place: Location) {
     }
   };
   const interrupt = () => {
-    if (pending) write(socket, { cancel: pending.id });
+    if (busy !== undefined) write(socket, { interrupt: busy });
     else disconnect();
   };
   const ready = new Promise<void>(resolve => {
@@ -112,18 +110,19 @@ async function terminal(place: Location) {
           if (event.text) print("\n" + clean(event.text) + "\n");
           resolve();
           break;
-        case "result":
-          results.push(event.text);
-          if (!pending && !closing) {
-            flush();
-            print(prompt);
-          }
+        case "busy":
+          busy = event.id;
           break;
         case "text":
-          if (pending?.id === event.id) print(clean(event.text));
+          print(clean(event.text));
           break;
-        case "done":
-          if (pending?.id === event.id) pending.resolve();
+        case "result":
+          results.push(event.text);
+          break;
+        case "idle":
+          busy = undefined;
+          for (const text of results.splice(0)) print("\n" + clean(text) + "\n");
+          print(prompt);
           break;
       }
     });
@@ -133,22 +132,17 @@ async function terminal(place: Location) {
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", disconnect);
   process.on("SIGHUP", disconnect);
-  console.log("Dou  ·  /tasks 任务进度  ·  /show 编号  ·  /stop 编号  ·  /new 新对话  ·  /quit 断开");
+  console.log("Dou  ·  /bg 转到后台  ·  /tasks 后台任务  ·  /show 编号  ·  /stop 编号  ·  /trace [编号]  ·  /new 新对话  ·  /quit 断开");
   try {
     await ready;
-    if (closing) return;
-    print(prompt);
     for await (const raw of input) {
       const line = raw.trim();
       if (closing || /^\/quit(?:\s|$)/u.test(line)) break;
-      if (line) await new Promise<void>(resolve => {
-        pending = { id: ++nextID, resolve };
-        write(socket, { id: nextID, line });
-      });
-      pending = undefined;
-      if (closing) break;
-      flush();
-      print(prompt);
+      if (!line) {
+        if (busy === undefined) print(prompt);
+        continue;
+      }
+      write(socket, { line });
     }
   } finally {
     disconnect();

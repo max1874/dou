@@ -2,99 +2,171 @@ import { lstat, unlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
-import { Router, Tasks } from "./agent.ts";
+import { Agent } from "./agent.ts";
 import type { Task } from "./agent.ts";
 import { errorMessage, Model } from "./model.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import { connect, receive, write } from "./local.ts";
-import type { Command, Location } from "./local.ts";
+import type { Command, Event, Location } from "./local.ts";
+import { Trace } from "./trace.ts";
+import type { Entry } from "./trace.ts";
+
+const changed = (task: Task) => task.changes.length
+  ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
 
 function taskResult(task: Task) {
-  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) +
-    (task.changes.length ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "") +
+  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) + changed(task) +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
+}
+
+// The end of a reply the user watched being written: its text is already on screen.
+function replyEnd(task: Task) {
+  const outcome = task.status === "已完成" ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
+  return outcome + cited(task.citations) + changed(task) + "\n";
 }
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
     let status: string = task.status;
+    if (task.status === "排队中") return `Dou #${task.id} · 排队中 · ${task.prompt}`;
     if (task.status === "进行中") {
+      if (!task.background) status += " · 在对话里";
       if (task.attempts > 1) status += " · 重启后继续";
       if (task.step) status += ` · 第 ${task.step} 步`;
       if (task.sources.length) status += " · 已读 " + task.sources.at(-1);
     }
-    return `Dou #${task.id} · ${status} · ${task.brief}`;
+    return `Dou #${task.id} · ${status} · ${task.prompt}`;
   }).join("\n");
+}
+
+const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
+
+// One line per step, timed from the start of the task, so where the time went is visible at a glance.
+function traceText(task: Task | undefined, entries: Entry[]) {
+  if (!task || !entries.length) return task ? `任务 #${task.id} 没有记录。` : "没有这个任务。";
+  const begin = Date.parse(entries[0]!.time);
+  const tokens = (entry: Entry, key: string) => Number((entry.usage as Record<string, unknown> | undefined)?.[key] ?? 0);
+  const models = entries.filter(entry => entry.kind === "model");
+  const lines = entries.map(entry => {
+    const at = ("+" + seconds(Date.parse(entry.time) - begin)).padStart(8);
+    switch (entry.kind) {
+      case "start": return `${at}  开始${Number(entry.attempt) > 1 ? `（第 ${entry.attempt} 次）` : ""} · ${(entry.messages as unknown[]).length} 条消息`;
+      case "model": {
+        const calls = (entry.calls as { function: { name: string } }[]).map(call => call.function.name);
+        return `${at}  模型 ${seconds(Number(entry.ms))} · 输入 ${tokens(entry, "prompt_tokens")} 输出 ${tokens(entry, "completion_tokens")} → ${calls.join(", ") || "回答"}`;
+      }
+      case "tool": return `${at}  ${entry.name} ${Number(entry.ms)}ms${entry.error ? " · 失败：" + entry.error : ""}`;
+      case "background": return `${at}  转到后台（${entry.reason === "auto" ? "自动" : "手动"}）`;
+      default: return `${at}  结束 · ${entry.status}`;
+    }
+  });
+  const total = models.reduce((sum, entry) => sum + tokens(entry, "prompt_tokens"), 0);
+  const output = models.reduce((sum, entry) => sum + tokens(entry, "completion_tokens"), 0);
+  return `Dou #${task.id} · ${task.status} · ${task.prompt}\n模型 ${models.length} 次 · 工具 ${entries.filter(entry => entry.kind === "tool").length} 次 · ` +
+    `输入 ${total} 输出 ${output} token\n` + lines.join("\n");
 }
 
 export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
   const model = new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
   const store = openState(location.state, location.workspace);
+  const trace = new Trace(location.state);
   const clients = new Set<Socket>();
-  const tasks = new Tasks(workspace, model, store, task => {
-    for (const client of clients) write(client, { type: "result", text: taskResult(task) });
+  // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
+  let midLine = false;
+  const broadcast = (event: Event) => {
+    if (event.type === "text") midLine = !event.text.endsWith("\n");
+    for (const client of clients) write(client, event);
+  };
+  const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
+  const agent: Agent = new Agent(workspace, model, store, trace, {
+    text: text => broadcast({ type: "text", text }),
+    started: task => {
+      broadcast({ type: "busy", id: task.id });
+      broadcast({ type: "text", text: "Dou › " });
+    },
+    moved: task => {
+      broadcast({ type: "text", text: `\nDou #${task.id} · 转到后台继续，做完告诉你。\n` });
+      idle();
+    },
+    finished: task => {
+      broadcast(task.background ? { type: "result", text: taskResult(task) } : { type: "text", text: replyEnd(task) });
+      if (clients.size) agent.deliver([task]);
+      idle();
+    },
   }, fail);
-  const router = new Router(model, tasks, store, workspace);
-  let turn: { client: Socket; id: number; controller: AbortController } | undefined;
   let fatal: unknown;
   let closing = false;
   const server = createServer(socket => {
     clients.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => clients.delete(socket));
-    const list = tasks.list();
-    const latest = list.findLast(task => task.status === "已完成" || task.status === "未完成");
-    const summary = taskList(list.filter(task => task !== latest)) + (latest ? "\n\n" + taskResult(latest) : "");
-    write(socket, { type: "snapshot", text: summary.trimStart() });
+    // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
+    const list = agent.list();
+    const unseen = list.filter(task => !task.delivered && task.status !== "进行中" && task.status !== "排队中");
+    const summary = [taskList(list.filter(task => task.status === "进行中" || task.status === "排队中")), ...unseen.map(taskResult)];
+    write(socket, { type: "snapshot", text: summary.filter(Boolean).join("\n\n") });
+    // A state file that cannot be saved stops the service; any other error is the client's to see.
+    const guard = (work: () => void) => {
+      try {
+        work();
+      } catch (error) {
+        if (error instanceof StateError) return fail(error);
+        write(socket, { type: "text", text: errorMessage(error) + "\n" });
+        if (!agent.busy) write(socket, { type: "idle" });
+      }
+    };
+    guard(() => agent.deliver(unseen));
+    const current = agent.current;
+    if (current) {
+      write(socket, { type: "busy", id: current.id });
+      write(socket, { type: "text", text: `Dou #${current.id} › ` });
+    } else if (!agent.busy) write(socket, { type: "idle" });
     receive(socket, data => {
       const command = data as Command | null;
       if (!command || typeof command !== "object") return socket.destroy();
-      if ("cancel" in command) {
-        if (turn?.client === socket && turn.id === command.cancel) turn.controller.abort();
-        return;
+      if ("interrupt" in command) {
+        if (!Number.isSafeInteger(command.interrupt)) return socket.destroy();
+        return guard(() => agent.interrupt(command.interrupt));
       }
-      if (!Number.isSafeInteger(command.id) || typeof command.line !== "string") return socket.destroy();
-      void answer(socket, command.id, command.line).catch(fail);
+      if (typeof command.line !== "string") return socket.destroy();
+      guard(() => handle(socket, command.line.trim()));
     });
   });
 
-  async function answer(client: Socket, id: number, line: string) {
-    const send = (text: string) => write(client, { type: "text", id, text });
+  function handle(client: Socket, line: string) {
+    const reply = (text: string) => {
+      write(client, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
+      if (!agent.busy) write(client, { type: "idle" });
+    };
     const [command, argument] = line.split(/\s+/u, 2);
-    const taskID = Number(argument);
-    const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(taskID) && taskID > 0;
-    if (command === "/tasks") send((taskList(tasks.list()) || "还没有后台任务。") + "\n");
-    else if (command === "/show") {
-      const task = tasks.list().find(task => task.id === taskID);
-      send((!validID ? "用法：/show 编号" : task ? (task.status === "进行中" ? taskList([task]) : taskResult(task)) : `没有任务 #${taskID}。`) + "\n");
-    } else if (command === "/stop") {
-      send((!validID ? "用法：/stop 编号" : tasks.stop(taskID) ? `Dou #${taskID} · 已停止` : `没有正在进行的任务 #${taskID}。`) + "\n");
-    } else if (turn) send("Dou 正在回答另一条消息，请稍后再发。\n");
-    else if (command === "/new") {
-      router.reset();
-      send("已开始新对话。\n");
-    } else if (line) {
-      const controller = new AbortController();
-      turn = { client, id, controller };
-      let streamed = false;
-      try {
-        const { task, citations } = await router.reply(controller.signal, line, text => {
-          send((streamed ? "" : "Dou › ") + text);
-          streamed = true;
-        });
-        if (streamed) send(cited(citations) + "\n");
-        if (task) send(`Dou #${task.id} · 已在后台开始，可以继续聊。\n`);
-      } catch (error) {
-        if (error instanceof StateError) throw error;
-        if (streamed) send("\n");
-        send(controller.signal.aborted ? "已中断。\n" : "这轮没有完成：" + errorMessage(error) + "\n");
-      } finally {
-        turn = undefined;
+    const id = Number(argument);
+    const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(id) && id > 0;
+    const find = (id: number) => agent.list().find(task => task.id === id);
+    switch (command) {
+      case "/tasks": return reply(taskList(agent.list().filter(task => task.background || task.status === "排队中")) || "还没有后台任务。");
+      case "/show": {
+        const task = validID ? find(id) : undefined;
+        return reply(!validID ? "用法：/show 编号" : !task ? `没有任务 #${id}。` : task.status === "进行中" || task.status === "排队中" ? taskList([task]) : taskResult(task));
       }
+      case "/stop": return reply(!validID ? "用法：/stop 编号" : agent.stop(id) ? `Dou #${id} · 已停止` : `没有正在进行或排队的任务 #${id}。`);
+      case "/bg": {
+        if (agent.background("manual")) return;
+        return reply(agent.busy ? "后台已经有两件事在做，先等一件做完，或用 /stop 停掉一件。" : "现在没有正在做的事。");
+      }
+      case "/trace": {
+        const task = argument ? (validID ? find(id) : undefined) : agent.list().at(-1);
+        return reply(argument && !validID ? "用法：/trace [编号]" : traceText(task, task ? trace.read(task.id) : []));
+      }
+      case "/new":
+        if (agent.busy) return reply("Dou 正在做一件事，做完或用 /bg 转到后台后再开新对话。");
+        agent.reset();
+        return reply("已开始新对话。");
     }
-    write(client, { type: "done", id });
+    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /new /quit");
+    const task = agent.send(line);
+    if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }
 
   let stop!: () => void;
@@ -106,7 +178,6 @@ export async function serve(location: Location) {
   const shutdown = () => {
     if (closing) return;
     closing = true;
-    turn?.controller.abort();
     for (const client of clients) client.destroy();
     server.close();
     stop();
@@ -134,11 +205,11 @@ export async function serve(location: Location) {
   try {
     server.listen(location.socket);
     await once(server, "listening");
-    tasks.resume();
+    await agent.resume();
     await stopped;
   } finally {
     shutdown();
-    await tasks.close();
+    await agent.close();
     process.stdin.pause();
     process.stdin.off("end", shutdown);
     process.off("SIGTERM", shutdown);
