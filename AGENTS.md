@@ -1,5 +1,17 @@
 # Dou
 
+## Why Dou exists
+
+Dou replaces Hermes as Max's everyday agent (Max, 2026-11-17). Everyday chat with Hermes was slow, and Hermes kept its own memory and system that could not be unified or synced with `~/AI`. Dou is Max's own minimal agent core, not a wrapper around Codex or another agent. It has one knowledge base, `~/AI`, and two entrances on the same core: `dou` in a terminal on the Mac, and later Feishu through a Mac mini deployment.
+
+Dou has to deliver three outcomes:
+
+- **Chat feels immediate.** Measure the time to the first streamed character of an ordinary reply. It has not been measured yet; take the reading before changing the chat path.
+- **Answers come from `~/AI` with sources.** Lookups run in the background without blocking chat, and the answer shows the quoted source line.
+- **What Max settles in chat lands in `~/AI`.** "Write this down" should update the file `~/AI/AGENTS.md` routes it to, so the other entrance reads it next time. Not built yet: it needs an authorization and replay rule first (see Architecture). Dou is not a read-only product; only its current lookup tool is read-only.
+
+## Working here
+
 Commit and push directly to `main` by default. Use a pull request only when Max asks for one.
 
 Read [Architecture](docs/architecture.md) before adding a capability. Choose its owning boundary and define an observable acceptance scenario before coding. Follow [Verification](docs/verification.md) for evidence and turn each reproduced failure into a structural fix and a static or runtime guard.
