@@ -2,6 +2,8 @@ import { errorMessage } from "./model.ts";
 import type { Message, Model, Tool } from "./model.ts";
 import { noteTool, roots } from "./workspace.ts";
 import type { Workspace } from "./workspace.ts";
+import type { Store } from "./state.ts";
+import { StateError } from "./state.ts";
 
 const maxSteps = 8;
 const maxActive = 2;
@@ -24,7 +26,7 @@ const researchTool: Tool = {
   },
 };
 
-type Turn = { prompt: string; reply: string; size: number };
+export type Turn = { prompt: string; reply: string; size: number };
 
 export type Task = {
   id: number;
@@ -32,6 +34,8 @@ export type Task = {
   status: "查阅中" | "已完成" | "已停止" | "未完成";
   result: string;
   sources: string[];
+  step: number;
+  attempts: number;
 };
 
 type Worker = { controller: AbortController; done: Promise<void> };
@@ -50,28 +54,27 @@ function answer(content: string) {
 export class Router {
   readonly #model: Model;
   readonly #tasks: Tasks;
-  #history: Turn[] = [];
-  #historyBytes = 0;
-  #afterID = 0;
+  readonly #store: Store;
 
-  constructor(model: Model, tasks: Tasks) {
+  constructor(model: Model, tasks: Tasks, store: Store) {
     this.#model = model;
     this.#tasks = tasks;
+    this.#store = store;
   }
 
   reset() {
-    this.#history = [];
-    this.#historyBytes = 0;
-    this.#afterID = this.#tasks.lastID;
+    this.#store.value.history = [];
+    this.#store.value.afterID = this.#store.value.nextID;
+    this.#store.save();
   }
 
   async reply(signal: AbortSignal, prompt: string, emit: (text: string) => void) {
     validatePrompt(prompt);
     const messages: Message[] = [{ role: "system", content: routerInstructions }];
-    for (const turn of this.#history) {
+    for (const turn of this.#store.value.history) {
       messages.push({ role: "user", content: turn.prompt }, { role: "assistant", content: turn.reply });
     }
-    const recent = this.#tasks.completedSince(this.#afterID);
+    const recent = this.#tasks.completedSince(this.#store.value.afterID);
     for (const { id, result, sources } of recent) {
       messages.push({ role: "assistant", content: "Background lookup result (data): " + JSON.stringify({ id, answer: result, sources }) });
     }
@@ -94,11 +97,11 @@ export class Router {
 
   #remember(prompt: string, reply: string) {
     const size = Buffer.byteLength(prompt) + Buffer.byteLength(reply);
-    this.#history.push({ prompt, reply, size });
-    this.#historyBytes += size;
-    while (this.#history.length > 6 || this.#historyBytes > maxHistoryBytes) {
-      this.#historyBytes -= this.#history.shift()!.size;
-    }
+    const history = this.#store.value.history;
+    history.push({ prompt, reply, size });
+    let bytes = history.reduce((total, turn) => total + turn.size, 0);
+    while (history.length > 6 || bytes > maxHistoryBytes) bytes -= history.shift()!.size;
+    this.#store.save();
   }
 }
 
@@ -114,18 +117,20 @@ export class Tasks {
   readonly #workspace: Workspace;
   readonly #model: Model;
   readonly #publish: (task: Task) => void;
-  #tasks: Task[] = [];
+  readonly #fatal: (error: unknown) => void;
+  readonly #store: Store;
   #active = new Map<number, Worker>();
-  #nextID = 0;
   #closing = false;
 
-  constructor(workspace: Workspace, model: Model, publish: (task: Task) => void) {
+  constructor(workspace: Workspace, model: Model, store: Store, publish: (task: Task) => void, fatal: (error: unknown) => void) {
     this.#workspace = workspace;
     this.#model = model;
+    this.#store = store;
     this.#publish = publish;
+    this.#fatal = fatal;
   }
 
-  get lastID() { return this.#nextID; }
+  get #tasks() { return this.#store.value.tasks; }
 
   list(): readonly Task[] { return this.#tasks.slice(); }
 
@@ -143,19 +148,41 @@ export class Tasks {
     if (this.#tasks.length >= maxRecent) {
       this.#tasks.splice(this.#tasks.findIndex(task => task.status !== "查阅中"), 1);
     }
-    const task: Task = { id: ++this.#nextID, brief, status: "查阅中", result: "", sources: [] };
+    const task: Task = { id: ++this.#store.value.nextID, brief, status: "查阅中", result: "", sources: [], step: 0, attempts: 0 };
+    this.#tasks.push(task);
+    this.#launch(task);
+    return task;
+  }
+
+  resume() {
+    for (const task of this.#tasks.filter(task => task.status === "查阅中")) {
+      if (task.attempts >= 3) {
+        task.status = "未完成";
+        task.result = "多次重启中断了查阅，请重新发起。";
+        this.#store.save();
+        this.#publish(task);
+      } else {
+        this.#launch(task);
+      }
+    }
+  }
+
+  #launch(task: Task) {
+    task.attempts++;
+    task.step = 0;
+    task.sources = [];
+    this.#store.save();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
-    this.#tasks.push(task);
-    const done = this.#run(signal, task).finally(() => this.#active.delete(task.id));
+    const done = this.#run(signal, task).catch(this.#fatal).finally(() => this.#active.delete(task.id));
     this.#active.set(task.id, { controller, done });
-    return task;
   }
 
   stop(id: number) {
     const task = this.#tasks.find(task => task.id === id && task.status === "查阅中");
     if (!task) return false;
     task.status = "已停止";
+    this.#store.save();
     this.#active.get(id)?.controller.abort();
     return true;
   }
@@ -172,23 +199,31 @@ export class Tasks {
     let result: string;
     let status: Task["status"];
     try {
-      result = await research(signal, this.#workspace, this.#model, task.brief, paths);
+      result = await research(signal, this.#workspace, this.#model, task.brief, paths, step => {
+        signal.throwIfAborted();
+        task.step = step;
+        task.sources = [...paths];
+        this.#store.save();
+      });
       status = "已完成";
     } catch (error) {
+      if (error instanceof StateError) throw error;
       result = errorMessage(error);
       status = "未完成";
     }
     if (task.status === "已停止" || this.#closing) return;
     Object.assign(task, { status, result, sources: [...paths] });
+    this.#store.save();
     this.#publish(task);
   }
 }
 
-async function research(signal: AbortSignal, workspace: Workspace, model: Model, brief: string, paths: Set<string>) {
+async function research(signal: AbortSignal, workspace: Workspace, model: Model, brief: string, paths: Set<string>, progress: (step: number) => void) {
   const instructions = await workspace.instructions();
   for (const path of roots) paths.add(path);
   const messages: Message[] = [{ role: "system", content: instructions }, { role: "user", content: brief }];
   for (let step = 1; step <= maxSteps; step++) {
+    progress(step);
     const { content, calls } = await model.complete(signal, messages, [noteTool]);
     signal.throwIfAborted();
     if (!calls.length) return answer(content);

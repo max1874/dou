@@ -29,45 +29,37 @@ Files read: AGENTS.md → INDEX.md → Guides/INDEX.md → Guides/Keyboard Short
 
 ## Quick start
 
-Dou runs directly on **Node.js 22.18+ (22 LTS) or 24+**. There’s no dependency install or build step.
-
-From the repository checkout, set `DOU_API_KEY` in your environment for DeepSeek Flash, then run:
+On macOS, Dou needs **Node.js 22.18+ or 24+** and the Swift compiler. From the repository checkout, install the terminal command and its background app:
 
 ```sh
-./bin/dou --workspace ~/AI
+./bin/install-macos
 ```
 
-The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. Dou reads those first, follows the relevant directory index, and links back to the source note.
-
-<details>
-<summary>Install the shorter <code>dou</code> command</summary>
-
-From the repository checkout:
+With `~/.local/bin` on your `PATH`, set `DOU_API_KEY` in your environment for DeepSeek Flash and open your workspace:
 
 ```sh
-mkdir -p ~/.local/lib/dou-agent ~/.local/bin
-cp -R package.json bin src ~/.local/lib/dou-agent/
-ln -sf ~/.local/lib/dou-agent/bin/dou ~/.local/bin/dou
+cd ~/AI && dou
 ```
 
-With `~/.local/bin` on your `PATH`, open any workspace and run `dou`. Rerun the copy command to update an installed copy.
-
-</details>
+The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A lookup follows the relevant directory index and cites the source note.
 
 ## In the terminal
 
 | Command | What it does |
 | --- | --- |
 | `/tasks` | Show recent lookups and their status. |
+| `/show 1` | Show the saved result or current progress for lookup #1. |
 | `/stop 1` | Cancel lookup #1. |
 | `/new` | Start a fresh conversation while existing lookups continue. |
-| `/quit` | Cancel outstanding lookups and exit. |
+| `/quit` | Disconnect and leave outstanding lookups running. |
+
+Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted read-only lookups under their original IDs. Login does not start Dou automatically.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    Terminal["Terminal · dou"] --> Router["Router · chat"]
+    Terminal["Terminal · dou"] -->|Local socket| Router["Background App · router"]
     Router -->|Stream replies| Terminal
     Router -->|Delegate a lookup| Tasks["Task manager"]
     Tasks --> Worker["Worker · independent context"]
@@ -78,7 +70,7 @@ flowchart LR
 
 The **router** keeps recent dialogue and decides whether to reply or delegate. Each **worker** gets its own brief and a separate conversation with the model. Dou can run two lookups at once and use recent results to answer follow-ups. The lookup tool reads Markdown and text files inside the workspace without modifying them.
 
-Chat and task state live in the running process. Always-on execution, restart recovery, and Feishu are outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
+The Swift background app supervises the TypeScript service. Chat history and recent tasks are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. The router/worker split is inspired by the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
 ## Model configuration
 
@@ -88,4 +80,4 @@ Chat and task state live in the running process. Always-on execution, restart re
 | `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
 | `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
 
-The configured provider receives recent dialogue for chat. For a lookup, it receives the task brief, the workspace rules and index, and the excerpts the worker reads.
+The service inherits provider settings when it starts. Reconnecting requires no key while the service is running; a fresh start needs the provider settings again. Keys are not written into the workspace state. The configured provider receives recent dialogue for chat and the relevant rules, indexes, and excerpts for a lookup.

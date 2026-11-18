@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+app=${DOU_HOST_APP:-"$HOME/Applications/Dou.app"}
+lib="$HOME/.local/lib/dou-agent"
+bin="$HOME/.local/bin"
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+mkdir -p "$build/Dou.app/Contents/MacOS"
+cp mac/Info.plist "$build/Dou.app/Contents/"
+swiftc -O -module-cache-path "$build/modules" mac/Dou.swift -o "$build/Dou.app/Contents/MacOS/Dou"
+mkdir -p "$app/Contents/MacOS" "$lib" "$bin"
+cp "$build/Dou.app/Contents/Info.plist" "$app/Contents/"
+mv "$build/Dou.app/Contents/MacOS/Dou" "$app/Contents/MacOS/Dou"
+cp -R package.json bin src "$lib/"
+ln -sf "$lib/bin/dou" "$bin/dou"

@@ -4,7 +4,7 @@ if (major < 22 || (major === 22 && minor < 18) || major === 23) {
   console.error("dou requires Node.js 22.18+ (LTS) or 24+");
   process.exitCode = 1;
 } else {
-  import("../src/main.ts").catch(error => {
+  import("../src/client.ts").catch(error => {
     console.error("dou:", error.message);
     process.exitCode = 1;
   });
