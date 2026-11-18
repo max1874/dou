@@ -55,7 +55,7 @@ func NewModel(base, name, key string) (*Model, error) {
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("PERSONAL_AGENT_BASE_URL must be an API base URL without credentials, query or fragment")
+		return nil, fmt.Errorf("DOU_BASE_URL must be an API base URL without credentials, query or fragment")
 	}
 	host := u.Hostname()
 	local := host == "localhost" || host == "127.0.0.1" || host == "::1"
@@ -67,10 +67,10 @@ func NewModel(base, name, key string) (*Model, error) {
 		name = "deepseek-flash"
 	}
 	if name == "" {
-		return nil, fmt.Errorf("set PERSONAL_AGENT_MODEL for your model endpoint")
+		return nil, fmt.Errorf("set DOU_MODEL for your model endpoint")
 	}
 	if key == "" && !local {
-		return nil, fmt.Errorf("set PERSONAL_AGENT_API_KEY or select a local model endpoint")
+		return nil, fmt.Errorf("set DOU_API_KEY or select a local model endpoint")
 	}
 	return &Model{
 		endpoint: strings.TrimRight(u.String(), "/") + "/chat/completions",

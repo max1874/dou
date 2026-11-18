@@ -11,12 +11,12 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/max1874/personal-agent/internal/agent"
+	"github.com/max1874/dou/internal/agent"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "personal-agent:", err)
+		fmt.Fprintln(os.Stderr, "dou:", err)
 		os.Exit(1)
 	}
 }
@@ -33,13 +33,13 @@ func run() error {
 		return err
 	}
 	defer workspace.Close()
-	model, err := agent.NewModel(os.Getenv("PERSONAL_AGENT_BASE_URL"), os.Getenv("PERSONAL_AGENT_MODEL"), os.Getenv("PERSONAL_AGENT_API_KEY"))
+	model, err := agent.NewModel(os.Getenv("DOU_BASE_URL"), os.Getenv("DOU_MODEL"), os.Getenv("DOU_API_KEY"))
 	if err != nil {
 		return err
 	}
 	chat := agent.NewChat(workspace, model)
 
-	fmt.Println("Personal Agent  ·  /new 新对话  ·  /quit 退出")
+	fmt.Println("Dou  ·  /new 新对话  ·  /quit 退出")
 	input := bufio.NewScanner(os.Stdin)
 	input.Buffer(make([]byte, 4096), 1<<20)
 	for {
@@ -66,7 +66,7 @@ func run() error {
 					return r
 				}, text)
 				if !started {
-					fmt.Print("助手 › ")
+					fmt.Print("Dou › ")
 					started = true
 				}
 				fmt.Print(text)

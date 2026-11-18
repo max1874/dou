@@ -1,17 +1,17 @@
-# Personal Agent
+# Dou
 
 A small terminal agent with its own streaming conversation loop and a read tool for your Markdown workspace.
 
 Use Go 1.25 or newer to build it, then start it from the directory with your `AGENTS.md` and `INDEX.md`.
 
 ```sh
-cd ~/Projects/Repo/personal-agent
-go build -o ~/.local/bin/personal-agent .
+cd ~/Projects/Repo/dou
+go build -o ~/.local/bin/dou .
 cd ~/AI
-personal-agent
+dou
 ```
 
-Set `PERSONAL_AGENT_API_KEY` in the program's environment for the default DeepSeek Flash endpoint. To use another Chat Completions compatible endpoint, set `PERSONAL_AGENT_BASE_URL` (including any `/v1` prefix) and `PERSONAL_AGENT_MODEL`. A localhost endpoint can omit the key. The configured model receives your messages, the two root files, and any note excerpts the agent reads for that turn.
+Set `DOU_API_KEY` in the program's environment for the default DeepSeek Flash endpoint. To use another Chat Completions compatible endpoint, set `DOU_BASE_URL` (including any `/v1` prefix) and `DOU_MODEL`. A localhost endpoint can omit the key. The configured model receives your messages, the two root files, and any note excerpts the agent reads for that turn.
 
 The terminal keeps a short conversation in memory. Type `/new` for a fresh chat or `/quit` to exit. When you ask about your own material, the agent follows the index to the source and cites the notes it used. Long notes are read in pages, and long indexes can be searched one at a time.
 
