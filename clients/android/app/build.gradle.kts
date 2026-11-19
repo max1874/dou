@@ -10,7 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.max1874.dou"
-        minSdk = 26
+        // X25519 for the relay's encryption is in the platform from Android 13.
+        minSdk = 33
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
@@ -30,4 +31,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.navigation3:navigation3-ui:1.0.1")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 }

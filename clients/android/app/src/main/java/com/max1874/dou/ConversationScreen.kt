@@ -137,6 +137,7 @@ private fun Messages(conversation: Conversation, undo: (Item) -> Unit, open: (No
 
 private fun status(conversation: Conversation) = when (conversation.connection) {
     Conversation.Connection.Connecting -> "连接中…"
-    Conversation.Connection.Online -> if (conversation.feishu) "在线 · 飞书已开" else "在线 · 飞书未开"
+    Conversation.Connection.Online ->
+        (if (conversation.feishu) "在线 · 飞书已开" else "在线 · 飞书未开") + if (conversation.client?.relayed == true) " · 经中转" else ""
     is Conversation.Connection.Offline -> "离线 · 正在重连"
 }

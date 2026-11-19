@@ -40,7 +40,8 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         private set
     var account by mutableStateOf(accounts.saved())
         private set
-    var client by mutableStateOf(account?.let(::DouClient))
+    /** The connection's client while it is up. */
+    var client by mutableStateOf<DouClient?>(null)
         private set
     private var loop: Job? = null
 
@@ -54,7 +55,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     fun use(account: Account) {
         accounts.save(account)
         this.account = account
-        client = DouClient(account)
         retry()
     }
 
@@ -62,7 +62,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         accounts.forget()
         pause()
         account = null
-        client = null
         items.clear()
         schedule = null
         connection = Connection.Connecting
@@ -76,24 +75,28 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
 
     /** Listens while the app is on screen; [pause] stops, so a phone in a pocket keeps no stream open. */
     fun resume() {
-        val client = client ?: return
+        val account = account ?: return
         if (loop != null) return
         connection = Connection.Connecting
         loop = viewModelScope.launch {
             var wait = 1_000L
             while (true) {
                 try {
-                    coroutineScope {
-                        // The stream opens before the snapshot is read, so nothing that happens in between is lost.
-                        val events = client.events().produceIn(this)
-                        val snapshot = client.snapshot()
-                        schedule = client.schedule()
-                        items.clear()
-                        items.addAll(snapshot.items)
-                        feishu = snapshot.feishu
-                        connection = Connection.Online
-                        wait = 1_000L
-                        for (event in events) apply(event)
+                    // Each attempt chooses the way in again: home when it answers, the relay otherwise.
+                    DouClient.connect(account).use { client ->
+                        coroutineScope {
+                            // The stream opens before the snapshot is read, so nothing that happens in between is lost.
+                            val events = client.events().produceIn(this)
+                            val snapshot = client.snapshot()
+                            schedule = client.schedule()
+                            items.clear()
+                            items.addAll(snapshot.items)
+                            feishu = snapshot.feishu
+                            this@Conversation.client = client
+                            connection = Connection.Online
+                            wait = 1_000L
+                            for (event in events) apply(event)
+                        }
                     }
                     connection = Connection.Offline("连接断了。")
                 } catch (error: Exception) {
@@ -101,6 +104,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                     ensureActive()
                     connection = Connection.Offline(error.reason())
                 }
+                client = null
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(30_000L)
             }
@@ -110,6 +114,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     fun pause() {
         loop?.cancel()
         loop = null
+        client = null
     }
 
     private fun apply(event: Event) {

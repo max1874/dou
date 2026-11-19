@@ -4,10 +4,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.Closeable
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
@@ -17,72 +19,85 @@ import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 
-/** The service's app interface (docs/apps.md), one call per route. */
-class DouClient(private val account: Account) {
-    suspend fun snapshot() = Snapshot.from(call("GET", "v1/snapshot"))
+/** One way of carrying the app interface's requests: straight to the home address, or through the relay. */
+interface Transport : Closeable {
+    /** A request's JSON answer, or a DouError when the status is not 200. [path] starts with `/` and may carry a query. */
+    suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject
 
-    suspend fun schedule() = Schedule.from(call("GET", "v1/schedule"))
+    /** The event stream as event names and their JSON data. */
+    fun events(): Flow<Pair<String, JSONObject>>
+
+    override fun close() {}
+}
+
+/** The service's app interface (docs/apps.md), one call per route, whichever way it travels. Closing it ends the connection. */
+class DouClient private constructor(private val transport: Transport) : Closeable by transport {
+    /** Whether the calls go through the relay rather than straight to the home address. */
+    val relayed get() = transport is RelayChannel
+
+    suspend fun snapshot() = Snapshot.from(transport.call("GET", "/v1/snapshot"))
+
+    suspend fun schedule() = Schedule.from(transport.call("GET", "/v1/schedule"))
 
     /** A whole note, by its workspace-relative path. */
     suspend fun note(path: String): String =
-        call("GET", "v1/note?path=" + URLEncoder.encode(path, "UTF-8")).getString("text")
+        transport.call("GET", "/v1/note?path=" + URLEncoder.encode(path, "UTF-8")).getString("text")
 
     /** Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events. */
     suspend fun send(text: String): String? =
-        call("POST", "v1/messages", JSONObject().put("text", text)).let { if (it.isNull("reply")) null else it.getString("reply") }
+        transport.call("POST", "/v1/messages", JSONObject().put("text", text)).let { if (it.isNull("reply")) null else it.getString("reply") }
 
-    suspend fun stop(task: Int) = call("POST", "v1/tasks/$task/stop").getBoolean("ok")
+    suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
 
     /** Moves the task in the conversation to the background; false when the background is full. */
-    suspend fun background(task: Int) = call("POST", "v1/tasks/$task/background").getBoolean("ok")
+    suspend fun background(task: Int) = transport.call("POST", "/v1/tasks/$task/background").getBoolean("ok")
 
     /** Reverts the task's commit with a new one. */
     suspend fun undo(task: Int) {
-        call("POST", "v1/tasks/$task/undo")
+        transport.call("POST", "/v1/tasks/$task/undo")
     }
 
     /** The result arrives as a schedule event and, for a change, a notice in the conversation. */
     suspend fun job(key: String, action: JobAction) {
-        call("POST", "v1/jobs/$key/${action.route}")
+        transport.call("POST", "/v1/jobs/$key/${action.route}")
     }
 
-    /**
-     * The conversation's changes as they happen, until the connection drops. Each event has one `data:` line, so an event
-     * is complete when its data arrives. Lines are read on a thread of their own; cancelling the flow closes the
-     * connection, which is what frees that thread.
-     */
-    fun events(): Flow<Event> = callbackFlow {
-        val connection = open("GET", "v1/events")
-        launch(Dispatchers.IO) {
-            try {
-                val status = connection.responseCode
-                if (status != 200) throw failure(connection, status)
-                connection.inputStream.bufferedReader().use { reader ->
-                    var type = ""
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.startsWith("event: ")) {
-                            type = line.removePrefix("event: ")
-                        } else if (line.startsWith("data: ")) {
-                            val data = JSONObject(line.removePrefix("data: "))
-                            when (type) {
-                                "item" -> send(Event.Changed(Item.from(data)))
-                                "text" -> send(Event.Text(data.getInt("task"), data.getString("text")))
-                                "schedule" -> send(Event.Jobs(Schedule.from(data)))
-                            }
-                            type = ""
-                        }
-                    }
-                }
-                close()
-            } catch (error: Exception) {
-                close(error)
-            }
+    /** The conversation's changes as they happen, until the connection drops. */
+    fun events(): Flow<Event> = transport.events().mapNotNull { (type, data) ->
+        when (type) {
+            "item" -> Event.Changed(Item.from(data))
+            "text" -> Event.Text(data.getInt("task"), data.getString("text"))
+            "schedule" -> Event.Jobs(Schedule.from(data))
+            else -> null
         }
-        awaitClose { connection.disconnect() }
     }
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    companion object {
+        /** Reaches Dou: straight to the home address when it answers within 2 s or there is no relay, otherwise through the relay. */
+        suspend fun connect(account: Account): DouClient {
+            val home = account.address?.let { Direct(it, account.token) }
+            val relay = account.relay ?: return DouClient(home ?: throw DouError("没有 Dou 的地址。"))
+            return DouClient(if (home?.answers() == true) home else RelayChannel.open(relay, account.token))
+        }
+    }
+}
+
+/** Plain HTTP to Dou's address on the home network, with the token as a bearer header. */
+private class Direct(private val address: String, private val token: String) : Transport {
+    /** Whether the service answers at all within 2 s, whatever it says. */
+    suspend fun answers() = withContext(Dispatchers.IO) {
+        val connection = open("GET", "/v1/schedule").apply {
+            connectTimeout = 2_000
+            readTimeout = 2_000
+        }
+        try {
+            runCatching { connection.responseCode }.isSuccess
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override suspend fun call(method: String, path: String, body: JSONObject?): JSONObject = withContext(Dispatchers.IO) {
         val connection = open(method, path)
         try {
             if (body != null) {
@@ -98,22 +113,54 @@ class DouClient(private val account: Account) {
         }
     }
 
+    /**
+     * Server-Sent Events, each with one `data:` line, so an event is complete when its data arrives. Lines are read on a
+     * thread of their own; cancelling the flow closes the connection, which is what frees that thread.
+     */
+    override fun events(): Flow<Pair<String, JSONObject>> = callbackFlow {
+        val connection = open("GET", "/v1/events")
+        launch(Dispatchers.IO) {
+            try {
+                val status = connection.responseCode
+                if (status != 200) throw failure(connection, status)
+                connection.inputStream.bufferedReader().use { reader ->
+                    var type = ""
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.startsWith("event: ")) {
+                            type = line.removePrefix("event: ")
+                        } else if (line.startsWith("data: ")) {
+                            send(type to JSONObject(line.removePrefix("data: ")))
+                            type = ""
+                        }
+                    }
+                }
+                close()
+            } catch (error: Exception) {
+                close(error)
+            }
+        }
+        awaitClose { connection.disconnect() }
+    }
+
     private fun open(method: String, path: String) =
-        (URL("${account.address}/$path").openConnection() as HttpURLConnection).apply {
+        (URL(address + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10_000
             // The event stream carries a comment every 25 s, so a longer silence is a connection that died quietly.
             readTimeout = 90_000
             useCaches = false
-            setRequestProperty("Authorization", "Bearer ${account.token}")
+            setRequestProperty("Authorization", "Bearer $token")
         }
 
-    private fun failure(connection: HttpURLConnection, status: Int): DouError {
-        if (status == 401) return DouError("Dou 不认这个口令。")
-        val reason = runCatching { JSONObject(connection.errorStream.bufferedReader().use { it.readText() }).getString("error") }
-        return DouError(reason.getOrNull() ?: "Dou 回了 $status。")
-    }
+    private fun failure(connection: HttpURLConnection, status: Int) =
+        refusal(status, runCatching { JSONObject(connection.errorStream.bufferedReader().use { it.readText() }) }.getOrNull())
 }
+
+/** A refused request, worded from its status and the service's `error`. */
+fun refusal(status: Int, body: JSONObject?) = DouError(
+    if (status == 401) "Dou 不认这个口令。" else body?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Dou 回了 $status。",
+)
 
 /**
  * Whether Android lets the app reach the home network, where Dou is: from Android 17 an app targeting it needs

@@ -1,6 +1,7 @@
 package com.max1874.dou
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,7 +27,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) useDevelopmentAccount()
+        if (savedInstanceState == null) {
+            useDevelopmentAccount()
+            pair(intent)
+        }
         // Debug builds only: `--es theme dark|light` forces the app's theme, so both themes can be checked without
         // changing the phone's settings.
         val dark = if (debuggable) intent.getStringExtra("theme")?.let { it == "dark" } else null
@@ -47,6 +51,19 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (!isChangingConfigurations) conversation.pause()
         super.onStop()
+    }
+
+    // The activity is single-task, so a link opened while the app runs arrives here rather than in a second copy of it.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pair(intent)
+    }
+
+    /** A pairing link from the system camera, or any app, is the whole account. */
+    private fun pair(intent: Intent) {
+        val account = intent.dataString?.let { Account.link(it) } ?: return
+        runCatching { conversation.use(account) }
+        screens.reset()
     }
 
     private val debuggable get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

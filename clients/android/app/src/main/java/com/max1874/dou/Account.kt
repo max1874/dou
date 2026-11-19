@@ -1,6 +1,7 @@
 package com.max1874.dou
 
 import android.content.Context
+import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONObject
@@ -15,12 +16,32 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Where Dou's service listens (no trailing slash) and the token it asks for. */
-data class Account(val address: String, val token: String) {
+/**
+ * How to reach Dou's service and the token it asks for: typed in by hand (an address), or from a pairing link (the home
+ * address and the relay). [address] has no trailing slash, and is null when a pairing link names only the relay.
+ */
+data class Account(val address: String?, val token: String, val relay: Relay? = null) {
+    /** Dou at the relay: its ID there and the X25519 public key the channel is encrypted to, in base64url. */
+    data class Relay(val url: String, val id: String, val key: String)
+
     // The token stays out of anything that prints an account.
-    override fun toString() = "Account($address)"
+    override fun toString() = "Account(${address ?: relay?.url})"
 
     companion object {
+        /** The account a pairing link carries: `dou://pair?relay=…&id=…&key=…&lan=…&token=…` (docs/relay.md); null for anything else. */
+        fun link(text: String): Account? {
+            val uri = Uri.parse(text.trim())
+            if (uri.scheme != "dou" || uri.host != "pair") return null
+            val relay = uri.getQueryParameter("relay")?.takeIf { it.startsWith("ws://") || it.startsWith("wss://") } ?: return null
+            val id = uri.getQueryParameter("id")?.takeIf { it.length == 32 } ?: return null
+            val key = uri.getQueryParameter("key")?.takeIf { runCatching { Base64.getUrlDecoder().decode(it).size == 32 }.getOrDefault(false) }
+            val token = uri.getQueryParameter("token")?.takeIf { it.isNotEmpty() }
+            if (key == null || token == null) return null
+            // The home address passes the same check as one typed in; without one the relay is the only way.
+            val address = uri.getQueryParameter("lan")?.let { runCatching { parse(it, token).address }.getOrNull() }
+            return Account(address, token, Relay(relay.trimEnd('/'), id, key))
+        }
+
         /** An account from what was typed or passed in, or a DouError saying what is wrong with it. */
         fun parse(address: String, token: String): Account {
             var text = address.trim().trimEnd('/')
@@ -59,13 +80,16 @@ data class Account(val address: String, val token: String) {
 class AccountStore(context: Context) {
     private val preferences = context.getSharedPreferences("dou", Context.MODE_PRIVATE)
 
+    /** An account saved before pairing links (address and token) reads as one without a relay. */
     fun saved(): Account? = runCatching {
         val json = JSONObject(open(preferences.getString(KEY, null) ?: return null))
-        Account(json.getString("address"), json.getString("token"))
+        val relay = json.optJSONObject("relay")?.let { Account.Relay(it.getString("url"), it.getString("id"), it.getString("key")) }
+        Account(json.optString("address").ifEmpty { null }, json.getString("token"), relay)
     }.getOrNull()
 
     fun save(account: Account) {
-        val json = JSONObject().put("address", account.address).put("token", account.token)
+        val relay = account.relay?.let { JSONObject().put("url", it.url).put("id", it.id).put("key", it.key) }
+        val json = JSONObject().put("address", account.address).put("token", account.token).put("relay", relay)
         if (!preferences.edit().putString(KEY, seal(json.toString())).commit()) throw DouError("口令没存上。")
     }
 
