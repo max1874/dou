@@ -11,6 +11,12 @@ const reason = (error: unknown) => {
   return response?.data?.msg ? `${response.data.code}: ${response.data.msg}` : (error as Error).message;
 };
 
+// No answer from Feishu at all: a network error rather than a refusal.
+const unreachable = (error: unknown) => {
+  const { code, cause, response } = error as { code?: string; cause?: { code?: string }; response?: { status?: number } };
+  return !response && /^(E[A-Z]+|ERR_NETWORK)$/u.test(code ?? cause?.code ?? "") || (response?.status ?? 0) >= 500;
+};
+
 // Feishu as a second entrance, reached over its long connection so the Mac mini needs no public address. Only text
 // messages from the listed users in a one-to-one chat with the bot come in; everything else is dropped.
 export class Feishu {
@@ -26,7 +32,8 @@ export class Feishu {
     this.#user = user;
   }
 
-  // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it half-configured.
+  // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it
+  // half-configured. Rejects when Feishu could not be reached at all (no network yet at login, say), so the caller tries again.
   static async open(receive: (message: Message) => void) {
     const { DOU_FEISHU_APP_ID: appId, DOU_FEISHU_APP_SECRET: appSecret = "", DOU_FEISHU_USERS: users = "" } = process.env;
     if (!appId) return;
@@ -57,6 +64,7 @@ export class Feishu {
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
       return new Feishu(client, socket, [...allowed][0] ?? "");
     } catch (error) {
+      if (unreachable(error)) throw new Error(reason(error));
       console.error("Dou's Feishu entrance is off:", reason(error));
     }
   }

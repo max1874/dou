@@ -136,6 +136,17 @@ export async function serve(location: Location) {
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
   let feishu: Feishu | undefined;
+  // Whether Feishu turned the entrance down for good; until then a Feishu that could not be reached is tried every minute.
+  let feishuOff = false;
+  let opening: Promise<void> | undefined;
+  const openFeishu = () => opening ??= Feishu.open(fromFeishu).then(opened => {
+    if (closing) return opened?.close();
+    feishu = opened;
+    feishuOff = !opened;
+    answerAll();
+    void tick();
+  }, error => console.error("Dou could not reach Feishu, trying again in a minute:", errorMessage(error)))
+    .finally(() => { opening = undefined; });
   const sending = new Set<number>();
   const answerAll = () => {
     for (const task of agent.list()) {
@@ -224,6 +235,7 @@ export async function serve(location: Location) {
     }
   };
   const retry = setInterval(() => {
+    if (!feishu && !feishuOff) void openFeishu();
     answerAll();
     void tick();
   }, 60_000);
@@ -359,10 +371,7 @@ export async function serve(location: Location) {
     server.listen(location.socket);
     await once(server, "listening");
     await agent.resume();
-    feishu = await Feishu.open(fromFeishu);
-    if (closing) feishu?.close();
-    answerAll();
-    void tick();
+    await openFeishu();
     await stopped;
   } finally {
     shutdown();
