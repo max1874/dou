@@ -1,0 +1,73 @@
+# Scheduled tasks (design, not built)
+
+Status: proposed 2026-11-19, waiting for Max. Nothing here is implemented.
+
+## Why
+
+Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessions in the last 14 days), but 26 scheduled jobs are on, and they are what keeps it alive. 24 of the 26 never call a model: each is a Python script with its data written into it (nine birthdays, six of them lunar, sit inside `birthday_reminder.py`), and none of that is in `~/AI`. That is the problem Dou exists to remove: an agent with its own memory that cannot be synced with `~/AI`. Max, 2026-11-19: "所以回来，我们需要给我们的 agent 加上定时任务的能力".
+
+## What Max will see
+
+- In Feishu or the terminal he says "每月 5 号提醒我换视频会员". Dou adds one line to the schedule note in `~/AI`, commits and pushes it like any other note change, and answers with the next time it will fire.
+- At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". It arrives once, whatever restarts happen around it.
+- If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
+- A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the Feishu conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
+- `/schedule` lists every job with its next time and last result. The macOS app later shows the same list in its sidebar and a job in its inspector (`DESIGN.md`).
+
+## The schedule note
+
+One note in `~/AI`, one job per list item, written so Max can read and edit it by hand:
+
+```markdown
+# 定时任务
+
+时间都是北京时间。「发」原样发出这句话；「做」到点当成一条消息交给 Dou 去做。
+
+- 每月 5 日 08:00 · 发：该换视频会员了
+- 每年农历八月十五 09:00 · 发：今天中秋
+- 每年 5 月第 2 个周日 09:00 · 发：今天母亲节
+- 每周三 23:00 · 发：浇花
+- 2026-12-01 08:10 · 发：交物业费
+- 2027-06-27 前 90、60、30、14、7、3、1、0 天 09:00 · 发：doudou.website 到期（NameCheap）
+- 每天 22:00 · 做：查明天北京的天气，一句话告诉我
+- （停）每天 23:00 · 发：该读书了
+```
+
+The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; and `YYYY-MM-DD 前 N、N… 天 HH:MM` for expiry countdowns. `（停）` in front pauses a job. Anything else is not a job and is rejected (below). Deliberately absent: intervals shorter than a day and anything that watches a value (humidity, prices every 5 minutes); those are monitors, not reminders, and the home ones move to Home Assistant or `home-bot`.
+
+Lunar dates come from a conversion table, not from Node's built-in Chinese calendar: on 2026-11-19 `Intl.DateTimeFormat("zh-CN-u-ca-chinese")` put the 2027 Lunar New Year on 7 February, while the Hong Kong Observatory's table and the 2027 public holidays put it on 6 February. The table is checked against the Observatory's published conversion for the years in use.
+
+## Where it lives in the code
+
+- **`schedule.ts`** (new, no I/O): parses the note into jobs and computes a job's occurrences between two instants. Each job's identity is its normalised line, so editing a line makes it a new job.
+- **Workspace**: after a `write` or `edit` touches the schedule note, it parses the result; if any list item is not a valid job, the change is refused and the tool returns which line and why, so the model fixes it in the same task. A job that silently never fires is the failure this prevents.
+- **Service**: owns the clock. Only a Dou whose Feishu entrance is on runs it (the Mac mini), so the Mac's Dou, which shares the note through git, never sends a second copy. Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
+  - `发` is sent to Max's Feishu chat by the program, with no model call; the text is also added to the Feishu conversation history so a reply like "推迟一天" has its context.
+  - `做` becomes a task in the Feishu conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: background threshold, one commit if it changed notes, never rerun after a change. Its answer is sent as a new message rather than a reply.
+- **State**: per job, the last occurrence fired. An occurrence is recorded before it is sent and sent with a Feishu idempotency key made from the job and the occurrence, so a crash between the two cannot produce a second message, and the existing retry loop delivers it after a restart.
+
+## Missed occurrences
+
+On start, and after any gap, each job fires only its latest missed occurrence, once, with "（晚了 3 小时）". Older misses are dropped: a "每天读书" missed for three days is one message, not three. A one-off date that passed while Dou was off fires once, late.
+
+## Moving off Hermes
+
+1. The 16 plain reminders become `发` lines. Each Hermes job is paused in the same step its line lands (pausing Hermes's jobs needs Max's yes; nothing on Hermes is deleted).
+2. For a week, `/schedule` and the trace show each job's firings; a miss is compared against what Hermes would have sent.
+3. The five jobs that need data from the web (weather, GitHub Trending, F1 tickets, gold price, doorbell battery) wait for the tools discussion (agenda item 3): Dou cannot reach the web yet.
+4. The four home-appliance jobs go to Home Assistant automations or `home-bot`, not to Dou.
+5. Once nothing on Hermes is on, its container stops (Max's yes) and its data is archived for 90 days.
+
+## Acceptance
+
+- Live on the Mac mini: Max asks in Feishu for a reminder two minutes out; the line lands in the note and on GitHub; the message arrives once at that minute.
+- A restart of the host spanning a fire time: the message arrives once, marked late.
+- An invalid line written by the model is refused with the line number, and the note on disk is unchanged.
+- The lunar dates of the nine Hermes birthdays for 2027 and 2028 match the Hong Kong Observatory's table.
+- A `做` job's answer arrives as a Feishu message and appears in the conversation history.
+
+## Open for Max
+
+1. Where the note lives and its name. Proposed: `~/AI/定时任务.md` at the root, with a row in `~/AI/AGENTS.md`'s table pointing to it (Dou cannot edit that file; this session would add the row).
+2. The catch-up rule above (latest missed occurrence only, marked late).
+3. Pausing each Hermes job as its line lands, rather than running both for a week and getting two messages.
