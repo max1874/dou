@@ -79,7 +79,7 @@ export class Feishu {
 
   // Marks a message as taken on, so the user sees it arrived before the answer does.
   react(to: string) {
-    this.#client.im.v1.messageReaction.create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OnIt" } } })
+    this.#client.im.v1.messageReaction.create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OK" } } })
       .catch(error => console.error("Dou could not react on Feishu:", reason(error)));
   }
 
