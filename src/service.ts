@@ -125,6 +125,8 @@ export async function serve(location: Location) {
   const model = new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
   const store = openState(location.state, location.workspace);
   const trace = new Trace(location.state);
+  // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
+  for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state);
   const clients = new Set<Socket>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
