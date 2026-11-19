@@ -5,7 +5,7 @@
     <key>CFBundleIdentifier</key>
     <string>io.dou-agent.host</string>
     <key>CFBundleName</key>
-    <string>Dou</string>
+    <string>Dou Host</string>
     <key>CFBundleExecutable</key>
     <string>Dou</string>
     <key>CFBundlePackageType</key>

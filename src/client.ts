@@ -39,7 +39,7 @@ async function attach(place: Location) {
 
   const useLauncher = await configuredLauncher(place.launcher);
   if (!useLauncher) new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
-  const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou.app");
+  const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app");
   const executable = join(app, "Contents/MacOS/Dou");
   const script = fileURLToPath(new URL("./client.ts", import.meta.url));
   const hostArgs = [place.state, process.execPath, script, place.workspace];
@@ -67,7 +67,7 @@ async function attach(place: Location) {
     const live = await tryConnect();
     if (live) return live;
     if (failure) {
-      if (!useLauncher && (failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou.app，请先运行 ./bin/install-macos。");
+      if (!useLauncher && (failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou Host.app，请先运行 ./bin/install-macos。");
       throw failure;
     }
     if (exit !== undefined && exit !== 0) break;

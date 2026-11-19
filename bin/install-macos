@@ -1,19 +1,18 @@
 #!/bin/sh
-# Installs Dou.app and the dou command. With --autostart WORKSPACE (the Mac mini behind Feishu), Dou also serves that
-# workspace from login on, taking its keys from the env file next to its launcher, and is restarted now.
+# Installs Dou Host.app, the background app that runs Dou's service, and the dou command. With --autostart WORKSPACE
+# (the Mac mini, where Max's one Dou runs), Dou serves that workspace from login on, taking its keys from the env file
+# next to its launcher, and is restarted now.
 set -eu
 cd "$(dirname "$0")/.."
-app=${DOU_HOST_APP:-"$HOME/Applications/Dou.app"}
+app=${DOU_HOST_APP:-"$HOME/Applications/Dou Host.app"}
 lib="$HOME/.local/lib/dou-agent"
 bin="$HOME/.local/bin"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-mkdir -p "$build/Dou.app/Contents/MacOS"
-cp mac/Info.plist "$build/Dou.app/Contents/"
-swiftc -O -module-cache-path "$build/modules" mac/Dou.swift -o "$build/Dou.app/Contents/MacOS/Dou"
+swiftc -O -module-cache-path "$build/modules" mac/Dou.swift -o "$build/Dou"
 mkdir -p "$app/Contents/MacOS" "$lib" "$bin"
-cp "$build/Dou.app/Contents/Info.plist" "$app/Contents/"
-mv "$build/Dou.app/Contents/MacOS/Dou" "$app/Contents/MacOS/Dou"
+cp mac/Info.plist "$app/Contents/"
+mv "$build/Dou" "$app/Contents/MacOS/Dou"
 rm -rf "$lib/src"
 cp -R package.json package-lock.json bin src "$lib/"
 npm ci --omit=dev --no-audit --no-fund --loglevel=error --prefix "$lib"
@@ -40,4 +39,7 @@ chmod 700 "$config/start-host"
 printf '%s\n' "$config/start-host" "$base/$key" "$(command -v node)" "$lib/src/client.ts" "$workspace" > "$HOME/.config/dou/autostart"
 pkill -TERM -f "Contents/MacOS/Dou $base/$key " || true
 while pgrep -f "Contents/MacOS/Dou $base/$key " > /dev/null; do sleep 0.2; done
+# Before 2026-11-19 the host was ~/Applications/Dou.app; that name now belongs to the window app.
+old="$HOME/Applications/Dou.app"
+[ "$(defaults read "$old/Contents/Info" CFBundleIdentifier 2>/dev/null)" = io.dou-agent.host ] && rm -rf "$old"
 open "$app"
