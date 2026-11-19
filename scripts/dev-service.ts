@@ -1,0 +1,116 @@
+// A throwaway Dou for building and checking the apps: the real service, on a fixture workspace, with a conversation seeded
+// from every entrance and a scripted stand-in model, serving the app interface on 127.0.0.1:<port>. It is not Max's Dou.
+// Usage: node scripts/dev-service.ts <port> <directory>
+// Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
+// answered with a citation; one containing 记 edits a note; one containing 慢 runs 45 s, so it moves to the background.
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const [port, directory] = [Number(process.argv[2]), process.argv[3]];
+if (!port || !directory) throw new Error("usage: node scripts/dev-service.ts <port> <directory>");
+const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
+rmSync(directory, { recursive: true, force: true });
+const workspace = join(directory, "notes");
+const files: Record<string, string> = {
+  "AGENTS.md": "# 测试知识库\n\n定下来的决定记到 `Decisions.md`。\n",
+  "INDEX.md": "- Decisions.md 已定的决定\n- Guides/ 操作指南\n- 定时任务.md 定时提醒\n",
+  "Decisions.md": "# 决定\n\n- 2026-11-01 启动器用 Raycast\n- 2026-11-12 截图统一用 CleanShot X\n- 2026-11-18 Dou 替代 Hermes\n",
+  "Guides/Mac快捷键.md": "# Mac 快捷键\n\n## 启动\n\n- 打开 Raycast：连按两下 ⌘\n- 截图：⇧⌘4（CleanShot X 接管）\n- 切换输入法：Caps Lock\n",
+  "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发：该换视频会员了\n" +
+    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n",
+};
+for (const [path, text] of Object.entries(files)) {
+  mkdirSync(dirname(join(workspace, path)), { recursive: true });
+  writeFileSync(join(workspace, path), text);
+}
+execFileSync("git", ["init", "--quiet", "--initial-branch=main", workspace]);
+execFileSync("git", ["-C", workspace, "add", "-A"]);
+execFileSync("git", ["-C", workspace, "-c", "user.name=Dou fixture", "-c", "user.email=fixture@localhost", "commit", "--quiet", "-m", "Fixture"]);
+
+// The seeded conversation, oldest first: one of each entrance, a change, a scheduled message, a failure.
+const real = realpathSync(workspace);
+// Under the system temporary directory: the service's socket path must stay short.
+const base = mkdtempSync(join(tmpdir(), "dou-dev."));
+const state = join(base, createHash("sha256").update(real).digest("hex").slice(0, 20));
+mkdirSync(state, { recursive: true, mode: 0o700 });
+const hour = 3600_000, now = Date.now();
+const task = (id: number, ago: number, origin: string | undefined, prompt: string, result: string, more: object = {}) => ({
+  id, at: now - ago, prompt, status: "已完成", background: false, delivered: true, ...origin ? { origin } : {}, result,
+  steps: [], sources: ["AGENTS.md", "INDEX.md"], citations: [], changes: [], commit: "", step: 1, attempts: 1, ...more,
+});
+const tasks = [
+  task(1, 26 * hour, undefined, "我打开 Raycast 的快捷键是什么？", "连按两下 ⌘。", {
+    steps: [{ name: "grep", subject: "Raycast" }, { name: "read", subject: "Guides/Mac快捷键.md" }],
+    citations: [{ path: "Guides/Mac快捷键.md", line: 5, quote: "打开 Raycast：连按两下 ⌘" }] }),
+  task(2, 5 * hour, "om_seed", "记一下：截图统一用 CleanShot X", "记到 Decisions.md 里了。", {
+    steps: [{ name: "read", subject: "Decisions.md" }, { name: "edit", subject: "Decisions.md" }],
+    changes: ["Decisions.md"], commit: "已提交 4f2a9c1" }),
+  task(3, 2 * hour, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我",
+    "我现在还查不了天气：Dou 只能读你的笔记，连不上网。等工具那一步做完，这个任务就能真的查了。"),
+  task(4, 40 * 60_000, "app", "这周定下来哪些事？",
+    "这周定了两件事：\n\n- **截图**统一用 CleanShot X（11 月 12 日）。\n- **Dou 替代 Hermes**，作为日常用的 agent（11 月 18 日）。\n\n另外启动器用 Raycast 是 11 月 1 日定的，不在这周。", {
+    steps: [{ name: "read", subject: "Decisions.md" }],
+    citations: [{ path: "Decisions.md", line: 4, quote: "截图统一用 CleanShot X" }, { path: "Decisions.md", line: 5, quote: "Dou 替代 Hermes" }] }),
+  task(5, 10 * 60_000, "app", "把上个月的账单汇总一下", "模型暂时不可用（429），请稍后再试。", { status: "未完成" }),
+];
+writeFileSync(join(state, "state.json"), JSON.stringify({
+  version: 1, workspace: real, afterID: 0, nextID: tasks.length, tasks, schedule: {}, outbox: [],
+  history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
+  notices: [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" }],
+}), { mode: 0o600 });
+
+type Message = { role: string; content?: string };
+let calls = 0;
+const call = (name: string, args: object) => ({ index: 0, id: `call_${++calls}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+async function script(messages: Message[]): Promise<{ text?: string[]; calls?: object[]; pause?: number }> {
+  const user = messages.findLast(message => message.role === "user")!.content ?? "";
+  const step = messages.slice(messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "assistant").length;
+  if (user.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
+  if (user.includes("记")) {
+    if (step === 0) return { calls: [call("read", { path: "Decisions.md" })] };
+    if (step === 1) return { calls: [call("edit", { path: "Decisions.md", old_text: "- 2026-11-18 Dou 替代 Hermes\n",
+      new_text: `- 2026-11-18 Dou 替代 Hermes\n- ${new Date().toISOString().slice(0, 10)} ${user.replace(/^.*?记[一下：:，, ]*/u, "")}\n` })] };
+    return { text: ["记到 ", "Decisions.md ", "里了。"], pause: 150 };
+  }
+  if (step === 0) return { calls: [call("grep", { phrase: "Raycast" })] };
+  if (step === 1) return { calls: [call("read", { path: "Decisions.md" })] };
+  if (step === 2) return { calls: [call("cite", { path: "Decisions.md", quote: "启动器用 Raycast" })] };
+  return { text: ["启动器", "用的是 ", "Raycast，", "这是 11 月 1 日", "定下来的。"], pause: 300 };
+}
+const model = createServer(async (request, response) => {
+  let raw = "";
+  for await (const chunk of request) raw += chunk;
+  const reply = await script((JSON.parse(raw) as { messages: Message[] }).messages);
+  response.writeHead(200, { "Content-Type": "text/event-stream" });
+  const send = (data: object) => response.write(`data: ${JSON.stringify(data)}\n\n`);
+  await delay(400);
+  for (const text of reply.text ?? []) {
+    if (response.destroyed) return;
+    send({ choices: [{ delta: { content: text }, finish_reason: null }] });
+    await delay(reply.pause ?? 100);
+  }
+  if (reply.calls) send({ choices: [{ delta: { tool_calls: reply.calls }, finish_reason: null }] });
+  send({ choices: [{ delta: {}, finish_reason: reply.calls ? "tool_calls" : "stop" }] });
+  response.end("data: [DONE]\n\n");
+});
+await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
+const modelPort = (model.address() as { port: number }).port;
+
+const service = spawn(process.execPath, [join(repo, "src/client.ts"), "--serve", "--workspace", workspace], {
+  stdio: ["pipe", "inherit", "inherit"],
+  env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base,
+    DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `127.0.0.1:${port}`,
+    GIT_AUTHOR_NAME: "Dou fixture", GIT_AUTHOR_EMAIL: "fixture@localhost", GIT_COMMITTER_NAME: "Dou fixture", GIT_COMMITTER_EMAIL: "fixture@localhost" },
+});
+console.log(`Dou for development on http://127.0.0.1:${port}; account file: ${join(state, "app.json")}`);
+const stop = () => { service.kill("SIGTERM"); model.close(); };
+service.on("exit", () => rmSync(base, { recursive: true, force: true }));
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+service.on("exit", code => { model.close(); process.exitCode = code ?? 0; });
