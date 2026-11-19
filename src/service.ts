@@ -11,6 +11,8 @@ import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
 import { Trace } from "./trace.ts";
 import type { Entry } from "./trace.ts";
+import { Feishu } from "./feishu.ts";
+import type { Message } from "./feishu.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -25,6 +27,16 @@ function replyEnd(task: Task) {
   const outcome = task.status === "已完成" ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
   return outcome + cited(task.citations) + changed(task) + "\n";
 }
+
+// A Feishu answer is the whole reply in one message: nobody watched it being written.
+function answer(task: Task) {
+  const reply = task.status === "已完成" ? task.result
+    : task.status === "已停止" ? "已中断。" + (task.result ? "中断前说到：\n" + task.result : "")
+    : "这件事没有完成：" + task.result;
+  return reply + cited(task.citations) + changed(task);
+}
+
+const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
@@ -58,6 +70,7 @@ function traceText(task: Task | undefined, entries: Entry[]) {
       }
       case "tool": return `${at}  ${entry.name} ${Number(entry.ms)}ms${entry.error ? " · 失败：" + entry.error : ""}`;
       case "background": return `${at}  转到后台（${entry.reason === "auto" ? "自动" : "手动"}）`;
+      case "pull": return `${at}  没拉到最新笔记：${entry.error}`;
       default: return `${at}  结束 · ${entry.status}`;
     }
   });
@@ -92,10 +105,41 @@ export async function serve(location: Location) {
     },
     finished: task => {
       broadcast(task.background ? { type: "result", text: taskResult(task) } : { type: "text", text: replyEnd(task) });
-      if (clients.size) agent.deliver([task]);
+      if (task.origin) answerAll();
+      else if (clients.size) agent.deliver([task]);
       idle();
     },
   }, fail);
+
+  // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
+  // a minute later and after a restart, under the same key so it arrives once.
+  let feishu: Feishu | undefined;
+  const sending = new Set<number>();
+  const answerAll = () => {
+    for (const task of agent.list()) {
+      if (!feishu || !task.origin || task.delivered || !ended(task) || sending.has(task.id)) continue;
+      sending.add(task.id);
+      feishu.reply(task.origin, answer(task), "r-" + task.origin)
+        .then(() => agent.deliver([task]), error => console.error("Dou could not answer on Feishu yet:", errorMessage(error)))
+        .catch(fail)
+        .finally(() => sending.delete(task.id));
+    }
+  };
+  const retry = setInterval(answerAll, 60_000);
+  const fromFeishu = ({ id, text }: Message) => {
+    // A message Feishu delivers again after a restart is already a task.
+    if (agent.list().some(task => task.origin === id)) return;
+    const reply = (text: string) => void feishu?.reply(id, text, "c-" + id)
+      .catch(error => console.error("Dou could not reply on Feishu:", errorMessage(error)));
+    if (!text.trim()) return reply("现在只看得懂文字消息。");
+    feishu?.react(id);
+    try {
+      command(text.trim(), reply, id);
+    } catch (error) {
+      if (error instanceof StateError) return fail(error);
+      reply(errorMessage(error));
+    }
+  };
   let fatal: unknown;
   let closing = false;
   const server = createServer(socket => {
@@ -104,7 +148,7 @@ export async function serve(location: Location) {
     socket.on("close", () => clients.delete(socket));
     // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
     const list = agent.list();
-    const unseen = list.filter(task => !task.delivered && task.status !== "进行中" && task.status !== "排队中");
+    const unseen = list.filter(task => !task.delivered && !task.origin && ended(task));
     const summary = [taskList(list.filter(task => task.status === "进行中" || task.status === "排队中")), ...unseen.map(taskResult)];
     write(socket, { type: "snapshot", text: summary.filter(Boolean).join("\n\n") });
     // A state file that cannot be saved stops the service; any other error is the client's to see.
@@ -124,27 +168,27 @@ export async function serve(location: Location) {
       write(socket, { type: "text", text: `Dou #${current.id} › ` });
     } else if (!agent.busy) write(socket, { type: "idle" });
     receive(socket, data => {
-      const command = data as Command | null;
-      if (!command || typeof command !== "object") return socket.destroy();
-      if ("interrupt" in command) {
-        if (!Number.isSafeInteger(command.interrupt)) return socket.destroy();
-        return guard(() => agent.interrupt(command.interrupt));
+      const input = data as Command | null;
+      if (!input || typeof input !== "object") return socket.destroy();
+      if ("interrupt" in input) {
+        if (!Number.isSafeInteger(input.interrupt)) return socket.destroy();
+        return guard(() => agent.interrupt(input.interrupt));
       }
-      if (typeof command.line !== "string") return socket.destroy();
-      guard(() => handle(socket, command.line.trim()));
+      if (typeof input.line !== "string") return socket.destroy();
+      guard(() => command(input.line.trim(), text => {
+        write(socket, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
+        if (!agent.busy) write(socket, { type: "idle" });
+      }));
     });
   });
 
-  function handle(client: Socket, line: string) {
-    const reply = (text: string) => {
-      write(client, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
-      if (!agent.busy) write(client, { type: "idle" });
-    };
-    const [command, argument] = line.split(/\s+/u, 2);
+  // A line from either entrance; `origin` is the Feishu message it came in.
+  function command(line: string, reply: (text: string) => void, origin?: string) {
+    const [name, argument] = line.split(/\s+/u, 2);
     const id = Number(argument);
     const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(id) && id > 0;
     const find = (id: number) => agent.list().find(task => task.id === id);
-    switch (command) {
+    switch (name) {
       case "/tasks": return reply(taskList(agent.list().filter(task => task.background || task.status === "排队中")) || "还没有后台任务。");
       case "/show": {
         const task = validID ? find(id) : undefined;
@@ -152,7 +196,8 @@ export async function serve(location: Location) {
       }
       case "/stop": return reply(!validID ? "用法：/stop 编号" : agent.stop(id) ? `Dou #${id} · 已停止` : `没有正在进行或排队的任务 #${id}。`);
       case "/bg": {
-        if (agent.background("manual")) return;
+        // A terminal sees the move in the conversation itself.
+        if (agent.background("manual")) return origin ? reply("已转到后台，做完告诉你。") : undefined;
         return reply(agent.busy ? "后台已经有两件事在做，先等一件做完，或用 /stop 停掉一件。" : "现在没有正在做的事。");
       }
       case "/trace": {
@@ -165,7 +210,7 @@ export async function serve(location: Location) {
         return reply("已开始新对话。");
     }
     if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /new /quit");
-    const task = agent.send(line);
+    const task = agent.send(line, origin);
     if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }
 
@@ -180,6 +225,8 @@ export async function serve(location: Location) {
     closing = true;
     for (const client of clients) client.destroy();
     server.close();
+    clearInterval(retry);
+    feishu?.close();
     stop();
   };
   try {
@@ -206,6 +253,9 @@ export async function serve(location: Location) {
     server.listen(location.socket);
     await once(server, "listening");
     await agent.resume();
+    feishu = await Feishu.open(fromFeishu);
+    if (closing) feishu?.close();
+    answerAll();
     await stopped;
   } finally {
     shutdown();

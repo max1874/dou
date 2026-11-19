@@ -1,0 +1,89 @@
+import * as lark from "@larksuiteoapi/node-sdk";
+
+// Longer replies are cut by the program rather than split by the model; Feishu takes a post of up to 30 KB.
+const maxReply = 6000;
+const rateLimited = 99991400;
+
+export type Message = { id: string; text: string };
+
+const reason = (error: unknown) => {
+  const response = (error as { response?: { status?: number; data?: { code?: number; msg?: string } } }).response;
+  return response?.data?.msg ? `${response.data.code}: ${response.data.msg}` : (error as Error).message;
+};
+
+// Feishu as a second entrance, reached over its long connection so the Mac mini needs no public address. Only text
+// messages from the listed users in a one-to-one chat with the bot come in; everything else is dropped.
+export class Feishu {
+  readonly #client: lark.Client;
+  readonly #socket: lark.WSClient;
+
+  private constructor(client: lark.Client, socket: lark.WSClient) {
+    this.#client = client;
+    this.#socket = socket;
+  }
+
+  // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it half-configured.
+  static async open(receive: (message: Message) => void) {
+    const { DOU_FEISHU_APP_ID: appId, DOU_FEISHU_APP_SECRET: appSecret = "", DOU_FEISHU_USERS: users = "" } = process.env;
+    if (!appId) return;
+    try {
+      const allowed = new Set(users.split(",").map(user => user.trim()).filter(Boolean));
+      const client = new lark.Client({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn });
+      const { code, msg, bot } = await client.request<{ code: number; msg: string; bot?: { app_name: string } }>(
+        { method: "GET", url: "/open-apis/bot/v3/info" });
+      if (code !== 0 || !bot) throw new Error(`${code}: ${msg}`);
+      // Feishu delivers an event again when it saw no acknowledgement in time; a repeat must not become a second task.
+      const seen = new Set<string>();
+      const dispatcher = new lark.EventDispatcher({}).register({
+        "im.message.receive_v1": ({ sender, message }) => {
+          if (message.chat_type !== "p2p" || sender.sender_type !== "user" || seen.has(message.message_id)) return;
+          const user = sender.sender_id?.open_id ?? "";
+          if (!allowed.has(user)) return console.error(`Dou on Feishu ignored a message from ${user}, who is not in DOU_FEISHU_USERS.`);
+          seen.add(message.message_id);
+          if (seen.size > 1000) seen.delete(seen.values().next().value!);
+          let text = "";
+          try {
+            if (message.message_type === "text") text = String(JSON.parse(message.content).text ?? "");
+          } catch {}
+          receive({ id: message.message_id, text });
+        },
+      });
+      const socket = new lark.WSClient({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000 });
+      await socket.start({ eventDispatcher: dispatcher });
+      console.error(`Dou is on Feishu as ${bot.app_name}.`);
+      return new Feishu(client, socket);
+    } catch (error) {
+      console.error("Dou's Feishu entrance is off:", reason(error));
+    }
+  }
+
+  // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply or
+  // refused it for good (the message is gone, say); rejects when it may succeed later.
+  async reply(to: string, text: string, key: string) {
+    if (text.length > maxReply) text = text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，省略了。）";
+    let refused: string;
+    try {
+      const { code, msg } = await this.#client.im.v1.message.reply({
+        path: { message_id: to },
+        data: { msg_type: "post", content: JSON.stringify({ zh_cn: { content: [[{ tag: "md", text }]] } }), uuid: key },
+      });
+      if (!code) return;
+      refused = `${code}: ${msg}`;
+    } catch (error) {
+      const { status = 0, data } = (error as { response?: { status?: number; data?: { code?: number } } }).response ?? {};
+      if (status < 400 || status >= 500 || status === 429 || data?.code === rateLimited) throw new Error(reason(error));
+      refused = reason(error);
+    }
+    console.error("Feishu refused Dou's reply:", refused);
+  }
+
+  // Marks a message as taken on, so the user sees it arrived before the answer does.
+  react(to: string) {
+    this.#client.im.v1.messageReaction.create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OnIt" } } })
+      .catch(error => console.error("Dou could not react on Feishu:", reason(error)));
+  }
+
+  close() {
+    this.#socket.close({ force: true });
+  }
+}

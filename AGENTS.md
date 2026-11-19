@@ -19,6 +19,8 @@ Build Dou as an agent, not a lookup feature (Max, 2026-11-18: "我们应该抱�
 
 Dou must keep chatting while background tasks run and return answers with their original sources. Closing the terminal must leave an accepted task running. Reopening the same workspace must show progress and saved results. After a host restart, incomplete tasks retain their IDs; one that changed nothing restarts from its message, one that changed a note is never rerun, and waiting messages keep their place. Verify this by disconnecting a real terminal client and interrupting the actual background process, then comparing the returned answer to the source note. A substitute model can verify the process lifecycle and file exchange; a live model is needed for routing and answer quality.
 
+Feishu runs on the Mac mini as a second Dou with its own conversation, on its own clone of `~/AI`; the two meet in the git remote: each task pulls first and each commit is pushed (Max, 2026-11-19, conversation kept separate for now: "分开吧先"). Only Max's private chat with the bot is served.
+
 Keep the terminal separate from the agent. The agent owns chat history, the queue and tasks. The program gives it the workspace's AGENTS.md and root INDEX.md on every task, so it knows Max and what `~/AI` holds. Record the paths actually read and the paths changed, and trace every model and tool call. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
 
 Keep the macOS host in Swift and the agent in TypeScript. Use local IPC and private per-workspace state. Keep provider credentials out of state and logs.

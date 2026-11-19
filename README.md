@@ -77,7 +77,7 @@ flowchart LR
 
 One **agent** handles the conversation. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it remembers recent turns, including what background tasks came back with. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it.
 
-The Swift background app supervises the TypeScript service. Chat history, recent tasks and a two-week trace of every model and tool call are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. Feishu is outside the current version. Background tasks are adapted from the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
+The Swift background app supervises the TypeScript service. Chat history, recent tasks and a two-week trace of every model and tool call are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. On the Mac mini a second Dou serves the same notes on Feishu; see [Feishu on the Mac mini](#feishu-on-the-mac-mini). Background tasks are adapted from the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
 See [Architecture](docs/architecture.md) and [Verification](docs/verification.md) for module boundaries and acceptance scenarios.
 
@@ -97,3 +97,20 @@ The service inherits provider settings when it starts. Reconnecting to an existi
 For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-host`. The ID is the first 20 hex characters of the SHA-256 hash of the workspace's canonical absolute path, also used in its state directory. The launcher receives the host executable and its arguments; have your credential manager inject `DOU_API_KEY` and execute that command without printing the key. Dou only uses the launcher when no service is running and no `DOU_API_KEY`, `DOU_BASE_URL`, or `DOU_MODEL` is set.
 
 </details>
+
+## Feishu on the Mac mini
+
+A second Dou on the Mac mini answers private messages to a Feishu bot. It has its own conversation and works on its own clone of the notes; the two machines meet in the notes' git remote. Each task first pulls, and each commit is pushed. Only text messages from the users listed in `DOU_FEISHU_USERS` are taken; the bot marks a message it took with a reaction and replies once with the whole answer. The terminal commands work as text, and `/stop N` replaces Ctrl+C.
+
+To set it up, create a Feishu self-built app with the bot capability and these permissions: `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Then, on the Mac mini, clone the notes and this repository, and write `~/.config/dou/<workspace-id>/env` (mode 600):
+
+```sh
+DOU_BASE_URL=https://api.deepseek.com
+DOU_MODEL=deepseek-flash
+DOU_API_KEY=…
+DOU_FEISHU_APP_ID=cli_…
+DOU_FEISHU_APP_SECRET=…
+DOU_FEISHU_USERS=ou_…
+```
+
+Run `./bin/install-macos --autostart ~/AI`. It installs Dou, writes a launcher that reads that file, makes Dou.app a login item and restarts it. Then, under the app's events, choose the long connection and subscribe to `im.message.receive_v1`; Feishu checks that Dou is connected when this is saved. A message from someone not on the list is logged with their open ID in `~/.local/state/dou/<workspace-id>/host.log`, which is how to find yours.

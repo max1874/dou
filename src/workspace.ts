@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
+import { errorMessage } from "./model.ts";
 import type { Tool } from "./model.ts";
 
 export const roots = ["AGENTS.md", "INDEX.md"] as const;
@@ -299,30 +300,60 @@ export class Workspace {
     });
   }
 
-  // Commits a finished task's changes when the workspace is a git repository, so each task is one revertible commit.
-  // Returns the commit's short hash, or nothing when there is no repository or nothing changed.
-  commit(paths: readonly string[], subject: string, body: string) {
-    // Literal pathspecs: a note named `*.md` must not match every note.
-    const git = (...args: string[]) => new Promise<string>((resolve, reject) =>
+  // Literal pathspecs: a note named `*.md` must not match every note.
+  #git(...args: string[]) {
+    return new Promise<string>((resolve, reject) =>
       execFile("git", ["--literal-pathspecs", "-C", this.#root, ...args], { timeout: 60_000 }, (error, stdout, stderr) =>
         error ? reject(new Error(stderr.trim().split("\n").at(-1) || error.message)) : resolve(stdout.trim())));
-    const clean = () => git("diff", "--cached", "--quiet").then(() => true, () => false);
+  }
+
+  // Whether the notes are shared through a remote: the other entrance, on another machine, reads them from there.
+  #shared() {
+    return this.#git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").then(() => true, () => false);
+  }
+
+  // Brings in what was committed elsewhere before a task reads the notes. A pull that cannot fast-forward (local commits, a
+  // local change in the way) waits for a later one. Returns why it failed, or nothing.
+  pull() {
     return this.#serial(async () => {
-      const inside = await git("rev-parse", "--is-inside-work-tree").catch(error => {
+      if (await this.#shared()) return this.#git("pull", "--ff-only", "--quiet").then(() => "", errorMessage);
+      return "";
+    });
+  }
+
+  // A push the remote rejects is rebased onto it once; a rebase that stops on a conflict is undone and the commit stays local.
+  async #push() {
+    if (!await this.#shared()) return "";
+    const push = () => this.#git("push", "--quiet").then(() => "", errorMessage);
+    if (!await push()) return "";
+    try {
+      await this.#git("pull", "--rebase", "--quiet");
+    } catch (error) {
+      return this.#git("rebase", "--abort").then(() => "别处也改了同一段，这次提交先留在本机", () => errorMessage(error));
+    }
+    return push();
+  }
+
+  // Commits a finished task's changes when the workspace is a git repository, so each task is one revertible commit, and
+  // pushes it. Returns the commit's short hash and why it could not be pushed, or nothing when nothing was committed.
+  commit(paths: readonly string[], subject: string, body: string) {
+    const clean = () => this.#git("diff", "--cached", "--quiet").then(() => true, () => false);
+    return this.#serial(async () => {
+      const inside = await this.#git("rev-parse", "--is-inside-work-tree").catch(error => {
         if (!/not a git repository/iu.test(String(error))) throw error;
       });
       if (inside !== "true") return;
       // Something already staged belongs to another session; committing now would take it along.
       if (!await clean()) throw new Error("工作区里已有别人暂存的改动");
       try {
-        await git("add", "--", ...paths);
+        await this.#git("add", "--", ...paths);
         if (await clean()) return;
-        await git("commit", "--quiet", "--cleanup=verbatim", "--message", subject, "--message", body);
+        await this.#git("commit", "--quiet", "--cleanup=verbatim", "--message", subject, "--message", body);
       } catch (error) {
-        await git("reset", "--quiet", "--", ...paths).catch(() => {});
+        await this.#git("reset", "--quiet", "--", ...paths).catch(() => {});
         throw error;
       }
-      return git("rev-parse", "--short", "HEAD");
+      return { hash: await this.#git("rev-parse", "--short", "HEAD"), unpushed: await this.#push() };
     });
   }
 }

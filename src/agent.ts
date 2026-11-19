@@ -29,8 +29,10 @@ export type Task = {
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
   background: boolean;
-  // Whether an ended task's outcome has reached a terminal; one that has not is shown on the next connection.
+  // Whether an ended task's outcome has reached the user; one that has not is shown on the next connection, or sent again.
   delivered: boolean;
+  // The Feishu message the task answers; a task without one was asked in a terminal.
+  origin?: string;
   result: string;
   sources: string[];
   citations: Citation[];
@@ -91,14 +93,14 @@ export class Agent {
   // The conversation is busy while a task runs in it or a message waits.
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
-  send(prompt: string) {
+  send(prompt: string, origin?: string) {
     prompt = prompt.trim();
     if (!prompt || Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("请发送一条不超过 12 KiB 的非空消息");
     if (this.#closing) throw new Error("Dou is closing");
     const ended = this.#tasks.findIndex(task => task.status !== "排队中" && task.status !== "进行中");
     if (this.#tasks.length >= maxRecent && ended >= 0) this.#tasks.splice(ended, 1);
     const task: Task = { id: ++this.#store.value.nextID, prompt, status: "排队中", background: false, delivered: false, result: "",
-      sources: [], citations: [], changes: [], commit: "", step: 0, attempts: 0 };
+      sources: [], citations: [], changes: [], commit: "", step: 0, attempts: 0, ...origin ? { origin } : {} };
     this.#tasks.push(task);
     this.#store.save();
     this.#next();
@@ -239,14 +241,17 @@ export class Agent {
     if (task.changes.length) {
       const subject = `Dou #${task.id}${task.status === "已完成" ? "" : ` (${task.status === "已停止" ? "stopped" : "unfinished"})`}: ` +
         `update ${task.changes.slice(0, 2).join(", ")}${task.changes.length > 2 ? " and more" : ""}`;
-      task.commit = await this.#workspace.commit(task.changes, subject, task.prompt)
-        .then(hash => hash ? "已提交 " + hash : "没有改动需要提交", error => "未提交：" + errorMessage(error));
+      task.commit = await this.#workspace.commit(task.changes, subject, task.prompt).then(
+        done => !done ? "没有改动需要提交" : "已提交 " + done.hash + (done.unpushed ? "，没推送上：" + done.unpushed : ""),
+        error => "未提交：" + errorMessage(error));
     }
     this.#remember(task);
   }
 
   // The agent loop: the model calls workspace tools until it answers in plain text.
   async #work(signal: AbortSignal, task: Task, paths: Set<string>) {
+    const unpulled = await this.#workspace.pull();
+    if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     const afterID = this.#store.value.afterID;
     const others = this.#tasks.filter(other => other !== task && other.id > afterID && other.background && other.status === "进行中");
     const messages: Message[] = [

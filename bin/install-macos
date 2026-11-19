@@ -1,4 +1,6 @@
 #!/bin/sh
+# Installs Dou.app and the dou command. With --autostart WORKSPACE (the Mac mini behind Feishu), Dou also serves that
+# workspace from login on, taking its keys from the env file next to its launcher, and is restarted now.
 set -eu
 cd "$(dirname "$0")/.."
 app=${DOU_HOST_APP:-"$HOME/Applications/Dou.app"}
@@ -12,5 +14,30 @@ swiftc -O -module-cache-path "$build/modules" mac/Dou.swift -o "$build/Dou.app/C
 mkdir -p "$app/Contents/MacOS" "$lib" "$bin"
 cp "$build/Dou.app/Contents/Info.plist" "$app/Contents/"
 mv "$build/Dou.app/Contents/MacOS/Dou" "$app/Contents/MacOS/Dou"
-cp -R package.json bin src "$lib/"
+rm -rf "$lib/src"
+cp -R package.json package-lock.json bin src "$lib/"
+npm ci --omit=dev --no-audit --no-fund --loglevel=error --prefix "$lib"
 ln -sf "$lib/bin/dou" "$bin/dou"
+
+[ "${1:-}" = --autostart ] || exit 0
+workspace=$(cd "$2" && pwd -P)
+key=$(printf %s "$workspace" | shasum -a 256 | cut -c1-20)
+config="$HOME/.config/dou/$key"
+base=${DOU_STATE_DIR:-"$HOME/.local/state/dou"}
+mkdir -p "$config" "$base/$key"
+chmod 700 "$HOME/.config/dou" "$config" "$base" "$base/$key"
+[ -f "$config/env" ] || { echo "Put DOU_API_KEY and the DOU_FEISHU_* settings in $config/env (mode 600) first." >&2; exit 1; }
+chmod 600 "$config/env"
+cat > "$config/start-host" <<'EOF'
+#!/bin/sh
+set -eu
+set -a
+. "$(dirname "$0")/env"
+set +a
+exec "$@"
+EOF
+chmod 700 "$config/start-host"
+printf '%s\n' "$config/start-host" "$base/$key" "$(command -v node)" "$lib/src/client.ts" "$workspace" > "$HOME/.config/dou/autostart"
+pkill -TERM -f "Contents/MacOS/Dou $base/$key " || true
+while pgrep -f "Contents/MacOS/Dou $base/$key " > /dev/null; do sleep 0.2; done
+open "$app"
