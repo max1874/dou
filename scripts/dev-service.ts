@@ -77,11 +77,20 @@ writeFileSync(join(state, "state.json"), JSON.stringify({
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
 }), { mode: 0o600 });
 
-type Message = { role: string; content?: string };
+type Part = { type: string; text?: string; image_url?: { url: string } };
+type Message = { role: string; content?: string | Part[] };
+const text = (content: Message["content"]) => typeof content === "string" ? content : (content ?? []).map(part => part.text ?? "").join("");
+const pictures = (content: Message["content"]) => Array.isArray(content) ? content.flatMap(part => part.image_url ? [part.image_url.url] : []) : [];
 let calls = 0;
 const call = (name: string, args: object) => ({ index: 0, id: `call_${++calls}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 async function script(messages: Message[]): Promise<{ text?: string[]; calls?: object[]; pause?: number }> {
-  const user = messages.findLast(message => message.role === "user")!.content ?? "";
+  const last = messages.findLast(message => message.role === "user")!;
+  const user = text(last.content);
+  // Says which images reach the model: this message's, by their declared type, and every one the conversation shows.
+  if (pictures(last.content).length || user.includes("这张图")) {
+    const here = pictures(last.content).map(url => url.slice(5, url.indexOf(";")));
+    return { text: [`这条带了 ${here.length} 张图（${here.join("、")}），`, `对话里一共看得到 ${messages.flatMap(message => pictures(message.content)).length} 张。`] };
+  }
   const step = messages.slice(messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "assistant").length;
   if (user.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {

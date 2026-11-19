@@ -18,7 +18,8 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 - **Auth**: every request carries `Authorization: Bearer <token>`. The service keeps the token in `<state>/app.json` (`{ address, token, pairing }`, mode 600; `<state>` is `~/.local/state/dou/<workspace id>`). The macOS app on the same machine reads that file; a phone is paired once with the `pairing` link and keeps it in the keychain or keystore. On the home network the token travels in clear over HTTP; through the relay it is inside the end-to-end encrypted channel ([relay](relay.md)).
 - `GET /v1/snapshot` → `{ feishu, model, items }`: whether the Feishu entrance is on, the model's name (`deepseek-flash`), and the conversation, oldest first. It holds the 20 most recent tasks and 20 most recent scheduled messages.
 - `GET /v1/events` → Server-Sent Events: `item` (one item, whole, whenever it changes), `text` (`{ task, text }`, the next piece of a reply being written) and `schedule` (the schedule, whole, whenever it may have changed: a task or an app changed the note, a job fired, the note was edited by hand), with a comment every 25 s. A client that reconnects fetches the snapshot and the schedule again.
-- `POST /v1/messages` `{ text }` → `{ task }`, the number of the task it became, or `{ reply }` for a `/command` (the terminal's commands).
+- `POST /v1/messages` `{ text, images? }` → `{ task }`, the number of the task it became, or `{ reply }` for a `/command` (the terminal's commands). `images` are base64 JPEG, PNG, GIF or WebP, up to 9, the body up to 16 MiB; send photos scaled down (about 2048 px on the long side), since the model scales every image to about 1300×1300 anyway. `text` may be empty when there are images.
+- `GET /v1/image?name=<name>` → `{ url }`, an image a task carries, as a `data:` URL.
 - `POST /v1/tasks/<n>/stop`, `POST /v1/tasks/<n>/background` → `{ ok }`.
 - `POST /v1/tasks/<n>/undo` → `{ ok }`: reverts the task's commit with a new commit (pushed like any other). Refused when a later change touched the same lines; nothing changes then. The conversation's memory records the undo.
 - `POST /v1/jobs/<key>/pause | resume | delete` → `{ ok }`: the program marks the job's line `（停）`, unmarks it, or removes it, and commits that alone; the change appears in the conversation as an app notice and in the agent's memory. `POST /v1/jobs/<key>/run` sends the job now, marked （试跑）; refused when Feishu is off. A job's time and text are changed by asking Dou (Max, 2026-11-19, mockup v2).
@@ -26,13 +27,13 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 - `GET /v1/note?path=<path>` → `{ path, text }`, a whole note, for showing a cited line in place. Only Markdown and text notes inside the workspace, the same paths the agent's tools may read.
 - A refused request answers `{ error }` with status 400 (401 without the token, 404 for an unknown route).
 
-An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, took }`.
+An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, took, images }`.
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
 - `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message that was sent or a warning about the schedule note (entrance `schedule`), or a job paused, resumed or deleted from an app (entrance `app`).
 - `entrance` is where it came from: `app`, `feishu`, `terminal` or `schedule`.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.
-- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git; `events` what the changes did, as event lines ("已加定时任务 · 每月 5 日 08:00 · …"); `undoable` whether the changes can still be undone; `took` the last attempt's milliseconds, or null.
+- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git; `events` what the changes did, as event lines ("已加定时任务 · 每月 5 日 08:00 · …"); `undoable` whether the changes can still be undone; `took` the last attempt's milliseconds, or null; `images` the names of the images sent with the message.
 
 ## Look
 

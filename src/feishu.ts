@@ -4,7 +4,27 @@ import * as lark from "@larksuiteoapi/node-sdk";
 const maxReply = 6000;
 const rateLimited = 99991400;
 
-export type Message = { id: string; text: string };
+// A message's text and images; `unread` says why an image or the message itself could not be taken.
+export type Message = { id: string; text: string; images: Buffer[]; unread?: string };
+
+type Element = { tag?: string; text?: string; image_key?: string };
+
+// What a message holds: an image message is one image; a post is lines of elements, text and images among them.
+function parts(type: string, content: string) {
+  const parsed = JSON.parse(content) as { text?: string; image_key?: string; content?: Element[][] };
+  if (type === "text") return { text: String(parsed.text ?? ""), keys: [] };
+  if (type === "image") return { text: "", keys: parsed.image_key ? [parsed.image_key] : [] };
+  if (type === "post") {
+    const lines = parsed.content ?? [];
+    return {
+      text: lines.map(line => line.map(element => element.tag === "text" || element.tag === "a" ? element.text ?? "" : "").join("")).join("\n").trim(),
+      keys: lines.flat().flatMap(element => element.tag === "img" && element.image_key ? [element.image_key] : []),
+    };
+  }
+  throw new Error("这种消息 Dou 还看不懂，现在能看文字、图片和图文消息。");
+}
+
+const maxImage = 16 << 20;
 
 const reason = (error: unknown) => {
   const response = (error as { response?: { status?: number; data?: { code?: number; msg?: string } } }).response;
@@ -17,8 +37,8 @@ const unreachable = (error: unknown) => {
   return !response && /^(E[A-Z]+|ERR_NETWORK)$/u.test(code ?? cause?.code ?? "") || (response?.status ?? 0) >= 500;
 };
 
-// Feishu as a second entrance, reached over its long connection so the Mac mini needs no public address. Only text
-// messages from the listed users in a one-to-one chat with the bot come in; everything else is dropped.
+// Feishu as a second entrance, reached over its long connection so the Mac mini needs no public address. Only messages
+// from the listed users in a one-to-one chat with the bot come in; everything else is dropped.
 export class Feishu {
   readonly #client: lark.Client;
   readonly #socket: lark.WSClient;
@@ -34,7 +54,7 @@ export class Feishu {
 
   // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it
   // half-configured. Rejects when Feishu could not be reached at all (no network yet at login, say), so the caller tries again.
-  static async open(receive: (message: Message) => void) {
+  static async open(receive: (message: Message) => Promise<void>) {
     const { DOU_FEISHU_APP_ID: appId, DOU_FEISHU_APP_SECRET: appSecret = "", DOU_FEISHU_USERS: users = "" } = process.env;
     if (!appId) return;
     try {
@@ -45,6 +65,21 @@ export class Feishu {
       if (code !== 0 || !bot) throw new Error(`${code}: ${msg}`);
       // Feishu delivers an event again when it saw no acknowledgement in time; a repeat must not become a second task.
       const seen = new Set<string>();
+      // Images are downloaded before their message is handed on, one message after another, so a picture and the question
+      // sent after it arrive in that order.
+      let queue = Promise.resolve();
+      const download = async (message: string, key: string) => {
+        const resource = await client.im.v1.messageResource.get({ path: { message_id: message, file_key: key }, params: { type: "image" } })
+          .catch(error => { throw new Error("图片没取到：" + reason(error)); });
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of resource.getReadableStream()) {
+          size += chunk.length;
+          if (size > maxImage) throw new Error("图片太大了，要小于 16 MiB");
+          chunks.push(chunk);
+        }
+        return Buffer.concat(chunks);
+      };
       const dispatcher = new lark.EventDispatcher({}).register({
         "im.message.receive_v1": ({ sender, message }) => {
           if (message.chat_type !== "p2p" || sender.sender_type !== "user" || seen.has(message.message_id)) return;
@@ -52,11 +87,17 @@ export class Feishu {
           if (!allowed.has(user)) return console.error(`Dou on Feishu ignored a message from ${user}, who is not in DOU_FEISHU_USERS.`);
           seen.add(message.message_id);
           if (seen.size > 1000) seen.delete(seen.values().next().value!);
-          let text = "";
-          try {
-            if (message.message_type === "text") text = String(JSON.parse(message.content).text ?? "");
-          } catch {}
-          receive({ id: message.message_id, text });
+          queue = queue.then(async () => {
+            const id = message.message_id;
+            let taken: Message;
+            try {
+              const { text, keys } = parts(message.message_type, message.content);
+              taken = { id, text, images: await Promise.all(keys.map(key => download(id, key))) };
+            } catch (error) {
+              taken = { id, text: "", images: [], unread: reason(error) };
+            }
+            await receive(taken);
+          }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
         },
       });
       const socket = new lark.WSClient({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000 });

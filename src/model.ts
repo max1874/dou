@@ -4,9 +4,12 @@ export type ToolCall = {
   function: { name: string; arguments: string };
 };
 
+// A user message with images is a list of parts; the provider takes images as data: URLs.
+export type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 export type Message = {
   role: "system" | "user" | "assistant" | "tool";
-  content?: string;
+  content?: string | Part[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 };

@@ -17,6 +17,7 @@ import type { Entry } from "./trace.ts";
 import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
+import { Images } from "./images.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -51,11 +52,11 @@ const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
-  events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null,
+  events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
 });
 const noticeItem = ({ key, at, text, entrance = "schedule" }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance,
-  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null,
+  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
 });
 
 function taskList(list: readonly Task[]) {
@@ -124,6 +125,7 @@ export async function serve(location: Location) {
   const model = new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
   const store = openState(location.state, location.workspace);
   const trace = new Trace(location.state);
+  const images = new Images(location.state);
   const clients = new Set<Socket>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
@@ -133,7 +135,7 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
-  const agent: Agent = new Agent(workspace, model, store, trace, {
+  const agent: Agent = new Agent(workspace, model, store, trace, images, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
       apps?.publish("text", { task: task.id, text });
@@ -299,17 +301,18 @@ export async function serve(location: Location) {
     answerAll();
     void tick();
   }, 60_000);
-  const fromFeishu = ({ id, text }: Message) => {
+  const fromFeishu = async ({ id, text, images: pictures, unread }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => task.origin === id)) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
     const reply = (text: string) => void feishu?.reply(id, text, "c-" + id)
       .then(() => { if (!agent.list().some(task => task.origin === id && !ended(task))) feishu?.done(id); })
       .catch(error => console.error("Dou could not reply on Feishu:", errorMessage(error)));
-    if (!text.trim()) return reply("现在只看得懂文字消息。");
+    if (unread) return reply(unread);
+    if (!text.trim() && !pictures.length) return reply("这条里没有文字或图片。");
     feishu?.react(id);
     try {
-      command(text.trim(), reply, id);
+      command(text.trim(), reply, id, await Promise.all(pictures.map(bytes => images.save(bytes))));
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -358,7 +361,7 @@ export async function serve(location: Location) {
   });
 
   // A line from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app.
-  function command(line: string, reply: (text: string) => void, origin?: string) {
+  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = []) {
     const [name, argument] = line.split(/\s+/u, 2);
     const id = Number(argument);
     const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(id) && id > 0;
@@ -388,7 +391,7 @@ export async function serve(location: Location) {
         return reply("已开始新对话。");
     }
     if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /new /quit");
-    const task = agent.send(line, origin);
+    const task = agent.send(line, origin, pictures);
     if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }
 
@@ -438,15 +441,12 @@ export async function serve(location: Location) {
         items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       // A command answers with its reply; a message answers with the task it became, whose progress follows as events.
-      message: text => new Promise((resolve, reject) => {
-        try {
-          const line = text.trim();
-          if (line.startsWith("/")) command(line, reply => resolve({ reply }), app);
-          else resolve({ task: agent.send(line, app).id });
-        } catch (error) {
-          reject(error);
-        }
-      }),
+      message: async (text, pictures) => {
+        const line = text.trim();
+        if (line.startsWith("/")) return new Promise(resolve => command(line, reply => resolve({ reply }), app));
+        return { task: agent.send(line, app, await Promise.all(pictures.map(bytes => images.save(bytes)))).id };
+      },
+      image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
       background: id => ({ ok: agent.current?.id === id && Boolean(agent.background("manual")) }),
       undo: async id => {

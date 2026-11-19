@@ -12,7 +12,8 @@ import { StateError } from "./state.ts";
 // to show.
 export type Routes = {
   snapshot(): unknown;
-  message(text: string): Promise<unknown>;
+  message(text: string, images: Buffer[]): Promise<unknown>;
+  image(name: string): Promise<unknown>;
   stop(task: number): unknown;
   background(task: number): unknown;
   undo(task: number): Promise<unknown>;
@@ -25,9 +26,10 @@ export type Routes = {
 export type Listener = (type: string, data: unknown) => void;
 
 // A request as the relay carries it (docs/relay.md), answered like the same request over HTTP.
-export type Call = { method: string; path: string; token?: string; body?: { text?: unknown } };
+export type Call = { method: string; path: string; token?: string; body?: { text?: unknown; images?: unknown } };
 
-const maxBody = 64 << 10;
+// A message may carry photos, base64 in the body; the relay's frame limit is the same (docs/relay.md).
+const maxBody = 16 << 20;
 
 class NotFound extends Error {}
 
@@ -49,10 +51,17 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   if (route === "GET /v1/snapshot") return routes.snapshot();
   if (route === "GET /v1/schedule") return routes.schedule();
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
+  if (route === "GET /v1/image") {
+    const name = searchParams.get("name") ?? "";
+    if (!/^[0-9a-f]{32}\.(jpg|png|gif|webp)$/u.test(name)) throw new NotFound();
+    return routes.image(name);
+  }
   if (route === "POST /v1/messages") {
-    const text = (await body())?.text;
-    if (typeof text !== "string") throw new Error("send { text }");
-    return routes.message(text);
+    const { text = "", images = [] } = await body() ?? {};
+    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string")) {
+      throw new Error("send { text, images? }");
+    }
+    return routes.message(text, images.map(image => Buffer.from(image, "base64")));
   }
   if (task) return routes[task[2] as "stop" | "background" | "undo"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
