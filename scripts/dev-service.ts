@@ -2,7 +2,8 @@
 // from every entrance and a scripted stand-in model, serving the app interface on <host>:<port>. It is not Max's Dou.
 // Usage: node scripts/dev-service.ts <port> <directory> [host]   (0.0.0.0 lets a phone on the home network reach it)
 // Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
-// answered with a citation; one containing 记 edits a note; one containing 慢 runs 45 s, so it moves to the background.
+// answered with a citation; one containing 记 edits a note; one containing 提醒 adds a scheduled job; one containing 慢 runs
+// 45 s, so it moves to the background.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +12,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { parseSchedule } from "../src/schedule.ts";
 
 const [port, directory, host = "127.0.0.1"] = [Number(process.argv[2]), process.argv[3], process.argv[4]];
 if (!port || !directory) throw new Error("usage: node scripts/dev-service.ts <port> <directory>");
@@ -42,7 +44,7 @@ mkdirSync(state, { recursive: true, mode: 0o700 });
 const hour = 3600_000, now = Date.now();
 const task = (id: number, ago: number, origin: string | undefined, prompt: string, result: string, more: object = {}) => ({
   id, at: now - ago, prompt, status: "已完成", background: false, delivered: true, ...origin ? { origin } : {}, result,
-  steps: [], sources: ["AGENTS.md", "INDEX.md"], citations: [], changes: [], commit: "", step: 1, attempts: 1, ...more,
+  steps: [], sources: ["AGENTS.md", "INDEX.md"], citations: [], changes: [], commit: "", events: [], took: 4200, step: 1, attempts: 1, ...more,
 });
 const tasks = [
   task(1, 26 * hour, undefined, "我打开 Raycast 的快捷键是什么？", "连按两下 ⌘。", {
@@ -53,16 +55,26 @@ const tasks = [
     changes: ["Decisions.md"], commit: "已提交 4f2a9c1" }),
   task(3, 2 * hour, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我",
     "我现在还查不了天气：Dou 只能读你的笔记，连不上网。等工具那一步做完，这个任务就能真的查了。"),
+  task(6, 30 * 60_000, "app", "每月 5 号提醒我换视频会员", "加好了，下次是 12 月 5 日 08:00，发到飞书。", {
+    steps: [{ name: "read", subject: "定时任务.md" }, { name: "edit", subject: "定时任务.md" }], changes: ["定时任务.md"],
+    commit: "已提交 a1b2c3d", events: ["已加定时任务 · 每月 5 日 08:00 · 该换视频会员了"], took: 13700 }),
   task(4, 40 * 60_000, "app", "这周定下来哪些事？",
     "这周定了两件事：\n\n- **截图**统一用 CleanShot X（11 月 12 日）。\n- **Dou 替代 Hermes**，作为日常用的 agent（11 月 18 日）。\n\n另外启动器用 Raycast 是 11 月 1 日定的，不在这周。", {
     steps: [{ name: "read", subject: "Decisions.md" }],
     citations: [{ path: "Decisions.md", line: 4, quote: "截图统一用 CleanShot X" }, { path: "Decisions.md", line: 5, quote: "Dou 替代 Hermes" }] }),
   task(5, 10 * 60_000, "app", "把上个月的账单汇总一下", "模型暂时不可用（429），请稍后再试。", { status: "未完成" }),
 ];
+tasks.sort((left, right) => left.at - right.at);
+// Run history for the first job, so the apps' routine panel has something to show.
+const day = 86400_000;
+const [first] = parseSchedule(files["定时任务.md"]!).jobs;
+const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
+  { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: tasks.length, tasks, schedule: {}, outbox: [],
+  version: 1, workspace: real, afterID: 0, nextID: 6, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
-  notices: [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" }],
+  notices: [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
+    { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
 }), { mode: 0o600 });
 
 type Message = { role: string; content?: string };
@@ -72,6 +84,11 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
   const user = messages.findLast(message => message.role === "user")!.content ?? "";
   const step = messages.slice(messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "assistant").length;
   if (user.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
+  if (user.includes("提醒")) {
+    if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };
+    if (step === 1) return { calls: [call("edit", { path: "定时任务.md", old_text: "- （停）每天 23:00", new_text: "- 每周三 23:00 · 发：浇花\n- （停）每天 23:00" })] };
+    return { text: ["加好了，", "每周三 23:00 ", "发到飞书。"], pause: 150 };
+  }
   if (user.includes("记")) {
     if (step === 0) return { calls: [call("read", { path: "Decisions.md" })] };
     if (step === 1) return { calls: [call("edit", { path: "Decisions.md", old_text: "- 2026-11-18 Dou 替代 Hermes\n",

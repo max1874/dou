@@ -69,6 +69,14 @@ public struct DouClient: Sendable {
 
     public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
 
+    /// Reverts the task's commit with a new one.
+    public func undo(task: Int) async throws { _ = try await act("undo", task) }
+
+    public func job(_ key: String, _ action: JobAction) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call(request("POST", "v1/jobs/\(key)/\(action.rawValue)"))
+    }
+
     /// Moves the task in the conversation to the background; false when the background is full.
     public func background(task: Int) async throws -> Bool { try await act("background", task) }
 
@@ -97,6 +105,7 @@ public struct DouClient: Sendable {
                             let data = Data(line.dropFirst(6).utf8)
                             switch type {
                             case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
+                            case "schedule": continuation.yield(.schedule(try Self.decoder.decode(Schedule.self, from: data)))
                             case "text":
                                 struct Piece: Decodable { var task: Int; var text: String }
                                 let piece = try Self.decoder.decode(Piece.self, from: data)

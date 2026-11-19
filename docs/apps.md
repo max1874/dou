@@ -17,22 +17,28 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 
 - **Auth**: every request carries `Authorization: Bearer <token>`. The service keeps the token in `<state>/app.json` (`{ address, token }`, mode 600; `<state>` is `~/.local/state/dou/<workspace id>`). The macOS app on the same machine reads that file; the iPhone is given the address and token once and keeps them in the keychain. The token travels in clear on the home network until outside access is settled (below).
 - `GET /v1/snapshot` → `{ feishu, items }`: whether the Feishu entrance is on, and the conversation, oldest first. It holds the 20 most recent tasks and 20 most recent scheduled messages.
-- `GET /v1/events` → Server-Sent Events: `item` (one item, whole, whenever it changes) and `text` (`{ task, text }`, the next piece of a reply being written), with a comment every 25 s. A client that reconnects fetches the snapshot again.
+- `GET /v1/events` → Server-Sent Events: `item` (one item, whole, whenever it changes), `text` (`{ task, text }`, the next piece of a reply being written) and `schedule` (the schedule, whole, whenever it may have changed: a task or an app changed the note, a job fired, the note was edited by hand), with a comment every 25 s. A client that reconnects fetches the snapshot and the schedule again.
 - `POST /v1/messages` `{ text }` → `{ task }`, the number of the task it became, or `{ reply }` for a `/command` (the terminal's commands).
 - `POST /v1/tasks/<n>/stop`, `POST /v1/tasks/<n>/background` → `{ ok }`.
-- `GET /v1/schedule` → `{ sends, errors, jobs: [{ key, line, when, action, text, paused, next, fired }] }`: `sends` is whether this Dou sends jobs (its Feishu is on); times are ms since the epoch or null.
+- `POST /v1/tasks/<n>/undo` → `{ ok }`: reverts the task's commit with a new commit (pushed like any other). Refused when a later change touched the same lines; nothing changes then. The conversation's memory records the undo.
+- `POST /v1/jobs/<key>/pause | resume | delete` → `{ ok }`: the program marks the job's line `（停）`, unmarks it, or removes it, and commits that alone; the change appears in the conversation as an app notice and in the agent's memory. `POST /v1/jobs/<key>/run` sends the job now, marked （试跑）; refused when Feishu is off. A job's time and text are changed by asking Dou (Max, 2026-11-19, mockup v2).
+- `GET /v1/schedule` → `{ sends, errors, jobs: [{ key, line, when, action, text, paused, next, fired, runs }] }`: `sends` is whether this Dou sends jobs (its Feishu is on); `runs` the latest ten runs `{ at, due, test? }`; times are ms since the epoch or null.
 - `GET /v1/note?path=<path>` → `{ path, text }`, a whole note, for showing a cited line in place. Only Markdown and text notes inside the workspace, the same paths the agent's tools may read.
 - A refused request answers `{ error }` with status 400 (401 without the token, 404 for an unknown route).
 
-An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background }`.
+An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, took }`.
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
-- `kind` is `task` (a message Dou works on) or `notice` (a scheduled `发` message that was sent, or a warning about the schedule note).
+- `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message that was sent or a warning about the schedule note (entrance `schedule`), or a job paused, resumed or deleted from an app (entrance `app`).
 - `entrance` is where it came from: `app`, `feishu`, `terminal` or `schedule`.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.
-- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git.
+- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git; `events` what the changes did, as event lines ("已加定时任务 · 每月 5 日 08:00 · …"); `undoable` whether the changes can still be undone; `took` the last attempt's milliseconds, or null.
 
-Not in the first version, each needing its own rule first: undoing a change from the app (a `git revert` the service would run), editing a scheduled job from its inspector (today it is edited through the conversation), and reaching the Mac mini from outside home (Max to choose: Surge Ponte, Tailscale, a Cloudflare tunnel, or home only).
+## Look
+
+Mockup v2, agreed by Max on 2026-11-19 ("可以，不错"): `~/AI/Artifacts/Dou/UI/08-v2-Mac.png`, `09-v2-手机.png`, from `~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html` (`?d=mac|iphone|android&t=light|dark&s=conv|think|routine`). One Dou and one conversation, after Grok Bot and Meta's Muse ("personal agent 就没有多 chat 的概念了，我还是给偏向 grok bot，muse"); the Feishu avatar is the product's logo and app icon ("飞书的头像就是我们的产品logo/icon"). Each screen of each app is accepted only beside its mockup in one image: v1 was built from DESIGN.md's words and reviewed against them, and drifted far from the mockup unnoticed.
+
+Not yet: reaching the Mac mini from outside home (Max to choose: Surge Ponte, Tailscale, a Cloudflare tunnel, or home only).
 
 ## Building and deploying
 

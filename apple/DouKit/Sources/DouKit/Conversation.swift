@@ -12,6 +12,8 @@ public final class Conversation {
     }
 
     public private(set) var items: [Item] = []
+    /// The scheduled jobs, read on connecting and kept current by the stream.
+    public private(set) var schedule: Schedule?
     /// Whether Dou's Feishu entrance is on, as of the last snapshot.
     public private(set) var feishu = false
     public private(set) var connection = Connection.connecting
@@ -35,8 +37,10 @@ public final class Conversation {
                 let events = client.events()
                 do {
                     let snapshot = try await client.snapshot()
+                    let schedule = try await client.schedule()
                     guard let self, !Task.isCancelled else { return }
                     self.items = snapshot.items
+                    self.schedule = schedule
                     self.feishu = snapshot.feishu
                     self.connection = .online
                     wait = .seconds(1)
@@ -65,6 +69,8 @@ public final class Conversation {
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
         case .text(let task, let text):
             if let index = items.lastIndex(where: { $0.task == task }) { items[index].text += text }
+        case .schedule(let schedule):
+            self.schedule = schedule
         }
     }
 
@@ -78,6 +84,17 @@ public final class Conversation {
     public func stop(_ item: Item) async throws {
         guard let client, let task = item.task else { return }
         _ = try await client.stop(task: task)
+    }
+
+    public func undo(_ item: Item) async throws {
+        guard let client, let task = item.task else { return }
+        try await client.undo(task: task)
+    }
+
+    /// The result arrives as a schedule event and, for a change, an event line in the conversation.
+    public func act(on job: Schedule.Job, _ action: JobAction) async throws {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        try await client.job(job.key, action)
     }
 
     /// Returns false when the background already holds as much as it can.

@@ -11,12 +11,13 @@ export type State = {
   afterID: number;
   nextID: number;
   tasks: Task[];
-  // Per scheduled job: when the schedule was last checked for it, and when it last fired.
-  schedule: Record<string, { checked: number; fired?: number }>;
+  // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
+  // marked) for the apps' run history.
+  schedule: Record<string, { checked: number; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
   // Scheduled messages recorded before they are sent, until Feishu has taken them.
   outbox: { key: string; text: string }[];
-  // The latest scheduled messages, kept for the apps' conversation view.
-  notices: { key: string; at: number; text: string }[];
+  // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
+  notices: { key: string; at: number; text: string; entrance?: "app" }[];
 };
 
 export function openState(directory: string, workspace: string) {
@@ -44,6 +45,7 @@ export function openState(directory: string, workspace: string) {
     task.commit ??= "";
     task.at ??= 0;
     task.steps ??= [];
+    task.events ??= [];
     if ((task.status as string) === "查阅中") task.status = "进行中";
   }
   return {

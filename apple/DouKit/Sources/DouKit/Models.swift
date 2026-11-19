@@ -26,6 +26,12 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// What became of the changes in git, as the service words it.
     public var commit: String
     public var background: Bool
+    /// What the changes did, as event lines, e.g. "已加定时任务 · 每月 5 日 08:00 · …".
+    public var events: [String]
+    /// Whether the changes can still be undone.
+    public var undoable: Bool
+    /// How long the last attempt took, in milliseconds.
+    public var took: Double?
 
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.
     public var isInConversation: Bool { status == .running && !background }
@@ -68,7 +74,17 @@ public struct Schedule: Codable, Sendable {
         public var paused: Bool
         public var next: Date?
         public var fired: Date?
+        /// The latest runs, oldest first.
+        public var runs: [Run]
         public var id: String { key }
+    }
+
+    public struct Run: Codable, Hashable, Sendable {
+        public var at: Date
+        /// When it was due; later than `at` means it ran late.
+        public var due: Date
+        /// A test run asked for from an app.
+        public var test: Bool?
     }
 }
 
@@ -83,6 +99,15 @@ public enum Event: Sendable {
     case item(Item)
     /// The next piece of a reply being written.
     case text(task: Int, text: String)
+    /// The scheduled jobs, whole, whenever they may have changed.
+    case schedule(Schedule)
+}
+
+/// What an app can do to one scheduled job. Its time and text change by asking Dou in the conversation.
+public enum JobAction: String, Sendable {
+    case pause, resume, delete
+    /// Sends it now, marked as a test run.
+    case run
 }
 
 public struct DouError: LocalizedError, Sendable {

@@ -6,6 +6,7 @@ import { extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./model.ts";
 import type { Tool } from "./model.ts";
 import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
+import type { Job } from "./schedule.ts";
 
 export const roots = ["AGENTS.md", "INDEX.md"] as const;
 const pageSize = 4000;
@@ -81,6 +82,19 @@ function read<Shape extends Record<string, "string" | "number">>(tool: string, r
     throw new Error(`invalid ${tool} arguments`);
   }
   return args as { [Key in keyof Shape]: Shape[Key] extends "string" ? string : number } & Record<string, string | number | undefined>;
+}
+
+// What a change to the schedule note did, in the words the conversation shows.
+function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
+  const describe = (job: Job) => `${job.when} · ${job.text}`;
+  const old = new Map(before.map(job => [job.key, job]));
+  const now = new Map(after.map(job => [job.key, job]));
+  return [
+    ...after.filter(job => !old.has(job.key)).map(job => "已加定时任务 · " + describe(job)),
+    ...after.filter(job => old.has(job.key) && old.get(job.key)!.paused !== job.paused)
+      .map(job => (job.paused ? "已暂停定时任务 · " : "已恢复定时任务 · ") + describe(job)),
+    ...before.filter(job => !now.has(job.key)).map(job => "已删定时任务 · " + describe(job)),
+  ];
 }
 
 export class Workspace {
@@ -191,6 +205,7 @@ export class Workspace {
     if (schedule?.errors.length) {
       throw new Error(`${scheduleNote} would have lines the program cannot read; keep each job in the note's format: ${schedule.errors.join("; ")}`);
     }
+    const before = schedule && replace ? (await this.schedule()).jobs : [];
     await this.#rooted();
     let directory = this.#root;
     for (const name of names.slice(0, -1)) {
@@ -215,7 +230,42 @@ export class Workspace {
     // The model tells the user when a job will next run from this, instead of working it out itself.
     if (!schedule) return result;
     const now = Date.now();
-    return { ...result, jobs: schedule.jobs.map(job => `${job.when} · ${job.action}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
+    return { ...result, events: scheduleEvents(before, schedule.jobs),
+      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
+  }
+
+  // A change the app asks for on one scheduled job, made by the program on that job's line and committed on its own.
+  async changeJob(key: string, change: "pause" | "resume" | "delete") {
+    const done = await this.#serial(async () => {
+      const text = (await this.#read(scheduleNote, noteLimit)).text;
+      const job = parseSchedule(text).jobs.find(job => job.key === key);
+      if (!job) throw new Error("这个定时任务已经不在了");
+      const lines = text.split("\n");
+      const line = lines[job.line - 1]!;
+      if (change === "delete") lines.splice(job.line - 1, 1);
+      else lines[job.line - 1] = change === "pause"
+        ? line.replace(/^([-*]\s+)(?:（停）|\(停\))?\s*/u, "$1（停）")
+        : line.replace(/^([-*]\s+)(?:（停）|\(停\))\s*/u, "$1");
+      return { line, stored: await this.#store(scheduleNote, lines.join("\n"), true) };
+    });
+    const verb = { pause: "pause", resume: "resume", delete: "delete" }[change];
+    const committed = await this.commit([scheduleNote], `Dou app: ${verb} a scheduled job`, done.line.trim());
+    return { events: (done.stored as { events: string[] }).events, commit: committed };
+  }
+
+  // Undoes a task's commit with a new commit, so the undo can itself be undone. A later change to the same lines makes the
+  // revert conflict; it is abandoned and nothing changes.
+  revert(hash: string) {
+    return this.#serial(async () => {
+      if (!await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error("工作区里已有别人暂存的改动");
+      try {
+        await this.#git("revert", "--no-edit", hash);
+      } catch {
+        await this.#git("revert", "--abort").catch(() => {});
+        throw new Error("这之后同一处又改过，没法直接撤销；在对话里告诉 Dou 要改回什么");
+      }
+      return { hash: await this.#git("rev-parse", "--short", "HEAD"), unpushed: await this.#push() };
+    });
   }
 
   // A whole note, for an app that shows a cited line in place.

@@ -47,6 +47,12 @@ export type Task = {
   // Notes this task set out to change, recorded before each change is made, and what became of them in git.
   changes: string[];
   commit: string;
+  // The commit that holds the changes, while it can still be undone.
+  revision?: string;
+  // What the changes did that the conversation shows as events, such as a scheduled job added.
+  events: string[];
+  // How long the last attempt took, in ms.
+  took?: number;
   step: number;
   attempts: number;
 };
@@ -111,7 +117,7 @@ export class Agent {
     const ended = this.#tasks.findIndex(task => task.status !== "排队中" && task.status !== "进行中");
     if (this.#tasks.length >= maxRecent && ended >= 0) this.#tasks.splice(ended, 1);
     const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
-      result: "", steps: [], sources: [], citations: [], changes: [], commit: "", step: 0, attempts: 0, ...origin ? { origin } : {} };
+      result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0, ...origin ? { origin } : {} };
     this.#tasks.push(task);
     this.#store.save();
     this.#events.changed(task);
@@ -171,6 +177,26 @@ export class Agent {
     this.#history(prompt, reply);
   }
 
+  // Undoes what an ended task changed in the notes, as a new commit, and tells the conversation.
+  async undo(id: number) {
+    const task = this.#tasks.find(task => task.id === id);
+    const revision = task?.revision;
+    if (!task || !revision || task.status === "进行中" || task.status === "排队中") throw new Error("这件事没有能撤销的改动");
+    // Cleared first, so a second click while the revert runs finds nothing to undo.
+    task.revision = undefined;
+    try {
+      const done = await this.#workspace.revert(revision);
+      task.commit = `已撤销，提交 ${done.hash}` + (done.unpushed ? "，没推送上：" + done.unpushed : "");
+    } catch (error) {
+      task.revision = revision;
+      throw error;
+    } finally {
+      this.#store.save();
+      this.#events.changed(task);
+    }
+    this.#history(`（撤销了 #${task.id} 对 ${task.changes.join("、")} 的改动）`, task.commit);
+  }
+
   // Marks ended tasks as shown to the user.
   deliver(tasks: readonly Task[]) {
     if (!tasks.length) return;
@@ -211,6 +237,7 @@ export class Agent {
     task.step = 0;
     task.result = "";
     task.steps = [];
+    task.events = [];
     task.sources = [];
     task.citations = [];
     this.#store.save();
@@ -249,6 +276,7 @@ export class Agent {
     if (task.status === "已停止") status = "已停止";
     task.status = status;
     task.sources = [...paths];
+    task.took = Math.round(performance.now() - started);
     await this.#end(task);
     this.#trace.write({ task: task.id, kind: "end", status, ms: Math.round(performance.now() - started), changes: task.changes, commit: task.commit });
     if (this.#foreground === task) this.#foreground = undefined;
@@ -264,9 +292,11 @@ export class Agent {
     if (task.changes.length) {
       const subject = `Dou #${task.id}${task.status === "已完成" ? "" : ` (${task.status === "已停止" ? "stopped" : "unfinished"})`}: ` +
         `update ${task.changes.slice(0, 2).join(", ")}${task.changes.length > 2 ? " and more" : ""}`;
-      task.commit = await this.#workspace.commit(task.changes, subject, task.prompt).then(
-        done => !done ? "没有改动需要提交" : "已提交 " + done.hash + (done.unpushed ? "，没推送上：" + done.unpushed : ""),
-        error => "未提交：" + errorMessage(error));
+      task.commit = await this.#workspace.commit(task.changes, subject, task.prompt).then(done => {
+        if (!done) return "没有改动需要提交";
+        task.revision = done.hash;
+        return "已提交 " + done.hash + (done.unpushed ? "，没推送上：" + done.unpushed : "");
+      }, error => "未提交：" + errorMessage(error));
     }
     this.#remember(task);
   }
@@ -338,6 +368,8 @@ export class Agent {
             this.#store.save();
           }
           if (name === "read") paths.add((value as { path: string }).path);
+          const events = (value as { events?: string[] }).events;
+          if (events?.length) task.events.push(...events);
           if (name === "cite") {
             const citation = value as Citation;
             if (!task.citations.some(({ path, line }) => path === citation.path && line === citation.line)) {

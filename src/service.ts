@@ -51,10 +51,11 @@ const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
+  events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null,
 });
-const noticeItem = ({ key, at, text }: State["notices"][number]) => ({
-  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance: "schedule",
-  steps: [], citations: [], changes: [], commit: "", background: false,
+const noticeItem = ({ key, at, text, entrance = "schedule" }: State["notices"][number]) => ({
+  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance,
+  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null,
 });
 
 function taskList(list: readonly Task[]) {
@@ -151,6 +152,7 @@ export async function serve(location: Location) {
     },
     finished: task => {
       broadcast(task.background ? { type: "result", text: taskResult(task) } : { type: "text", text: replyEnd(task) });
+      if (task.changes.includes(scheduleNote)) publishSchedule();
       if (task.origin === app) agent.deliver([task]);
       else if (task.origin) answerAll();
       else if (clients.size) agent.deliver([task]);
@@ -204,29 +206,49 @@ export async function serve(location: Location) {
         .finally(() => flushing.delete(item.key));
     }
   };
-  // A scheduled message is recorded for sending and kept for the apps' view of the conversation.
-  const notify = (key: string, text: string) => {
-    const notice = { key, at: Date.now(), text };
-    store.value.outbox.push({ key, text });
+  // A scheduled message is recorded for sending and kept for the apps' view of the conversation; a change made to the
+  // schedule from an app is only kept.
+  const notify = (key: string, text: string, entrance?: "app") => {
+    const notice = { key, at: Date.now(), text, ...entrance ? { entrance } : {} };
+    if (!entrance) store.value.outbox.push({ key, text });
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
     apps?.publish("item", noticeItem(notice));
   };
+  // The schedule as the apps show it, sent to them whenever it may have changed.
+  const scheduleData = async () => {
+    const { jobs, errors } = await workspace.schedule();
+    const now = Date.now();
+    return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
+      key: job.key, line: job.line, when: job.when, action: job.action, text: job.text, paused: job.paused,
+      next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
+      runs: store.value.schedule[job.key]?.runs ?? [],
+    })) };
+  };
+  const publishSchedule = () => {
+    if (apps) void scheduleData().then(data => apps?.publish("schedule", data), error => console.error("Dou could not read the schedule:", errorMessage(error)));
+  };
   // A job falls due: "发" is sent as written, "做" becomes a task in the conversation. Both are keyed by the job and the time,
   // so a check repeated after a crash adds nothing.
-  const fire = (job: Job, due: number, now: number) => {
-    const key = digest(job.key + due), lateness = late(now - due);
+  // A test run from an app goes out the same way, marked, at once.
+  const fire = (job: Job, due: number, now: number, test = false) => {
+    const key = digest(job.key + due + (test ? "test" : "")), lateness = test ? "（试跑）" : late(now - due);
+    const record = store.value.schedule[job.key] ??= { checked: now };
+    record.runs = [...record.runs ?? [], { at: now, due, ...test ? { test } : {} }].slice(-10);
     if (job.action === "做") {
       const origin = "s-" + key;
-      if (!agent.list().some(task => task.origin === origin)) agent.send(`定时任务到点了（${job.when}${lateness}）：${job.text}`, origin);
+      if (!agent.list().some(task => task.origin === origin)) {
+        agent.send(`定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : lateness}）：${job.text}`, origin);
+      }
     } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
       notify("o-" + key, job.text + lateness);
-      agent.record(`（定时任务到点：${job.when}）`, job.text + lateness);
+      agent.record(`（定时任务${test ? "试跑" : "到点"}：${job.when}）`, job.text + lateness);
     }
   };
   // Once a minute, on the Dou that is on Feishu, after bringing in the notes: each job sends what fell due since it was last
   // checked. A job seen for the first time starts from now, and after a gap only its latest missed time is sent, marked late.
   let ticking = false;
   let unreadable = "";
+  let seen = "";
   const tick = async () => {
     if (!feishu || ticking || closing) return;
     ticking = true;
@@ -236,6 +258,7 @@ export async function serve(location: Location) {
       const now = Date.now();
       const records = store.value.schedule;
       const current = new Set<string>();
+      let fired = false;
       for (const job of jobs) {
         if (current.has(job.key)) continue;
         current.add(job.key);
@@ -243,6 +266,7 @@ export async function serve(location: Location) {
         const due = checked === undefined || job.paused ? undefined : latest(job, checked, now);
         records[job.key] = { ...records[job.key], checked: now, ...due === undefined ? {} : { fired: due } };
         if (due === undefined) continue;
+        fired = true;
         try {
           fire(job, due, now);
         } catch (error) {
@@ -259,6 +283,10 @@ export async function serve(location: Location) {
       unreadable = problem;
       store.save();
       flush();
+      // The apps hear of jobs that fired and of the note edited by hand.
+      const shape = JSON.stringify([jobs.map(job => [job.key, job.paused, job.line]), errors]);
+      if (fired || shape !== seen) publishSchedule();
+      seen = shape;
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       console.error("Dou could not check the schedule:", errorMessage(error));
@@ -420,14 +448,32 @@ export async function serve(location: Location) {
       }),
       stop: id => ({ ok: agent.stop(id) }),
       background: id => ({ ok: agent.current?.id === id && Boolean(agent.background("manual")) }),
-      schedule: async () => {
-        const { jobs, errors } = await workspace.schedule();
-        const now = Date.now();
-        return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
-          key: job.key, line: job.line, when: job.when, action: job.action, text: job.text, paused: job.paused,
-          next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
-        })) };
+      undo: async id => {
+        await agent.undo(id);
+        if (agent.list().find(task => task.id === id)?.changes.includes(scheduleNote)) publishSchedule();
+        return { ok: true };
       },
+      // Pausing, resuming and deleting change the job's line and commit it; the conversation hears of it as an event, and the
+      // agent's memory too, so a later message about the job has its context.
+      job: async (key, action) => {
+        if (action === "run") {
+          const job = (await workspace.schedule()).jobs.find(job => job.key === key);
+          if (!job) throw new Error("这个定时任务已经不在了");
+          if (!feishu) throw new Error("飞书没开，试跑发不出去");
+          const now = Date.now();
+          fire(job, now, now, true);
+          store.save();
+          flush();
+        } else {
+          const { events } = await workspace.changeJob(key, action);
+          for (const event of events) notify("a-" + digest(event + Date.now()), event, app);
+          if (events.length) agent.record("（在 app 里改了定时任务）", events.join("；"));
+          store.save();
+        }
+        publishSchedule();
+        return { ok: true };
+      },
+      schedule: scheduleData,
       note: path => workspace.note(path),
     }, fail);
     await agent.resume();

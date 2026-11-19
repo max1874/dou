@@ -13,6 +13,8 @@ export type Routes = {
   message(text: string): Promise<unknown>;
   stop(task: number): unknown;
   background(task: number): unknown;
+  undo(task: number): Promise<unknown>;
+  job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
   note(path: string): Promise<unknown>;
 };
@@ -50,12 +52,14 @@ export async function openApps(address: string, state: string, routes: Routes, f
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return reply(response, 401, { error: "unauthorized" });
     const { pathname, searchParams } = new URL(request.url ?? "/", "http://dou");
     const route = `${request.method} ${pathname}`;
-    const task = /^POST \/v1\/tasks\/(\d+)\/(stop|background)$/u.exec(route);
+    const task = /^POST \/v1\/tasks\/(\d+)\/(stop|background|undo)$/u.exec(route);
+    const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
     if (route === "GET /v1/snapshot") return reply(response, 200, routes.snapshot());
     if (route === "GET /v1/schedule") return reply(response, 200, await routes.schedule());
     if (route === "GET /v1/note") return reply(response, 200, await routes.note(searchParams.get("path") ?? ""));
     if (route === "POST /v1/messages") return reply(response, 200, await routes.message(await body(request)));
-    if (task) return reply(response, 200, routes[task[2] as "stop" | "background"](Number(task[1])));
+    if (task) return reply(response, 200, await routes[task[2] as "stop" | "background" | "undo"](Number(task[1])));
+    if (job) return reply(response, 200, await routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run"));
     if (route !== "GET /v1/events") return reply(response, 404, { error: "not found" });
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     response.write(": dou\n\n");
@@ -81,7 +85,7 @@ export async function openApps(address: string, state: string, routes: Routes, f
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => write(": \n\n"), 25_000);
   return {
-    publish(type: "item" | "text", data: unknown) {
+    publish(type: "item" | "text" | "schedule", data: unknown) {
       write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
     },
     close() {
