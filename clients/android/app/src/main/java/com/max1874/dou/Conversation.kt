@@ -1,0 +1,151 @@
+package com.max1874.dou
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.launch
+
+/**
+ * Dou's one conversation as the app shows it: the snapshot, kept current by the event stream, reconnecting when it drops.
+ * State changes only on the main thread, where viewModelScope runs.
+ */
+class Conversation(private val accounts: AccountStore) : ViewModel() {
+    sealed interface Connection {
+        data object Connecting : Connection
+        data object Online : Connection
+
+        /** Why the last attempt failed; another follows on its own. */
+        data class Offline(val reason: String) : Connection
+    }
+
+    /** Oldest first, as the service sends them. */
+    val items = mutableStateListOf<Item>()
+
+    /** The scheduled jobs, read on connecting and kept current by the stream. */
+    var schedule by mutableStateOf<Schedule?>(null)
+        private set
+
+    /** Whether Dou's Feishu entrance is on, as of the last snapshot. */
+    var feishu by mutableStateOf(false)
+        private set
+    var connection by mutableStateOf<Connection>(Connection.Connecting)
+        private set
+    var account by mutableStateOf(accounts.saved())
+        private set
+    var client by mutableStateOf(account?.let(::DouClient))
+        private set
+    private var loop: Job? = null
+
+    /** The task Dou is working on in the conversation now. */
+    val current get() = items.lastOrNull { it.isInConversation }
+
+    /** Tasks sent to the background, newest first: the ones the conversation no longer shows working. */
+    val tasks get() = items.filter { it.background }.asReversed()
+
+    /** Saves an account that answered and connects to it. */
+    fun use(account: Account) {
+        accounts.save(account)
+        this.account = account
+        client = DouClient(account)
+        retry()
+    }
+
+    fun forget() {
+        accounts.forget()
+        pause()
+        account = null
+        client = null
+        items.clear()
+        schedule = null
+        connection = Connection.Connecting
+    }
+
+    /** Connects now, skipping whatever wait the last failure started. */
+    fun retry() {
+        pause()
+        resume()
+    }
+
+    /** Listens while the app is on screen; [pause] stops, so a phone in a pocket keeps no stream open. */
+    fun resume() {
+        val client = client ?: return
+        if (loop != null) return
+        connection = Connection.Connecting
+        loop = viewModelScope.launch {
+            var wait = 1_000L
+            while (true) {
+                try {
+                    coroutineScope {
+                        // The stream opens before the snapshot is read, so nothing that happens in between is lost.
+                        val events = client.events().produceIn(this)
+                        val snapshot = client.snapshot()
+                        schedule = client.schedule()
+                        items.clear()
+                        items.addAll(snapshot.items)
+                        feishu = snapshot.feishu
+                        connection = Connection.Online
+                        wait = 1_000L
+                        for (event in events) apply(event)
+                    }
+                    connection = Connection.Offline("连接断了。")
+                } catch (error: Exception) {
+                    // A cancelled loop stops here; any other failure, even one shaped as a cancellation, waits and retries.
+                    ensureActive()
+                    connection = Connection.Offline(error.reason())
+                }
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+
+    fun pause() {
+        loop?.cancel()
+        loop = null
+    }
+
+    private fun apply(event: Event) {
+        when (event) {
+            is Event.Changed -> {
+                val index = items.indexOfFirst { it.id == event.item.id }
+                if (index >= 0) items[index] = event.item else items.add(event.item)
+            }
+            is Event.Text -> {
+                val index = items.indexOfLast { it.task == event.task }
+                if (index >= 0) items[index] = items[index].let { it.copy(text = it.text + event.text) }
+            }
+            is Event.Jobs -> schedule = event.schedule
+        }
+    }
+
+    /** Sends a message; returns a command's reply, or null when the message became a task. */
+    suspend fun send(text: String): String? = (client ?: throw DouError("还没连上 Dou。")).send(text)
+
+    suspend fun stop(item: Item) {
+        val task = item.task ?: return
+        client?.stop(task)
+    }
+
+    /** Returns false when the background already holds as much as it can. */
+    suspend fun background(item: Item): Boolean {
+        val task = item.task ?: return false
+        return client?.background(task) ?: false
+    }
+
+    /** The card updates from the item event that follows. */
+    suspend fun undo(item: Item) {
+        val task = item.task ?: return
+        client?.undo(task)
+    }
+
+    /** The result arrives as a schedule event and, for a change, a notice in the conversation. */
+    suspend fun act(job: Schedule.Job, action: JobAction) = (client ?: throw DouError("还没连上 Dou。")).job(job.key, action)
+}

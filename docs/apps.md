@@ -4,11 +4,11 @@ Status: macOS and iPhone apps built (Max, 2026-11-19: "手机 APP 也要一起�
 
 ## What they are
 
-Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own nothing: the conversation, tasks, schedule and notes stay in the service. Both are native Swift, share the `DouKit` package, and show the one conversation whichever entrance a message came from: the app, Feishu, the terminal, or a scheduled job.
+Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own nothing: the conversation, tasks, schedule and notes stay in the service. The Apple apps are native Swift and share the `DouKit` package (`packages/apple-client`); the Android app is native Kotlin. All and show the one conversation whichever entrance a message came from: the app, Feishu, the terminal, or a scheduled job.
 
-- **macOS app** (`apple/DouMac`): runs on the Mac mini, which Max uses through Screen Sharing. Layout and look: `DESIGN.md` (option B, three panes).
-- **iPhone app** (`apple/DouPhone`): the same conversation in a phone layout: conversation list and chat, the inspector as a sheet, scheduled jobs as their own screen.
-- **Android app** (`android/`): Kotlin and Jetpack Compose, the same screens as the iPhone app; verified on Max's own phone over wireless adb (no emulator on Max's machines).
+- **macOS app** (`clients/mac`): runs on the Mac mini, which Max uses through Screen Sharing. Three columns: Dou and its jobs, the conversation, an inspector for a job or a note.
+- **iPhone app** (`clients/ios`): the same conversation in a phone layout; scheduled jobs as a list, each job and each note as a sheet.
+- **Android app** (`clients/android`): Kotlin and Jetpack Compose, the same screens as the iPhone app; checked on Max's own phone over wireless adb (no emulator on Max's machines).
 - Development and acceptance happen on Max's Mac against a throwaway service (test notes, stand-in or live model); the Mac mini is production (Max, 2026-11-19: "macmini 你当作最后的 prod 环境就好了").
 
 ## The service's app interface
@@ -46,5 +46,5 @@ Through Surge Ponte (Max, 2026-11-19: "用 surge ponte 就行"). Max's Surge pro
 
 - Development: `node scripts/dev-service.ts <port> <dir> [host]` runs the real service with a seeded conversation and a stand-in model; the macOS app takes `DOU_ACCOUNT_FILE=<printed app.json>`, the iPhone app `SIMCTL_CHILD_DOU_ADDRESS`/`SIMCTL_CHILD_DOU_TOKEN` (Debug), on the resident simulator `Dou`.
 - The Mac mini's service has `DOU_HTTP=0.0.0.0:8686` in its env file. Its background app is `~/Applications/Dou Host.app`; `Dou.app` is the window app.
-- The macOS app is built on Max's Mac (the Mac mini has no Xcode): `xcodebuild -project apple/DouMac/DouMac.xcodeproj -scheme DouMac -configuration Release -derivedDataPath <dd> build`, then `rsync -a --delete <dd>/Build/Products/Release/Dou.app/ macmini:/Applications/Dou.app/` and reopen it. It is signed ad hoc.
+- The macOS app is built on Max's Mac (the Mac mini has no Xcode): `xcodebuild -project clients/mac/DouMac.xcodeproj -scheme DouMac -configuration Release -derivedDataPath <dd> build`, then `rsync -a --delete <dd>/Build/Products/Release/Dou.app/ macmini:/Applications/Dou.app/` and reopen it. It is signed ad hoc.
 - The iPhone app's token comes from the macOS app's menu, Dou → 拷贝 iPhone 连接口令, through the clipboard, so it never passes through a chat.

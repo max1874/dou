@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; the window colour only shows while the app starts, so it matches the canvas. -->
+    <style name="Theme.Dou" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
+    <color name="canvas">#FFFFFF</color>
+</resources>

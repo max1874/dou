@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dou serves plain http on the home network by IP address, and domain-config can only name hosts, not address
+     ranges, so cleartext is permitted here and narrowed in code: Account.parse refuses http to any host outside the
+     home network, so the token never crosses the internet in clear. Only system certificates are trusted for https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

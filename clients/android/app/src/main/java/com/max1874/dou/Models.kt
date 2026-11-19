@@ -1,0 +1,164 @@
+package com.max1874.dou
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** One entry of Dou's conversation: a message Dou works on, or a notice (docs/apps.md). */
+data class Item(
+    val id: String,
+    /** The task number, or null for a notice. */
+    val task: Int?,
+    val kind: Kind,
+    val entrance: Entrance,
+    /** Milliseconds since the epoch. */
+    val at: Long,
+    /** What was asked; empty for a notice. */
+    val prompt: String,
+    val status: Status,
+    /** The reply so far, or the reason it did not finish. */
+    val text: String,
+    val steps: List<Step>,
+    val citations: List<Citation>,
+    /** Notes the task changed, workspace-relative. */
+    val changes: List<String>,
+    /** What became of the changes in git, as the service words it. */
+    val commit: String,
+    val background: Boolean,
+    /** What the changes did, as event lines, e.g. "已加定时任务 · 每月 5 日 08:00 · …". */
+    val events: List<String>,
+    /** Whether the changes can still be undone. */
+    val undoable: Boolean,
+    /** How long the last attempt took, in milliseconds. */
+    val took: Double?,
+) {
+    enum class Kind { TASK, NOTICE }
+    enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE }
+    enum class Status(val label: String) {
+        QUEUED("排队中"), RUNNING("进行中"), DONE("已完成"), STOPPED("已停止"), UNFINISHED("未完成")
+    }
+
+    /** The task Dou is working on in the conversation now; the composer can stop it or send it to the background. */
+    val isInConversation get() = status == Status.RUNNING && !background
+    val isActive get() = status == Status.RUNNING || status == Status.QUEUED
+
+    companion object {
+        fun from(json: JSONObject) = Item(
+            id = json.getString("id"),
+            task = if (json.isNull("task")) null else json.getInt("task"),
+            kind = named(json.getString("kind")),
+            entrance = named(json.getString("entrance")),
+            at = json.getLong("at"),
+            prompt = json.getString("prompt"),
+            status = json.getString("status").let { label ->
+                Status.entries.firstOrNull { it.label == label } ?: throw JSONException("unknown status $label")
+            },
+            text = json.getString("text"),
+            steps = json.getJSONArray("steps").objects { Step(it.getString("name"), it.getString("subject")) },
+            citations = json.getJSONArray("citations").objects {
+                Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))
+            },
+            changes = json.getJSONArray("changes").strings(),
+            commit = json.getString("commit"),
+            background = json.getBoolean("background"),
+            events = json.getJSONArray("events").strings(),
+            undoable = json.getBoolean("undoable"),
+            took = if (json.isNull("took")) null else json.getDouble("took"),
+        )
+    }
+}
+
+data class Step(val name: String, val subject: String)
+
+data class Citation(val path: String, val line: Int, val quote: String)
+
+data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item>) {
+    companion object {
+        fun from(json: JSONObject) =
+            Snapshot(json.getBoolean("feishu"), json.getString("model"), json.getJSONArray("items").objects(Item::from))
+    }
+}
+
+data class Schedule(
+    /** Whether this Dou sends the jobs (its Feishu entrance is on). */
+    val sends: Boolean,
+    /** Lines of the note the program cannot read, which will never be sent. */
+    val errors: List<String>,
+    val jobs: List<Job>,
+) {
+    data class Job(
+        val key: String,
+        /** The job's line in 定时任务.md. */
+        val line: Int,
+        /** The time as written, e.g. "每月 5 日 08:00". */
+        val time: String,
+        /** "发" sends the text as written; "做" gives it to Dou as a message. */
+        val action: String,
+        val text: String,
+        val paused: Boolean,
+        val next: Long?,
+        val fired: Long?,
+        /** The latest runs, oldest first. */
+        val runs: List<Run>,
+    )
+
+    data class Run(
+        val at: Long,
+        /** When it was due; earlier than [at] means it ran late. */
+        val due: Long,
+        /** A test run asked for from an app. */
+        val test: Boolean,
+    )
+
+    companion object {
+        fun from(json: JSONObject) = Schedule(
+            sends = json.getBoolean("sends"),
+            errors = json.getJSONArray("errors").strings(),
+            jobs = json.getJSONArray("jobs").objects {
+                Job(
+                    key = it.getString("key"),
+                    line = it.getInt("line"),
+                    time = it.getString("when"),
+                    action = it.getString("action"),
+                    text = it.getString("text"),
+                    paused = it.getBoolean("paused"),
+                    next = if (it.isNull("next")) null else it.getLong("next"),
+                    fired = if (it.isNull("fired")) null else it.getLong("fired"),
+                    runs = it.getJSONArray("runs").objects { run ->
+                        Run(run.getLong("at"), run.getLong("due"), run.optBoolean("test"))
+                    },
+                )
+            },
+        )
+    }
+}
+
+/** What an app can do to one scheduled job. Its time and text change by asking Dou in the conversation. */
+enum class JobAction(val route: String) {
+    PAUSE("pause"), RESUME("resume"), DELETE("delete"),
+
+    /** Sends it now, marked as a test run. */
+    RUN("run"),
+}
+
+/** A change in the conversation, as the service streams it. */
+sealed interface Event {
+    /** One item, whole. */
+    data class Changed(val item: Item) : Event
+
+    /** The next piece of a reply being written. */
+    data class Text(val task: Int, val text: String) : Event
+
+    /** The scheduled jobs, whole, whenever they may have changed. */
+    data class Jobs(val schedule: Schedule) : Event
+}
+
+/** A failure worded for Max, shown as it is. */
+class DouError(message: String) : Exception(message)
+
+private inline fun <reified E : Enum<E>> named(name: String): E =
+    enumValues<E>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw JSONException("unknown value $name")
+
+private fun <T> JSONArray.objects(transform: (JSONObject) -> T) = List(length()) { transform(getJSONObject(it)) }
+
+private fun JSONArray.strings() = List(length()) { getString(it) }

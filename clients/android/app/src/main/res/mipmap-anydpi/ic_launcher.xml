@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Feishu avatar is the app icon: the logo on white. Its art fills its square, so it is drawn at 74 of the 108 dp
+     (inset 15.7% a side), the mockup's 112% crop of the 66 dp safe circle; outside the logo the white continues. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/white" />
+    <foreground>
+        <inset android:drawable="@drawable/logo" android:inset="15.7%" />
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/logo_mono" android:inset="15.7%" />
+    </monochrome>
+</adaptive-icon>

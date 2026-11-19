@@ -1,0 +1,244 @@
+package com.max1874.dou
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** The jobs in 定时任务.md, kept current by the conversation's stream; each opens its routine sheet. */
+@Composable
+fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Unit) {
+    Scaffold(topBar = { BackTopBar("定时任务", back) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            if (schedule != null) {
+                if (!schedule.sends) {
+                    item {
+                        ListItem(
+                            headlineContent = { Text("这个 Dou 的飞书没开，到点的「发」不会发出去。") },
+                            leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                        )
+                    }
+                }
+                items(schedule.jobs, key = { it.key }) { job -> JobRow(job) { open(job) } }
+                if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，在对话里告诉 Dou。") }
+                if (schedule.errors.isNotEmpty()) {
+                    item { SectionHeader("读不懂、不会执行的行") }
+                    items(schedule.errors) { ListItem(headlineContent = { Text(it, style = MaterialTheme.typography.bodyMedium) }) }
+                }
+            }
+        }
+        when {
+            schedule == null -> Placeholder(null)
+            schedule.jobs.isEmpty() -> Placeholder("没有定时任务", "在对话里告诉 Dou 什么时候提醒你什么。")
+        }
+    }
+}
+
+/** A job as the Mac's sidebar lists it: the clock, its text, its next date; a paused one dimmed. */
+@Composable
+private fun JobRow(job: Schedule.Job, open: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(job.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(job.time) },
+        leadingContent = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp)) },
+        trailingContent = { Text(if (job.paused) "已暂停" else job.next?.monthDay() ?: "", style = MaterialTheme.typography.labelSmall) },
+        modifier = Modifier.clickable(onClick = open).alpha(if (job.paused) 0.5f else 1f),
+    )
+}
+
+/**
+ * One job as Grok's Routine shows it: on or off, delete, a test run, what it sends, how and when, its runs, and its line in
+ * the note. Its text and time are changed by asking Dou. The sheet reads the job from the live schedule, so it updates
+ * itself after an action and closes when the job is gone.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) -> Unit, dismiss: () -> Unit) {
+    val schedule = conversation.schedule
+    val job = schedule?.jobs?.firstOrNull { it.key == key }
+    LaunchedEffect(job == null) { if (job == null) dismiss() }
+    job ?: return
+
+    val colors = Dou.colors
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var deleting by remember(key) { mutableStateOf(false) }
+
+    fun act(action: JobAction) {
+        error = null
+        scope.launch {
+            try {
+                conversation.act(job, action)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                error = failure.reason()
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = sheet,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        containerColor = colors.win,
+        dragHandle = { Box(Modifier.padding(top = 16.dp, bottom = 12.dp).size(36.dp, 5.dp).background(colors.line, RoundedCornerShape(3.dp))) },
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+            Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(32.dp).background(colors.sel, CircleShape)
+                        .clickable(onClickLabel = "关闭") { scope.launch { sheet.hide() }.invokeOnCompletion { dismiss() } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "关闭", modifier = Modifier.size(18.dp))
+                }
+                Text("定时任务", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.size(32.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(
+                        checked = !job.paused,
+                        onCheckedChange = { act(if (it) JobAction.RESUME else JobAction.PAUSE) },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = colors.ok, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+                        ),
+                    )
+                    Text("启用", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Pill("删除") { deleting = true }
+                    Pill("试跑", primary = true) { act(JobAction.RUN) }
+                }
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                Labeled(if (job.action == "做") "到点去做" else "到点发出") { Text(job.text) }
+                Labeled("怎么做") { Text(job.actionLine) }
+                Labeled("什么时候") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(12.dp))
+                        Text(job.time)
+                    }
+                    val next = if (job.paused) "已暂停" else job.next?.let { "下次：" + it.dayWeekdayTime() } ?: "不会再到"
+                    Text(next, style = MaterialTheme.typography.bodySmall, color = colors.sub)
+                }
+                Column {
+                    val history = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp)
+                    Label("执行记录")
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (job.runs.isEmpty()) Text("还没到过点", style = history, color = colors.sub)
+                        // Newest first, as the mockup lists them.
+                        for (run in job.runs.asReversed()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(7.dp).background(colors.ok, CircleShape))
+                                Text(run.line, style = history)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "写在 ~/AI/$SCHEDULE_NOTE 第 ${job.line} 行",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = colors.sub,
+                    modifier = Modifier.clickable { open(NoteReference(SCHEDULE_NOTE, job.line)) },
+                )
+                Text(
+                    if (schedule.sends) "内容和时间在对话里告诉 Dou 改。" else "内容和时间在对话里告诉 Dou 改。这个 Dou 的飞书没开，到点不会发出。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.faint,
+                )
+            }
+        }
+    }
+
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("删除这个定时任务？") },
+            text = { Text("会从 $SCHEDULE_NOTE 删掉第 ${job.line} 行：「${job.text}」。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = false
+                    act(JobAction.DELETE)
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("取消") } },
+        )
+    }
+}
+
+/** A field of the routine: the grey label above a bordered box. */
+@Composable
+private fun Labeled(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        Label(label)
+        SelectionContainer {
+            ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Dou.colors.field, RoundedCornerShape(12.dp))
+                        .border(1.dp, Dou.colors.line, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub, modifier = Modifier.padding(bottom = 6.dp))
+}

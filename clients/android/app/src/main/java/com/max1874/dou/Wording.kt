@@ -1,0 +1,63 @@
+package com.max1874.dou
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/** Where a message came from, captioned above Max's bubble when it was not this app. */
+val Item.Entrance.place: String?
+    get() = when (this) {
+        Item.Entrance.FEISHU -> "飞书"
+        Item.Entrance.TERMINAL -> "终端"
+        Item.Entrance.APP, Item.Entrance.SCHEDULE -> null
+    }
+
+private val verbs = mapOf("read" to "读", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改")
+
+/** The step as a short line, in the words the terminal uses for Dou's tools. */
+val Step.label get() = "${verbs[name] ?: name} $subject"
+
+/** The folded steps line, e.g. "查了 3 处笔记 · 13.7 s". */
+val Item.stepsLine get() = "查了 ${steps.size} 处笔记" + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")
+
+val String.fileName get() = substringAfterLast('/')
+
+/** The folder a note sits in, empty at the top of `~/AI`. */
+val String.folder get() = substringBeforeLast('/', "")
+
+/** The note that holds the scheduled jobs (src/schedule.ts). */
+const val SCHEDULE_NOTE = "定时任务.md"
+
+val Schedule.Job.actionLine get() = if (action == "做") "做：交给 Dou 当一条消息" else "发：原样发到飞书"
+
+/** One run in the job's history, e.g. "11 月 5 日 08:00 · 已发送", noting a test run or a late one. */
+val Schedule.Run.line: String
+    get() {
+        val late = ((at - due) / 60_000.0).roundToLong()
+        return "${at.dayTime()} · " + when {
+            test -> "试跑"
+            late >= 1 -> "已发送（晚了 $late 分钟）"
+            else -> "已发送"
+        }
+    }
+
+private fun formatter(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.CHINA)
+private val time = formatter("HH:mm")
+private val dayTime = formatter("M 月 d 日 HH:mm")
+private val dayWeekdayTime = formatter("M 月 d 日 EEE HH:mm")
+private val monthDay = formatter("M/d")
+
+private fun Long.zoned() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
+
+/** The time today, otherwise the day and time. */
+fun Long.short(): String = zoned().let { if (it.toLocalDate() == LocalDate.now()) it.format(time) else it.format(dayTime) }
+
+fun Long.dayTime(): String = zoned().format(dayTime)
+
+fun Long.dayWeekdayTime(): String = zoned().format(dayWeekdayTime)
+
+/** A date in a list, e.g. "12/5". */
+fun Long.monthDay(): String = zoned().format(monthDay)
