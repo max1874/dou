@@ -1,6 +1,6 @@
 # Dou's apps
 
-Status: being built (Max, 2026-11-19: "手机 APP 也要一起开发；swift 原生；你可以开 subagent 并行").
+Status: macOS and iPhone apps built (Max, 2026-11-19: "手机 APP 也要一起开发；swift 原生；你可以开 subagent 并行"); the macOS app runs on the Mac mini; the iPhone app is not on Max's phone yet; the Android app is being built ("安卓原生的 app 也做一下").
 
 ## What they are
 
@@ -8,6 +8,7 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 
 - **macOS app** (`apple/DouMac`): runs on the Mac mini, which Max uses through Screen Sharing. Layout and look: `DESIGN.md` (option B, three panes).
 - **iPhone app** (`apple/DouPhone`): the same conversation in a phone layout: conversation list and chat, the inspector as a sheet, scheduled jobs as their own screen.
+- **Android app** (`android/`): Kotlin and Jetpack Compose, the same screens as the iPhone app; verified on Max's own phone over wireless adb (no emulator on Max's machines).
 - Development and acceptance happen on Max's Mac against a throwaway service (test notes, stand-in or live model); the Mac mini is production (Max, 2026-11-19: "macmini 你当作最后的 prod 环境就好了").
 
 ## The service's app interface
@@ -32,3 +33,10 @@ An **item** is one entry of the conversation, every field always present: `{ id,
 - `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git.
 
 Not in the first version, each needing its own rule first: undoing a change from the app (a `git revert` the service would run), editing a scheduled job from its inspector (today it is edited through the conversation), and reaching the Mac mini from outside home (Max to choose: Surge Ponte, Tailscale, a Cloudflare tunnel, or home only).
+
+## Building and deploying
+
+- Development: `node scripts/dev-service.ts <port> <dir> [host]` runs the real service with a seeded conversation and a stand-in model; the macOS app takes `DOU_ACCOUNT_FILE=<printed app.json>`, the iPhone app `SIMCTL_CHILD_DOU_ADDRESS`/`SIMCTL_CHILD_DOU_TOKEN` (Debug), on the resident simulator `Dou`.
+- The Mac mini's service has `DOU_HTTP=0.0.0.0:8686` in its env file. Its background app is `~/Applications/Dou Host.app`; `Dou.app` is the window app.
+- The macOS app is built on Max's Mac (the Mac mini has no Xcode): `xcodebuild -project apple/DouMac/DouMac.xcodeproj -scheme DouMac -configuration Release -derivedDataPath <dd> build`, then `rsync -a --delete <dd>/Build/Products/Release/Dou.app/ macmini:/Applications/Dou.app/` and reopen it. It is signed ad hoc.
+- The iPhone app's token comes from the macOS app's menu, Dou → 拷贝 iPhone 连接口令, through the clipboard, so it never passes through a chat.
