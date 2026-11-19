@@ -23,6 +23,12 @@ struct DouApp: App {
             .onChange(of: account, initial: true) { _, account in
                 if let account { conversation.connect(account) } else { conversation.disconnect() }
             }
+            // A pairing link from the system camera, or any app, is the whole account.
+            .onOpenURL { url in
+                guard let paired = Account(link: url.absoluteString) else { return }
+                try? paired.save()
+                account = paired
+            }
         }
     }
 }

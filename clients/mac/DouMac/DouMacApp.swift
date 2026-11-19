@@ -8,30 +8,38 @@ struct DouMacApp: App {
     init() { Capture.configure() }
 
     var body: some Scene {
-        // One window: there is one Dou and one conversation.
+        // One conversation window: there is one Dou and one conversation.
         Window("Dou", id: "main") {
             Group {
                 if model.account == nil { NotRunningView() } else { MainView() }
             }
-            .capture()
+            .capture(.main)
             .environment(model)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1428, height: 848)
         .commands {
-            // The phone app is given the token once; copying it here keeps it out of chats and screenshots.
-            CommandGroup(after: .appInfo) {
-                Button("拷贝 iPhone 连接口令") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.account?.token ?? "", forType: .string)
-                }
-                .disabled(model.account == nil)
-            }
+            CommandGroup(after: .appInfo) { PairButton() }
             CommandGroup(after: .sidebar) {
                 Button(model.showsInspector ? "隐藏检查器" : "显示检查器") { model.showsInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
         }
+
+        // A phone is paired by scanning this on the Mac mini's own screen, so the link never passes through a chat.
+        Window("连接手机", id: "pair") {
+            PairView().capture(.pair).environment(model)
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+    }
+}
+
+private struct PairButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("连接手机…") { openWindow(id: "pair") }
     }
 }
 

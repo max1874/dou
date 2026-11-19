@@ -2,6 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- dou://pair?… is a pairing link (docs/relay.md): the system camera opens it in the app. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.max1874.dou</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dou</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Dou 用相机扫 Mac mini 上的连接码。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dou 在家里的网络上连接 Mac mini 上的 Dou。</string>
 	<!-- Dou's service speaks plain HTTP on the home network, reached by IP address. Since iOS 17 ATS blocks IP addresses

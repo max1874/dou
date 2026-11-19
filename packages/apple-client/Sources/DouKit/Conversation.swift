@@ -29,18 +29,18 @@ public final class Conversation {
 
     public func connect(_ account: Account) {
         loop?.cancel()
-        let client = DouClient(account)
-        self.client = client
+        client = nil
         connection = .connecting
         loop = Task { [weak self] in
             var wait = Duration.seconds(1)
             while !Task.isCancelled {
-                // The stream opens before the snapshot is read, so nothing that happens in between is lost.
-                let events = client.events()
                 do {
+                    // Each attempt chooses the way in again: home when it answers, the relay otherwise.
+                    let (client, events) = try await DouClient.connect(account)
                     let snapshot = try await client.snapshot()
                     let schedule = try await client.schedule()
                     guard let self, !Task.isCancelled else { return }
+                    self.client = client
                     self.items = snapshot.items
                     self.schedule = schedule
                     self.feishu = snapshot.feishu

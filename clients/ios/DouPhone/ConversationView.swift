@@ -84,7 +84,7 @@ struct ConversationView: View {
     private var status: String {
         switch conversation.connection {
         case .connecting: "连接中…"
-        case .online: conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书未开"
+        case .online: (conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书未开") + (conversation.client?.relayed == true ? " · 经中转" : "")
         case .offline: "离线 · 正在重连"
         }
     }

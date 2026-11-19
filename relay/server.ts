@@ -67,7 +67,8 @@ function servePhone(socket: WebSocket, id: string) {
   });
 }
 
-const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+// A snapshot is one frame and grows with the conversation; 16 MiB leaves it room.
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 16 << 20 });
 const server = createServer((_, response) => response.writeHead(404).end());
 server.on("upgrade", (request, stream, head) => {
   const route = /^\/(dou|phone)\/([0-9a-f]{32})$/u.exec(request.url ?? "");

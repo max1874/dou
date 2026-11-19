@@ -2,12 +2,19 @@ import Foundation
 import Security
 
 extension Account {
-    private struct File: Decodable { var address: URL; var token: String }
+    private struct File: Decodable { var address: URL; var token: String; var pairing: String? }
 
     #if os(macOS)
     /// The service on this Mac, from the `app.json` it writes in its state directory (`~/.local/state/dou/<workspace id>/`).
     /// `DOU_ACCOUNT_FILE` names another file, for a development service.
     public static func local() -> Account? {
+        localFile().map { Account(address: $0.address, token: $0.token) }
+    }
+
+    /// The pairing link for a phone (docs/relay.md), from the same file; nil when the service has no relay.
+    public static func localPairing() -> String? { localFile()?.pairing }
+
+    private static func localFile() -> File? {
         let files: [URL]
         if let path = ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"] {
             files = [URL(filePath: path)]
@@ -16,12 +23,11 @@ extension Account {
             let directories = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
             files = directories.map { $0.appending(path: "app.json") }
         }
-        let newest = files.compactMap { file -> (Date, Account)? in
+        return files.compactMap { file -> (Date, File)? in
             guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(File.self, from: data),
                   let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
-            return (date, Account(address: saved.address, token: saved.token))
-        }.max { $0.0 < $1.0 }
-        return newest?.1
+            return (date, saved)
+        }.max { $0.0 < $1.0 }?.1
     }
     #endif
 
@@ -31,7 +37,8 @@ extension Account {
         kSecAttrAccount as String: "service",
     ] }
 
-    /// The account kept in the keychain, where the iPhone app stores what it was given once.
+    /// The account kept in the keychain, where the iPhone app stores what it was given once. An account saved before pairing
+    /// links (address and token) reads as one without a relay.
     public static func saved() -> Account? {
         var query = query
         query[kSecReturnData as String] = true

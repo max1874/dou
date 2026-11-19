@@ -11,6 +11,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_SEARCH=<text>` types it into the sidebar's search.
+/// - `DOU_CAPTURE_PAIR=1` opens the 连接手机 window and takes that instead.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 enum Capture {
@@ -29,10 +30,13 @@ enum Capture {
     }
 }
 
+/// The windows a capture can take.
+enum CaptureWindow { case main, pair }
+
 extension View {
-    func capture() -> some View {
+    func capture(_ window: CaptureWindow) -> some View {
         #if DEBUG
-        modifier(CaptureModifier())
+        modifier(CaptureModifier(kind: window))
         #else
         self
         #endif
@@ -41,7 +45,9 @@ extension View {
 
 #if DEBUG
 private struct CaptureModifier: ViewModifier {
+    let kind: CaptureWindow
     @Environment(Model.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @State private var window: NSWindow?
 
     func body(content: Content) -> some View {
@@ -56,17 +62,21 @@ private struct CaptureModifier: ViewModifier {
 
     private func prepare(_ window: NSWindow) async {
         let environment = Capture.environment
-        // The window's size in mockup v2, placed below and right of every screen; macOS keeps a corner on one.
-        window.setFrame(NSRect(x: 20000, y: -20000, width: 1428, height: 848), display: true)
-        await until { model.conversation.connection == .online && model.conversation.schedule != nil }
-        if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
-            model.inspect(.job(job.id))
+        // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
+        let size = kind == .main ? NSSize(width: 1428, height: 848) : window.frame.size
+        window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
+        if kind == .main {
+            await until { model.conversation.connection == .online && model.conversation.schedule != nil }
+            if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
+            if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
+                model.inspect(.job(job.id))
+            }
+            if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
+                model.inspect(.note(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil))
+            }
+            model.search = environment["DOU_CAPTURE_SEARCH"] ?? ""
         }
-        if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
-            model.inspect(.note(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil))
-        }
-        model.search = environment["DOU_CAPTURE_SEARCH"] ?? ""
-        if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init) {
+        if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init), kind == .main {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }
         } else {
             try? await Task.sleep(for: .seconds(1.5))

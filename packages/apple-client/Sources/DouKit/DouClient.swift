@@ -1,26 +1,76 @@
 import Foundation
 
-/// Where Dou's service listens and the token it asks for.
+/// How to reach Dou's service and the token it asks for: typed in by hand (an address), or from a pairing link (the home
+/// address and the relay).
 public struct Account: Codable, Hashable, Sendable {
-    public var address: URL
+    /// Dou on the home network, tried first; nil when a pairing link names only the relay.
+    public var address: URL?
     public var token: String
+    public var relay: Relay?
 
-    public init(address: URL, token: String) {
+    public struct Relay: Codable, Hashable, Sendable {
+        public var url: URL
+        /// Dou's ID at the relay.
+        public var id: String
+        /// The X25519 public key the channel is encrypted to.
+        public var key: Data
+    }
+
+    public init(address: URL?, token: String, relay: Relay? = nil) {
         self.address = address
         self.token = token
+        self.relay = relay
+    }
+
+    /// The account a pairing link carries: `dou://pair?relay=…&id=…&key=…&lan=…&token=…` (docs/relay.md).
+    public init?(link: String) {
+        guard let components = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme == "dou", components.host == "pair" else { return nil }
+        let value = { name in components.queryItems?.first { $0.name == name }?.value }
+        let key = value("key").flatMap { Data(base64Encoded: Self.base64($0)) }
+        guard let token = value("token"), !token.isEmpty, let url = value("relay").flatMap(URL.init(string:)),
+              ["ws", "wss"].contains(url.scheme), let id = value("id"), id.count == 32, let key, key.count == 32 else { return nil }
+        self.init(address: value("lan").flatMap(URL.init(string:)), token: token, relay: Relay(url: url, id: id, key: key))
+    }
+
+    private static func base64(_ url: String) -> String {
+        let text = url.replacing("-", with: "+").replacing("_", with: "/")
+        return text + String(repeating: "=", count: (4 - text.count % 4) % 4)
     }
 }
 
-/// The service's app interface (docs/apps.md), one call per route.
+/// One way of carrying the app interface's requests: straight to the home address, or through the relay.
+protocol Transport: Sendable {
+    /// A request, answered with its status and JSON body. `path` starts with `/` and may carry a query.
+    func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data)
+    /// The event stream as event names and their JSON data. Ending it ends the connection.
+    func events() async -> AsyncThrowingStream<(String, Data), Error>
+}
+
+/// The service's app interface (docs/apps.md), one call per route, whichever way it travels.
 public struct DouClient: Sendable {
     public let account: Account
-    private let session: URLSession
+    /// Whether the calls go through the relay rather than straight to the home address.
+    public let relayed: Bool
+    private let transport: any Transport
 
-    public init(_ account: Account) {
-        self.account = account
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 90
-        session = URLSession(configuration: configuration)
+    /// Reaches Dou: straight to the home address when it answers within 2 s or there is no relay, otherwise through the
+    /// relay. Returns the client with the conversation's event stream, opened before any call so nothing in between is lost;
+    /// ending the stream ends the connection.
+    public static func connect(_ account: Account) async throws -> (DouClient, AsyncThrowingStream<Event, Error>) {
+        let transport = try await transport(for: account)
+        let client = DouClient(account: account, relayed: transport is RelayChannel, transport: transport)
+        return (client, await client.events())
+    }
+
+    private static func transport(for account: Account) async throws -> any Transport {
+        let home = account.address.map { Direct(address: $0, token: account.token) }
+        guard let relay = account.relay else {
+            if let home { return home }
+            throw DouError(message: "没有 Dou 的地址。")
+        }
+        if let home, await home.answers(within: 2) { return home }
+        return try await RelayChannel.open(relay, token: account.token)
     }
 
     private static let decoder: JSONDecoder = {
@@ -29,41 +79,27 @@ public struct DouClient: Sendable {
         return decoder
     }()
 
-    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: String]? = nil) -> URLRequest {
-        var url = account.address.appending(path: path)
-        if !query.isEmpty { url.append(queryItems: query) }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")
-        if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try? JSONEncoder().encode(body)
-        }
-        return request
-    }
-
-    private func call<Value: Decodable>(_ request: URLRequest) async throws -> Value {
-        let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            let reason = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
-            throw DouError(message: status == 401 ? "Dou 不认这个口令。" : reason ?? "Dou 回了 \(status)。")
-        }
+    private func call<Value: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: String]? = nil) async throws -> Value {
+        var components = URLComponents()
+        components.path = path
+        if !query.isEmpty { components.queryItems = query }
+        let (status, data) = try await transport.call(method, components.string ?? path, body: body)
+        guard status == 200 else { throw DouError(status: status, body: data) }
         return try Self.decoder.decode(Value.self, from: data)
     }
 
-    public func snapshot() async throws -> Snapshot { try await call(request("GET", "v1/snapshot")) }
+    public func snapshot() async throws -> Snapshot { try await call("GET", "/v1/snapshot") }
 
-    public func schedule() async throws -> Schedule { try await call(request("GET", "v1/schedule")) }
+    public func schedule() async throws -> Schedule { try await call("GET", "/v1/schedule") }
 
     public func note(_ path: String) async throws -> Note {
-        try await call(request("GET", "v1/note", query: [URLQueryItem(name: "path", value: path)]))
+        try await call("GET", "/v1/note", query: [URLQueryItem(name: "path", value: path)])
     }
 
     /// Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events.
     public func send(_ text: String) async throws -> (task: Int?, reply: String?) {
         struct Sent: Decodable { var task: Int?; var reply: String? }
-        let sent: Sent = try await call(request("POST", "v1/messages", body: ["text": text]))
+        let sent: Sent = try await call("POST", "/v1/messages", body: ["text": text])
         return (sent.task, sent.reply)
     }
 
@@ -74,7 +110,7 @@ public struct DouClient: Sendable {
 
     public func job(_ key: String, _ action: JobAction) async throws {
         struct Done: Decodable { var ok: Bool }
-        let _: Done = try await call(request("POST", "v1/jobs/\(key)/\(action.rawValue)"))
+        let _: Done = try await call("POST", "/v1/jobs/\(key)/\(action.rawValue)")
     }
 
     /// Moves the task in the conversation to the background; false when the background is full.
@@ -82,36 +118,101 @@ public struct DouClient: Sendable {
 
     private func act(_ action: String, _ task: Int) async throws -> Bool {
         struct Done: Decodable { var ok: Bool }
-        let done: Done = try await call(request("POST", "v1/tasks/\(task)/\(action)"))
+        let done: Done = try await call("POST", "/v1/tasks/\(task)/\(action)")
         return done.ok
     }
 
-    /// The conversation's changes as they happen, until the connection drops. Each event has one `data:` line, so an event is
-    /// complete when its data arrives.
-    public func events() -> AsyncThrowingStream<Event, Error> {
-        let request = request("GET", "v1/events")
+    /// The conversation's changes as they happen, until the connection drops.
+    private func events() async -> AsyncThrowingStream<Event, Error> {
+        let raw = await transport.events()
+        return AsyncThrowingStream { continuation in
+            let reader = Task {
+                do {
+                    for try await (type, data) in raw {
+                        switch type {
+                        case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
+                        case "schedule": continuation.yield(.schedule(try Self.decoder.decode(Schedule.self, from: data)))
+                        case "text":
+                            struct Piece: Decodable { var task: Int; var text: String }
+                            let piece = try Self.decoder.decode(Piece.self, from: data)
+                            continuation.yield(.text(task: piece.task, text: piece.text))
+                        default: break
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in reader.cancel() }
+        }
+    }
+}
+
+extension DouError {
+    init(status: Int, body: Data) {
+        let reason = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]
+        self.init(message: status == 401 ? "Dou 不认这个口令。" : reason ?? "Dou 回了 \(status)。")
+    }
+}
+
+/// Plain HTTP to Dou's address on the home network, with the token as a bearer header.
+private struct Direct: Transport {
+    let address: URL
+    let token: String
+    private let session: URLSession
+
+    init(address: URL, token: String) {
+        self.address = address
+        self.token = token
+        session = Self.session(timeout: 90)
+    }
+
+    private static func session(timeout: TimeInterval) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        return URLSession(configuration: configuration)
+    }
+
+    private func request(_ method: String, _ path: String, body: [String: String]? = nil) -> URLRequest {
+        var request = URLRequest(url: URL(string: path, relativeTo: address)!)
+        request.httpMethod = method
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONEncoder().encode(body)
+        }
+        return request
+    }
+
+    /// Whether the service answers at all within `seconds`, whatever it says.
+    func answers(within seconds: TimeInterval) async -> Bool {
+        let probe = Self.session(timeout: seconds)
+        defer { probe.finishTasksAndInvalidate() }
+        return (try? await probe.data(for: request("GET", "/v1/schedule"))) != nil
+    }
+
+    func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data) {
+        let (data, response) = try await session.data(for: request(method, path, body: body))
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
+    /// Server-Sent Events, each with one `data:` line, so an event is complete when its data arrives.
+    func events() -> AsyncThrowingStream<(String, Data), Error> {
+        let request = request("GET", "/v1/events")
         let session = session
         return AsyncThrowingStream { continuation in
             let reader = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard status == 200 else { throw DouError(message: status == 401 ? "Dou 不认这个口令。" : "Dou 回了 \(status)。") }
+                    guard status == 200 else { throw DouError(status: status, body: Data()) }
                     var type = ""
                     for try await line in bytes.lines {
                         if line.hasPrefix("event: ") {
                             type = String(line.dropFirst(7))
                         } else if line.hasPrefix("data: ") {
-                            let data = Data(line.dropFirst(6).utf8)
-                            switch type {
-                            case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
-                            case "schedule": continuation.yield(.schedule(try Self.decoder.decode(Schedule.self, from: data)))
-                            case "text":
-                                struct Piece: Decodable { var task: Int; var text: String }
-                                let piece = try Self.decoder.decode(Piece.self, from: data)
-                                continuation.yield(.text(task: piece.task, text: piece.text))
-                            default: break
-                            }
+                            continuation.yield((type, Data(line.dropFirst(6).utf8)))
                             type = ""
                         }
                     }
