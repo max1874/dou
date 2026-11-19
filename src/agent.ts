@@ -327,12 +327,15 @@ export class Agent {
     const afterID = this.#store.value.afterID;
     const others = this.#tasks.filter(other => other !== task && other.id > afterID && other.background && other.status === "进行中");
     const history = this.#store.value.history;
-    // The newest images of the history, counted back from the end.
-    const shown = new Set(history.flatMap(turn => turn.images ?? []).slice(-recentImages));
+    // The newest images of the history, each once, with the newest turn that carries it.
+    const shown = new Map<string, Turn>();
+    for (const turn of history.toReversed()) {
+      for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
+    }
     const messages: Message[] = [
       { role: "system", content: `${instructions}\nNow: ${when(Date.now())} (Beijing time).\n\n${await this.#workspace.context()}` },
       ...(await Promise.all(history.map(async turn => [
-        { role: "user" as const, content: await this.#content(turn.prompt, (turn.images ?? []).filter(name => shown.has(name))) },
+        { role: "user" as const, content: await this.#content(turn.prompt, (turn.images ?? []).filter(name => shown.get(name) === turn)) },
         { role: "assistant" as const, content: turn.reply },
       ]))).flat(),
       ...others.length ? [{ role: "assistant" as const, content: "Still running in the background (data): " +
@@ -426,7 +429,8 @@ export class Agent {
       const reply = task.status === "已完成" ? task.result
         : task.status === "已停止" ? `（用户中断了这件事。${task.result ? "中断前说到：" + task.result : ""}）${changed}`
         : `（这件事没有完成：${task.result}）${changed}`;
-      this.#history(task.prompt, reply, task.images);
+      // A task that failed may have failed on its images; showing them again would fail every message after it.
+      this.#history(task.prompt, reply, task.status === "未完成" ? undefined : task.images);
     } else this.#store.save();
   }
 

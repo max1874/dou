@@ -28,18 +28,24 @@ export type Listener = (type: string, data: unknown) => void;
 // A request as the relay carries it (docs/relay.md), answered like the same request over HTTP.
 export type Call = { method: string; path: string; token?: string; body?: { text?: unknown; images?: unknown } };
 
-// A message may carry photos, base64 in the body; the relay's frame limit is the same (docs/relay.md).
-const maxBody = 16 << 20;
+// A message may carry photos, base64 in the body, and must fit in one relay frame (16 MiB, docs/relay.md) with its envelope.
+const maxBody = 12 << 20;
 
 class NotFound extends Error {}
 
+// Buffer.from skips characters that are not base64, so a damaged image would pass as a shorter one.
+const base64 = /^[A-Za-z0-9+/]*={0,2}$/u;
+
 async function body(request: IncomingMessage) {
-  let raw = "";
-  for await (const chunk of request) {
-    raw += chunk;
-    if (raw.length > maxBody) throw new Error("message is too large");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > maxBody) throw new Error("message is too large");
+    chunks.push(chunk);
   }
-  return JSON.parse(raw || "{}") as Call["body"];
+  // Decoded whole, so a character split between chunks stays intact.
+  return JSON.parse(Buffer.concat(chunks).toString() || "{}") as Call["body"];
 }
 
 // One route of the interface, whichever way the request came.
@@ -53,12 +59,12 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
-    if (!/^[0-9a-f]{32}\.(jpg|png|gif|webp)$/u.test(name)) throw new NotFound();
+    if (!/^[0-9a-f]{32}\.jpg$/u.test(name)) throw new NotFound();
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
     const { text = "", images = [] } = await body() ?? {};
-    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string")) {
+    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string" || !base64.test(image))) {
       throw new Error("send { text, images? }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")));

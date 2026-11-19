@@ -1,4 +1,5 @@
 import * as lark from "@larksuiteoapi/node-sdk";
+import { Readable } from "node:stream";
 
 // Longer replies are cut by the program rather than split by the model; Feishu takes a post of up to 30 KB.
 const maxReply = 6000;
@@ -24,7 +25,24 @@ function parts(type: string, content: string) {
   throw new Error("这种消息 Dou 还看不懂，现在能看文字、图片和图文消息。");
 }
 
-const maxImage = 16 << 20;
+const maxImage = 32 << 20;
+// As many images as the agent takes in one message; a post with more is refused before anything is downloaded.
+const maxImages = 9;
+const downloadTime = 60_000;
+
+// A refused download's body is a stream too; Feishu's code and message are in it (a missing im:resource permission, say).
+async function refusal(error: unknown) {
+  const data = (error as { response?: { data?: unknown } }).response?.data;
+  if (data instanceof Readable) {
+    try {
+      let text = "";
+      for await (const chunk of data) if ((text += chunk).length > 4096) break;
+      const { code, msg } = JSON.parse(text) as { code?: number; msg?: string };
+      if (msg) return `${code}: ${msg}`;
+    } catch {}
+  }
+  return reason(error);
+}
 
 const reason = (error: unknown) => {
   const response = (error as { response?: { status?: number; data?: { code?: number; msg?: string } } }).response;
@@ -66,20 +84,26 @@ export class Feishu {
       // Feishu delivers an event again when it saw no acknowledgement in time; a repeat must not become a second task.
       const seen = new Set<string>();
       // Images are downloaded before their message is handed on, one message after another, so a picture and the question
-      // sent after it arrive in that order.
+      // sent after it arrive in that order. Feishu takes the event as received only when its handler resolves, here once the
+      // message is a saved task: a restart before that gets it delivered again.
       let queue = Promise.resolve();
-      const download = async (message: string, key: string) => {
+      const download = async (message: string, key: string, signal: AbortSignal) => {
         const resource = await client.im.v1.messageResource.get({ path: { message_id: message, file_key: key }, params: { type: "image" } })
-          .catch(error => { throw new Error("图片没取到：" + reason(error)); });
+          .catch(async error => { throw new Error("图片没取到：" + await refusal(error)); });
+        const stream = resource.getReadableStream();
+        signal.addEventListener("abort", () => stream.destroy(), { once: true });
         const chunks: Buffer[] = [];
         let size = 0;
-        for await (const chunk of resource.getReadableStream()) {
+        for await (const chunk of stream) {
           size += chunk.length;
-          if (size > maxImage) throw new Error("图片太大了，要小于 16 MiB");
+          if (size > maxImage) throw new Error("图片太大了，要小于 32 MiB");
           chunks.push(chunk);
         }
         return Buffer.concat(chunks);
       };
+      // A download that stalls without failing must not hold every later message.
+      const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(new Error("图片下载超时了，再发一次试试")), { once: true }))]);
       const dispatcher = new lark.EventDispatcher({}).register({
         "im.message.receive_v1": ({ sender, message }) => {
           if (message.chat_type !== "p2p" || sender.sender_type !== "user" || seen.has(message.message_id)) return;
@@ -87,12 +111,14 @@ export class Feishu {
           if (!allowed.has(user)) return console.error(`Dou on Feishu ignored a message from ${user}, who is not in DOU_FEISHU_USERS.`);
           seen.add(message.message_id);
           if (seen.size > 1000) seen.delete(seen.values().next().value!);
-          queue = queue.then(async () => {
+          return queue = queue.then(async () => {
             const id = message.message_id;
             let taken: Message;
             try {
               const { text, keys } = parts(message.message_type, message.content);
-              taken = { id, text, images: await Promise.all(keys.map(key => download(id, key))) };
+              if (keys.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
+              const signal = AbortSignal.timeout(downloadTime);
+              taken = { id, text, images: await within(Promise.all(keys.map(key => download(id, key, signal))), signal) };
             } catch (error) {
               taken = { id, text: "", images: [], unread: reason(error) };
             }

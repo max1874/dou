@@ -44,7 +44,7 @@ WebSocket, binary frames.
 - **A phone connects**: `GET /phone/<id>`. Refused (close 4004) when that Dou is not connected. The relay numbers the connection with a 32-bit channel.
 - **Forwarding**: a frame from a phone reaches Dou prefixed with its 4-byte channel; a frame from Dou is routed by its prefix, which is removed. A one-byte frame 0xFF closes a channel: Dou gets one (prefixed) when a phone leaves, and sends one to drop a phone whose frame did not open. When Dou leaves, every phone of that ID is closed.
 - **Keepalive**: every 25 s the relay pings each socket and sends it an empty frame; a socket that missed the last ping is dropped, and a side that hears nothing for 70 s reconnects. Empty frames carry nothing and are ignored.
-- **Limits**: frames up to 16 MiB (a snapshot is one frame); at most 8 phone connections per Dou and 20 connections per address; a phone whose frames queue past 8 MiB toward Dou is cut off.
+- **Limits**: frames up to 16 MiB (a snapshot is one frame); at most 8 phone connections per Dou and 20 connections per address; a side whose frames queue past 64 MiB (several whole frames) is cut off.
 
 ## End-to-end encryption
 

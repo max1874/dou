@@ -83,10 +83,15 @@ const text = (content: Message["content"]) => typeof content === "string" ? cont
 const pictures = (content: Message["content"]) => Array.isArray(content) ? content.flatMap(part => part.image_url ? [part.image_url.url] : []) : [];
 let calls = 0;
 const call = (name: string, args: object) => ({ index: 0, id: `call_${++calls}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
-async function script(messages: Message[]): Promise<{ text?: string[]; calls?: object[]; pause?: number }> {
+async function script(messages: Message[]): Promise<{ text?: string[]; calls?: object[]; pause?: number; refuse?: true }> {
   const last = messages.findLast(message => message.role === "user")!;
   const user = text(last.content);
   // Says which images reach the model: this message's, by their declared type, and every one the conversation shows.
+  // A message with images that says 坏 stands for a picture the provider refuses: HTTP 400, as DeepSeek answers one,
+  // wherever in the request it is.
+  if (messages.some(message => message.role === "user" && pictures(message.content).length && text(message.content).includes("坏"))) {
+    return { refuse: true };
+  }
   if (pictures(last.content).length || user.includes("这张图")) {
     const here = pictures(last.content).map(url => url.slice(5, url.indexOf(";")));
     return { text: [`这条带了 ${here.length} 张图（${here.join("、")}），`, `对话里一共看得到 ${messages.flatMap(message => pictures(message.content)).length} 张。`] };
@@ -110,9 +115,11 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
   return { text: ["启动器", "用的是 ", "Raycast，", "这是 11 月 1 日", "定下来的。"], pause: 300 };
 }
 const model = createServer(async (request, response) => {
-  let raw = "";
-  for await (const chunk of request) raw += chunk;
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString();
   const reply = await script((JSON.parse(raw) as { messages: Message[] }).messages);
+  if (reply.refuse) return response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "invalid image" } }));
   response.writeHead(200, { "Content-Type": "text/event-stream" });
   const send = (data: object) => response.write(`data: ${JSON.stringify(data)}\n\n`);
   await delay(400);

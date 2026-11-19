@@ -113,8 +113,9 @@ export async function openRelay(url: string, state: string, api: Interface) {
     const watch = setInterval(() => { if (Date.now() - heard > silence) ws.close(); }, 10_000);
     const frame = (channel: number, payload: Buffer) => {
       if (ws.readyState !== WebSocket.OPEN) return;
-      // A phone that cannot keep up is not worth holding everything for; dropping the connection resets every channel.
-      if (ws.bufferedAmount > 4 << 20) return ws.close();
+      // A phone that cannot keep up is not worth holding everything for; dropping the connection resets every channel. The
+      // limit is several whole frames (16 MiB each), so one large answer is not mistaken for a stuck phone.
+      if (ws.bufferedAmount > 64 << 20) return ws.close();
       const head = Buffer.alloc(4);
       head.writeUInt32BE(channel);
       ws.send(Buffer.concat([head, payload]));

@@ -6,7 +6,7 @@ import { WebSocket, WebSocketServer } from "ws";
 // challenge; each phone connection becomes a numbered channel of that Dou's socket. Nothing is stored.
 
 const port = Number(process.env.PORT ?? 8787);
-const maxPhones = 8, maxPerAddress = 20, beat = 25_000, maxQueued = 8 << 20;
+const maxPhones = 8, maxPerAddress = 20, beat = 25_000, maxQueued = 64 << 20;
 const close = Buffer.of(0xff);
 
 type Dou = { socket: WebSocket; phones: Map<number, WebSocket> };
