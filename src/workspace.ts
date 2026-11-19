@@ -5,6 +5,7 @@ import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./model.ts";
 import type { Tool } from "./model.ts";
+import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
 
 export const roots = ["AGENTS.md", "INDEX.md"] as const;
 const pageSize = 4000;
@@ -185,6 +186,11 @@ export class Workspace {
     if (/^(agents|claude)\.md$/iu.test(names.at(-1)!)) {
       throw new Error("AGENTS.md and CLAUDE.md are instructions for other agents and cannot be changed here; tell the user what you would change");
     }
+    // A job the program cannot read would silently never be sent, so such a schedule is refused before it is written.
+    const schedule = names.length === 1 && names[0] === scheduleNote ? parseSchedule(content) : undefined;
+    if (schedule?.errors.length) {
+      throw new Error(`${scheduleNote} would have lines the program cannot read; keep each job in the note's format: ${schedule.errors.join("; ")}`);
+    }
     await this.#rooted();
     let directory = this.#root;
     for (const name of names.slice(0, -1)) {
@@ -205,7 +211,19 @@ export class Workspace {
     await rm(temporary, { force: true });
     await writeFile(temporary, content, { flag: "wx", mode: info ? info.mode & 0o777 : 0o644 });
     await rename(temporary, join(directory, name));
-    return { path: relative(this.#root, await realpath(join(directory, name))), created: !info };
+    const result = { path: relative(this.#root, await realpath(join(directory, name))), created: !info };
+    // The model tells the user when a job will next run from this, instead of working it out itself.
+    if (!schedule) return result;
+    const now = Date.now();
+    return { ...result, jobs: schedule.jobs.map(job => `${job.when} · ${job.action}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
+  }
+
+  // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.
+  async schedule() {
+    const note = await this.#read(scheduleNote, noteLimit).catch(error => {
+      if (!missing(error)) throw error;
+    });
+    return parseSchedule(note?.text ?? "");
   }
 
   async *#notes(directory = ""): AsyncGenerator<string> {

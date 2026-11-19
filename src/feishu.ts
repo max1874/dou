@@ -16,11 +16,14 @@ const reason = (error: unknown) => {
 export class Feishu {
   readonly #client: lark.Client;
   readonly #socket: lark.WSClient;
+  // Who receives what Dou starts itself, such as a scheduled reminder: the first listed user.
+  readonly #user: string;
   readonly #reactions = new Map<string, Promise<string | undefined>>();
 
-  private constructor(client: lark.Client, socket: lark.WSClient) {
+  private constructor(client: lark.Client, socket: lark.WSClient, user: string) {
     this.#client = client;
     this.#socket = socket;
+    this.#user = user;
   }
 
   // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it half-configured.
@@ -52,7 +55,7 @@ export class Feishu {
       const socket = new lark.WSClient({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000 });
       await socket.start({ eventDispatcher: dispatcher });
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
-      return new Feishu(client, socket);
+      return new Feishu(client, socket, [...allowed][0] ?? "");
     } catch (error) {
       console.error("Dou's Feishu entrance is off:", reason(error));
     }
@@ -60,14 +63,22 @@ export class Feishu {
 
   // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply or
   // refused it for good (the message is gone, say); rejects when it may succeed later.
-  async reply(to: string, text: string, key: string) {
+  reply(to: string, text: string, key: string) {
+    return this.#post(content => this.#client.im.v1.message.reply({
+      path: { message_id: to }, data: { msg_type: "post", content, uuid: key } }), text);
+  }
+
+  // Starts a message to the user, under the same rules as a reply.
+  send(text: string, key: string) {
+    return this.#post(content => this.#client.im.v1.message.create({
+      params: { receive_id_type: "open_id" }, data: { receive_id: this.#user, msg_type: "post", content, uuid: key } }), text);
+  }
+
+  async #post(request: (content: string) => Promise<{ code?: number; msg?: string }>, text: string) {
     if (text.length > maxReply) text = text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，省略了。）";
     let refused: string;
     try {
-      const { code, msg } = await this.#client.im.v1.message.reply({
-        path: { message_id: to },
-        data: { msg_type: "post", content: JSON.stringify({ zh_cn: { content: [[{ tag: "md", text }]] } }), uuid: key },
-      });
+      const { code, msg } = await request(JSON.stringify({ zh_cn: { content: [[{ tag: "md", text }]] } }));
       if (!code) return;
       refused = `${code}: ${msg}`;
     } catch (error) {

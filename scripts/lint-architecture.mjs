@@ -8,13 +8,14 @@ const allowedImports = {
     "node:child_process", "node:fs", "node:fs/promises", "node:os", "node:path",
     "node:readline", "node:timers/promises", "node:url", "node:util"],
   "local.ts": ["node:crypto", "node:fs/promises", "node:os", "node:path", "node:net"],
-  "service.ts": ["agent.ts", "model.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts",
+  "service.ts": ["agent.ts", "model.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts",
     "node:fs/promises", "node:net", "node:events"],
-  "agent.ts": ["model.ts", "workspace.ts", "state.ts", "trace.ts"],
+  "agent.ts": ["model.ts", "workspace.ts", "state.ts", "trace.ts", "schedule.ts"],
+  "schedule.ts": ["node:crypto"],
   "trace.ts": ["node:fs", "node:path"],
   "feishu.ts": ["@larksuiteoapi/node-sdk"],
   "model.ts": [],
-  "workspace.ts": ["model.ts", "node:child_process", "node:fs", "node:fs/promises", "node:path"],
+  "workspace.ts": ["model.ts", "schedule.ts", "node:child_process", "node:fs", "node:fs/promises", "node:path"],
   "state.ts": ["agent.ts", "node:fs", "node:path"],
 };
 

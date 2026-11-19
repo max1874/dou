@@ -11,6 +11,10 @@ export type State = {
   afterID: number;
   nextID: number;
   tasks: Task[];
+  // Per scheduled job: when the schedule was last checked for it, and when it last fired.
+  schedule: Record<string, { checked: number; fired?: number }>;
+  // Scheduled messages recorded before they are sent, until Feishu has taken them.
+  outbox: { key: string; text: string }[];
 };
 
 export function openState(directory: string, workspace: string) {
@@ -20,9 +24,11 @@ export function openState(directory: string, workspace: string) {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = { version: 1, workspace, history: [], afterID: 0, nextID: 0, tasks: [] };
+    state = { version: 1, workspace, history: [], afterID: 0, nextID: 0, tasks: [], schedule: {}, outbox: [] };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
+  state.schedule ??= {};
+  state.outbox ??= [];
   for (const task of state.tasks) {
     task.citations ??= [];
     // Before the conversation ran tasks itself, every task was a background lookup and kept the router's brief.

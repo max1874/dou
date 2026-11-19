@@ -1,6 +1,6 @@
-# Scheduled tasks (design, not built)
+# Scheduled tasks
 
-Status: proposed 2026-11-19, waiting for Max. Nothing here is implemented.
+Status: agreed with Max on 2026-11-19 ("1. 好 2. 好 3. 好" to the three questions at the end); being built.
 
 ## Why
 
@@ -66,8 +66,8 @@ On start, and after any gap, each job fires only its latest missed occurrence, o
 - The lunar dates of the nine Hermes birthdays for 2027 and 2028 match the Hong Kong Observatory's table.
 - A `做` job's answer arrives as a Feishu message and appears in the conversation history.
 
-## Open for Max
+## Decided by Max (2026-11-19)
 
-1. Where the note lives and its name. Proposed: `~/AI/定时任务.md` at the root, with a row in `~/AI/AGENTS.md`'s table pointing to it (Dou cannot edit that file; this session would add the row).
-2. The catch-up rule above (latest missed occurrence only, marked late).
-3. Pausing each Hermes job as its line lands, rather than running both for a week and getting two messages.
+1. The note is `~/AI/定时任务.md` at the root, with a row in `~/AI/AGENTS.md`'s table pointing to it (Dou cannot edit that file; this session would add the row).
+2. Catch-up: only the latest missed occurrence of each job, marked late.
+3. Each Hermes job is paused as its line lands, rather than running both for a week and getting two messages.

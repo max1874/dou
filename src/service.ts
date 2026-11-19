@@ -7,6 +7,9 @@ import type { Task } from "./agent.ts";
 import { errorMessage, Model } from "./model.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
+import type { State } from "./state.ts";
+import { digest, latest, next, scheduleNote, when } from "./schedule.ts";
+import type { Job } from "./schedule.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
 import { Trace } from "./trace.ts";
@@ -53,6 +56,25 @@ function taskList(list: readonly Task[]) {
 }
 
 const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
+
+// How late a scheduled job is sent, when it is late enough to say.
+function late(ms: number) {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 5) return "";
+  return `（晚了 ${minutes < 60 ? minutes + " 分钟" : minutes < 2880 ? Math.round(minutes / 60) + " 小时" : Math.round(minutes / 1440) + " 天"}）`;
+}
+
+function scheduleText({ jobs, errors }: { jobs: Job[]; errors: string[] }, records: State["schedule"], sends: boolean) {
+  const now = Date.now();
+  const lines = jobs.map(job => {
+    const upcoming = job.paused ? "已停" : (time => time ? "下次 " + when(time, now) : "以后不会再到点")(next(job, now));
+    const fired = records[job.key]?.fired;
+    return `· ${job.when} · ${job.action}：${job.text}\n  ${upcoming}${fired ? " · 上次 " + when(fired, now) : ""}`;
+  });
+  return [lines.join("\n") || `${scheduleNote} 里还没有定时任务。`,
+    errors.length ? "这几行看不懂，不会发：\n" + errors.join("\n") : "",
+    sends ? "" : "这台 Dou 不发定时任务，由连着飞书的那台发。"].filter(Boolean).join("\n\n");
+}
 
 // One line per step, timed from the start of the task, so where the time went is visible at a glance.
 function traceText(task: Task | undefined, entries: Entry[]) {
@@ -119,7 +141,9 @@ export async function serve(location: Location) {
     for (const task of agent.list()) {
       if (!feishu || !task.origin || task.delivered || !ended(task) || sending.has(task.id)) continue;
       sending.add(task.id);
-      feishu.reply(task.origin, answer(task), "r-" + task.origin)
+      // Scheduled work answers no message: its result starts one.
+      const key = "r-" + task.origin;
+      (task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
         .then(() => {
           agent.deliver([task]);
           feishu?.done(task.origin!);
@@ -128,7 +152,81 @@ export async function serve(location: Location) {
         .finally(() => sending.delete(task.id));
     }
   };
-  const retry = setInterval(answerAll, 60_000);
+
+  // Scheduled messages, recorded before they are sent, go out until Feishu has taken each one.
+  const flushing = new Set<string>();
+  const flush = () => {
+    for (const item of store.value.outbox) {
+      if (!feishu || flushing.has(item.key)) continue;
+      flushing.add(item.key);
+      feishu.send(item.text, item.key)
+        .then(() => {
+          store.value.outbox = store.value.outbox.filter(other => other.key !== item.key);
+          store.save();
+        }, error => console.error("Dou could not send a scheduled message yet:", errorMessage(error)))
+        .catch(fail)
+        .finally(() => flushing.delete(item.key));
+    }
+  };
+  // A job falls due: "发" is sent as written, "做" becomes a task in the conversation. Both are keyed by the job and the time,
+  // so a check repeated after a crash adds nothing.
+  const fire = (job: Job, due: number, now: number) => {
+    const key = digest(job.key + due), lateness = late(now - due);
+    if (job.action === "做") {
+      const origin = "s-" + key;
+      if (!agent.list().some(task => task.origin === origin)) agent.send(`定时任务到点了（${job.when}${lateness}）：${job.text}`, origin);
+    } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
+      store.value.outbox.push({ key: "o-" + key, text: job.text + lateness });
+      agent.record(`（定时任务到点：${job.when}）`, job.text + lateness);
+    }
+  };
+  // Once a minute, on the Dou that is on Feishu, after bringing in the notes: each job sends what fell due since it was last
+  // checked. A job seen for the first time starts from now, and after a gap only its latest missed time is sent, marked late.
+  let ticking = false;
+  let unreadable = "";
+  const tick = async () => {
+    if (!feishu || ticking || closing) return;
+    ticking = true;
+    try {
+      await workspace.pull();
+      const { jobs, errors } = await workspace.schedule();
+      const now = Date.now();
+      const records = store.value.schedule;
+      const current = new Set<string>();
+      for (const job of jobs) {
+        if (current.has(job.key)) continue;
+        current.add(job.key);
+        const checked = records[job.key]?.checked;
+        const due = checked === undefined || job.paused ? undefined : latest(job, checked, now);
+        records[job.key] = { ...records[job.key], checked: now, ...due === undefined ? {} : { fired: due } };
+        if (due === undefined) continue;
+        try {
+          fire(job, due, now);
+        } catch (error) {
+          if (error instanceof StateError) throw error;
+          console.error("Dou could not run a scheduled job:", errorMessage(error));
+        }
+      }
+      for (const key of Object.keys(records)) if (!current.has(key)) delete records[key];
+      // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
+      const problem = errors.join("\n");
+      if (problem && problem !== unreadable) {
+        store.value.outbox.push({ key: "e-" + digest(problem + now), text: `${scheduleNote} 有几行看不懂，这几行不会发：\n${problem}` });
+      }
+      unreadable = problem;
+      store.save();
+      flush();
+    } catch (error) {
+      if (error instanceof StateError) return fail(error);
+      console.error("Dou could not check the schedule:", errorMessage(error));
+    } finally {
+      ticking = false;
+    }
+  };
+  const retry = setInterval(() => {
+    answerAll();
+    void tick();
+  }, 60_000);
   const fromFeishu = ({ id, text }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => task.origin === id)) return;
@@ -209,12 +307,15 @@ export async function serve(location: Location) {
         const task = argument ? (validID ? find(id) : undefined) : agent.list().at(-1);
         return reply(argument && !validID ? "用法：/trace [编号]" : traceText(task, task ? trace.read(task.id) : []));
       }
+      case "/schedule":
+        return void workspace.schedule().then(schedule => reply(scheduleText(schedule, store.value.schedule, Boolean(feishu))),
+          error => reply(errorMessage(error)));
       case "/new":
         if (agent.busy) return reply("Dou 正在做一件事，做完或用 /bg 转到后台后再开新对话。");
         agent.reset();
         return reply("已开始新对话。");
     }
-    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /new /quit");
+    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /new /quit");
     const task = agent.send(line, origin);
     if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }
@@ -261,6 +362,7 @@ export async function serve(location: Location) {
     feishu = await Feishu.open(fromFeishu);
     if (closing) feishu?.close();
     answerAll();
+    void tick();
     await stopped;
   } finally {
     shutdown();

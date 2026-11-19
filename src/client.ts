@@ -132,7 +132,7 @@ async function terminal(place: Location) {
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", disconnect);
   process.on("SIGHUP", disconnect);
-  console.log("Dou  ·  /bg 转到后台  ·  /tasks 后台任务  ·  /show 编号  ·  /stop 编号  ·  /trace [编号]  ·  /new 新对话  ·  /quit 断开");
+  console.log("Dou  ·  /bg 转到后台  ·  /tasks 后台任务  ·  /show 编号  ·  /stop 编号  ·  /trace [编号]  ·  /schedule 定时任务  ·  /new 新对话  ·  /quit 断开");
   try {
     await ready;
     for await (const raw of input) {
