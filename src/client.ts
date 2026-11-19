@@ -52,7 +52,7 @@ async function attach(place: Location) {
       detached: true,
       stdio: ["ignore", fd, fd],
       env: Object.fromEntries(
-        ["HOME", "PATH", "TMPDIR", "DOU_STATE_DIR", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP"]
+        ["HOME", "PATH", "TMPDIR", "DOU_STATE_DIR", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"]
           .map(key => [key, process.env[key]]),
       ),
     });

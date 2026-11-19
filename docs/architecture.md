@@ -25,7 +25,8 @@ flowchart LR
 | --- | --- | --- |
 | Terminal and local connection | Input and display, connect or start, local socket framing | [`client.ts`](../src/client.ts), [`local.ts`](../src/local.ts) |
 | Background service | Builds the runtime, handles the commands of every entrance, renders replies, results and traces, and sends each Feishu task's answer until Feishu has taken it | [`service.ts`](../src/service.ts) |
-| App interface | HTTP and Server-Sent Events for the macOS and iPhone apps when `DOU_HTTP` is set: the conversation as items, messages, stop and background, the schedule, a cited note; a bearer token in `<state>/app.json` ([apps](apps.md)) | [`apps.ts`](../src/apps.ts) |
+| App interface | HTTP and Server-Sent Events for the apps when `DOU_HTTP` is set, and the same routes through the relay: the conversation as items, messages, stop and background, the schedule, a cited note; a bearer token in `<state>/app.json` ([apps](apps.md)) | [`apps.ts`](../src/apps.ts) |
+| Relay | When `DOU_RELAY` is set, connects out to the relay, proves Dou's ID, and serves each phone there over an end-to-end encrypted channel with the same routes as HTTP; keeps its keys in `<state>/relay.json` and the pairing link in `app.json` ([relay](relay.md)). The relay server itself is [`relay/`](../relay), on the Lightsail machine. | [`relay.ts`](../src/relay.ts), [`relay/`](../relay) |
 | Schedule | Reads the schedule note's jobs and computes when each is due, in Beijing time, with lunar dates from the Hong Kong Observatory's tables; no I/O | [`schedule.ts`](../src/schedule.ts) |
 | Feishu | The bot's long connection, the allowlist of users, dropping repeated deliveries, replies with an idempotency key, the program's cut of an over-long reply | [`feishu.ts`](../src/feishu.ts) |
 | Agent | The conversation: its queue, the task in it, background tasks, the agent loop, history, the restart rule | [`agent.ts`](../src/agent.ts) |

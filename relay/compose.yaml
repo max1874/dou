@@ -1,0 +1,9 @@
+# The relay on the Lightsail machine (docs/relay.md). Caddy forwards relay.douxdou.click here; only Caddy can reach it.
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8787:8787"]
+    mem_limit: 128m
+    logging:
+      options: { max-size: "5m", max-file: "2" }

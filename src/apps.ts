@@ -5,9 +5,11 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { errorMessage } from "./model.ts";
+import { openRelay } from "./relay.ts";
 import { StateError } from "./state.ts";
 
-// What the macOS and iPhone apps may ask of the service (docs/apps.md). Each answers JSON; an Error is the app's to show.
+// What the macOS, iPhone and Android apps may ask of the service (docs/apps.md). Each answers JSON; an Error is the app's
+// to show.
 export type Routes = {
   snapshot(): unknown;
   message(text: string): Promise<unknown>;
@@ -19,7 +21,15 @@ export type Routes = {
   note(path: string): Promise<unknown>;
 };
 
+// One event of the stream, to whoever listens: an HTTP stream, or a phone through the relay.
+export type Listener = (type: string, data: unknown) => void;
+
+// A request as the relay carries it (docs/relay.md), answered like the same request over HTTP.
+export type Call = { method: string; path: string; token?: string; body?: { text?: unknown } };
+
 const maxBody = 64 << 10;
+
+class NotFound extends Error {}
 
 async function body(request: IncomingMessage) {
   let raw = "";
@@ -27,70 +37,104 @@ async function body(request: IncomingMessage) {
     raw += chunk;
     if (raw.length > maxBody) throw new Error("message is too large");
   }
-  const value = JSON.parse(raw || "{}") as { text?: unknown };
-  if (typeof value.text !== "string") throw new Error("send { text }");
-  return value.text;
+  return JSON.parse(raw || "{}") as Call["body"];
 }
 
-// Listens on `address` (host:port) for the apps. Every request carries the bearer token kept in <state>/app.json, which an
-// app on the same machine reads and the iPhone is given once. Events reach every open /v1/events stream.
-export async function openApps(address: string, state: string, routes: Routes, fatal: (error: unknown) => void) {
+// One route of the interface, whichever way the request came.
+async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>) {
+  const { pathname, searchParams } = new URL(url, "http://dou");
+  const route = `${method} ${pathname}`;
+  const task = /^POST \/v1\/tasks\/(\d+)\/(stop|background|undo)$/u.exec(route);
+  const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
+  if (route === "GET /v1/snapshot") return routes.snapshot();
+  if (route === "GET /v1/schedule") return routes.schedule();
+  if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
+  if (route === "POST /v1/messages") {
+    const text = (await body())?.text;
+    if (typeof text !== "string") throw new Error("send { text }");
+    return routes.message(text);
+  }
+  if (task) return routes[task[2] as "stop" | "background" | "undo"](Number(task[1]));
+  if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
+  throw new NotFound();
+}
+
+// Listens on `address` (host:port) for the apps, and when `relay` is set, reaches them through it too (docs/relay.md). Every
+// request carries the bearer token kept in <state>/app.json, which an app on the same machine reads and a phone is given
+// once, in the pairing link.
+export async function openApps(address: string, relay: string | undefined, lan: string | undefined, state: string,
+  routes: Routes, fatal: (error: unknown) => void) {
   const [, host, port] = /^(.+):(\d+)$/u.exec(address) ?? [];
   if (!host) throw new Error("DOU_HTTP must be host:port");
   const file = join(state, "app.json");
   const saved = await readFile(file, "utf8").then(text => String(JSON.parse(text).token), () => "");
   const token = /^[0-9a-f]{48}$/u.test(saved) ? saved : randomBytes(24).toString("hex");
-  const expected = Buffer.from("Bearer " + token);
-  const streams = new Set<ServerResponse>();
+  const expected = Buffer.from(token);
+  const authorized = (given = "") => {
+    const bytes = Buffer.from(given);
+    return bytes.length === expected.length && timingSafeEqual(bytes, expected);
+  };
+  const listeners = new Set<Listener>();
   const reply = (response: ServerResponse, status: number, value: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     response.end(JSON.stringify(value));
   };
+  const failed = (error: unknown) => {
+    if (error instanceof StateError) fatal(error);
+    return error instanceof NotFound ? { status: 404, body: { error: "not found" } } : { status: 400, body: { error: errorMessage(error) } };
+  };
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
-    const given = Buffer.from(request.headers.authorization ?? "");
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return reply(response, 401, { error: "unauthorized" });
-    const { pathname, searchParams } = new URL(request.url ?? "/", "http://dou");
-    const route = `${request.method} ${pathname}`;
-    const task = /^POST \/v1\/tasks\/(\d+)\/(stop|background|undo)$/u.exec(route);
-    const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
-    if (route === "GET /v1/snapshot") return reply(response, 200, routes.snapshot());
-    if (route === "GET /v1/schedule") return reply(response, 200, await routes.schedule());
-    if (route === "GET /v1/note") return reply(response, 200, await routes.note(searchParams.get("path") ?? ""));
-    if (route === "POST /v1/messages") return reply(response, 200, await routes.message(await body(request)));
-    if (task) return reply(response, 200, await routes[task[2] as "stop" | "background" | "undo"](Number(task[1])));
-    if (job) return reply(response, 200, await routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run"));
-    if (route !== "GET /v1/events") return reply(response, 404, { error: "not found" });
-    response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
-    response.write(": dou\n\n");
-    streams.add(response);
-    response.on("close", () => streams.delete(response));
+    const header = request.headers.authorization;
+    if (!authorized(header?.startsWith("Bearer ") ? header.slice(7) : undefined)) return reply(response, 401, { error: "unauthorized" });
+    if (request.method === "GET" && request.url?.split("?")[0] === "/v1/events") {
+      response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+      response.write(": dou\n\n");
+      const listener: Listener = (type, data) => {
+        if (response.writableLength > 1 << 20) response.destroy();
+        else response.write(type ? `event: ${type}\ndata: ${JSON.stringify(data)}\n\n` : ": \n\n");
+      };
+      listeners.add(listener);
+      response.on("close", () => listeners.delete(listener));
+      return;
+    }
+    try {
+      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request)));
+    } catch (error) {
+      if (response.headersSent) return response.destroy();
+      const { status, body } = failed(error);
+      reply(response, status, body);
+    }
   }
 
-  const server = createServer((request, response) => void handle(request, response).catch(error => {
-    if (error instanceof StateError) fatal(error);
-    if (!response.headersSent) reply(response, 400, { error: errorMessage(error) });
-    else response.destroy();
-  }));
+  const server = createServer((request, response) => void handle(request, response));
   server.listen(Number(port), host);
   await once(server, "listening");
   const local = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
-  await writeFile(file, JSON.stringify({ address: `http://${local}:${port}`, token }), { mode: 0o600 });
-  const write = (text: string) => {
-    for (const stream of streams) {
-      if (stream.writableLength > 1 << 20) stream.destroy();
-      else stream.write(text);
-    }
-  };
+  const linked = relay ? await openRelay(relay, state, {
+    async call({ method, path, token, body }) {
+      if (!authorized(token)) return { status: 401, body: { error: "unauthorized" } };
+      return answer(routes, method, path, async () => body).then(body => ({ status: 200, body }), failed);
+    },
+    listen(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    authorized,
+  }) : undefined;
+  // The pairing link carries the token and Dou's key: the Mac app shows it as a QR code on the Mac mini's own screen.
+  const pairing = linked && `dou://pair?${new URLSearchParams({ relay: relay!, id: linked.id, key: linked.key, ...lan ? { lan } : {}, token })}`;
+  await writeFile(file, JSON.stringify({ address: `http://${local}:${port}`, token, ...pairing ? { pairing } : {} }), { mode: 0o600 });
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
-  const alive = setInterval(() => write(": \n\n"), 25_000);
+  const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {
     publish(type: "item" | "text" | "schedule", data: unknown) {
-      write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+      for (const listener of listeners) listener(type, data);
     },
     close() {
       clearInterval(alive);
-      for (const stream of streams) stream.end();
+      linked?.close();
+      listeners.clear();
       server.close();
       server.closeAllConnections();
     },

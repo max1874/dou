@@ -431,7 +431,7 @@ export async function serve(location: Location) {
   try {
     server.listen(location.socket);
     await once(server, "listening");
-    if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, location.state, {
+    if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, process.env.DOU_RELAY, process.env.DOU_LAN, location.state, {
       snapshot: () => ({
         feishu: Boolean(feishu),
         model: model.name,

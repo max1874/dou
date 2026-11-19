@@ -123,6 +123,7 @@ const service = spawn(process.execPath, [join(repo, "src/client.ts"), "--serve",
   stdio: ["pipe", "inherit", "inherit"],
   env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base,
     DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `${host}:${port}`,
+    ...process.env.DOU_RELAY ? { DOU_RELAY: process.env.DOU_RELAY, DOU_LAN: process.env.DOU_LAN ?? `http://${host}:${port}` } : {},
     GIT_AUTHOR_NAME: "Dou fixture", GIT_AUTHOR_EMAIL: "fixture@localhost", GIT_COMMITTER_NAME: "Dou fixture", GIT_COMMITTER_EMAIL: "fixture@localhost" },
 });
 console.log(`Dou for development on http://${host}:${port}; account file: ${join(state, "app.json")}`);
