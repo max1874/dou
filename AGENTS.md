@@ -9,7 +9,7 @@ Dou is meant to be a deeply personal agent whose context is everything in `~/AI`
 Dou has to deliver two outcomes. Instant chat replies are not one of them (Max, 2026-11-18: "聊天秒回不是核心"; he also declined a latency measurement against Hermes), so do not optimize or verify for reply speed.
 
 - **Answers come from `~/AI` with sources.** Tasks run in the background without blocking chat, and the answer shows the quoted source line.
-- **What Max settles in chat lands in `~/AI`.** "Write this down" should update the file `~/AI/AGENTS.md` routes it to, so the other entrance reads it next time. Max settled the authorization rule on 2026-11-18: Dou does not ask before every write, the model judges when a change is worth showing him first, and `~/AI`'s git history is the undo ("现在模型的智力不需要每次都问我，而且也有 git 管理"). Each finished task that changed notes is one commit.
+- **What Max settles in chat lands in `~/AI`.** "Write this down" should update the file `~/AI/AGENTS.md` routes it to, so Dou finds it next time, whichever entrance asks. Max settled the authorization rule on 2026-11-18: Dou does not ask before every write, the model judges when a change is worth showing him first, and `~/AI`'s git history is the undo ("现在模型的智力不需要每次都问我，而且也有 git 管理"). Each finished task that changed notes is one commit.
 
 ## Working here
 
@@ -21,7 +21,7 @@ Build Dou as an agent, not a lookup feature (Max, 2026-11-18: "我们应该抱�
 
 Dou must keep chatting while background tasks run and return answers with their original sources. Closing the terminal must leave an accepted task running. Reopening the same workspace must show progress and saved results. After a host restart, incomplete tasks retain their IDs; one that changed nothing restarts from its message, one that changed a note is never rerun, and waiting messages keep their place. Verify this by disconnecting a real terminal client and interrupting the actual background process, then comparing the returned answer to the source note. A substitute model can verify the process lifecycle and file exchange; a live model is needed for routing and answer quality.
 
-Feishu serves only Max's private chat with the bot. **Known violation, to be fixed next:** on 2026-11-19 Feishu was deployed as a second Dou on the Mac mini with its own conversation and its own clone of `~/AI`, the two meeting in the git remote. That came from reading Max's "分开吧先" (keep the conversations apart for now) as two Dous; it is what the rule above forbids. The terminal Dou on the Mac is the second one to retire.
+Max's one Dou runs on the Mac mini (Max, 2026-11-19: "1. ok … 3. 是的 4. 是的"): one conversation shared by every entrance, each answer going back where it was asked. Nothing of Dou runs on Max's Mac for now ("这台 mac 上不会有 dou 的（暂时）"); the macOS app runs on the Mac mini. The terminal Dou that once ran on the Mac was a second Dou, from reading "分开吧先" (keep the conversations apart for now) as two Dous; it was deleted on 2026-11-19 ("删"). Feishu serves only Max's private chat with the bot.
 
 Keep the terminal separate from the agent. The agent owns chat history, the queue and tasks. The program gives it the workspace's AGENTS.md and root INDEX.md on every task, so it knows Max and what `~/AI` holds. Record the paths actually read and the paths changed, and trace every model and tool call. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
 

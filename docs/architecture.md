@@ -1,6 +1,8 @@
 # Dou architecture
 
-Dou is a personal AI agent. One agent works in the conversation, thinking and calling tools the way a coding agent does; a piece of work that runs long moves to the background so the conversation is free again. There are two entrances, neither of which owns the work: the terminal on the Mac, and Feishu, served by a second Dou on the Mac mini with its own conversation. Both work on `~/AI` and meet in its git remote.
+Dou is a personal AI agent. One agent works in the conversation, thinking and calling tools the way a coding agent does; a piece of work that runs long moves to the background so the conversation is free again.
+
+There is one Dou per person, ever (Max, 2026-11-19, `AGENTS.md`). Max's runs on the Mac mini, which is always on: one service, one conversation, one set of tasks and schedules, and the only writer of its clone of `~/AI`. Entrances reach that service and own nothing: the terminal and, next, the macOS app on the Mac mini over its local socket, and Feishu inside the service. Nothing of Dou runs on Max's Mac for now. The clone pulls before each task and pushes after each commit, because Max and his other agents edit `~/AI` elsewhere; that is git between people and tools, not between Dous.
 
 ```mermaid
 flowchart LR
@@ -11,7 +13,7 @@ flowchart LR
     Service --> Agent["Agent · conversation and queue"]
     Agent -->|Each message is a task: agent loop| Model["Model provider"]
     Agent -->|read find grep cite write edit| Workspace["Workspace · notes, indexes, git"]
-    Workspace <-->|Pull before a task, push after a commit| Remote["Git remote · the other machine"]
+    Workspace <-->|Pull before a task, push after a commit| Remote["Git remote · edits made elsewhere"]
     Agent --> State["Local state · history and tasks"]
     Agent --> Trace["Trace · every model and tool call"]
     Host["Swift host"] -->|Supervises| Service
@@ -22,7 +24,7 @@ flowchart LR
 | Boundary | Owns | Source |
 | --- | --- | --- |
 | Terminal and local connection | Input and display, connect or start, local socket framing | [`client.ts`](../src/client.ts), [`local.ts`](../src/local.ts) |
-| Background service | Builds the runtime, handles the commands of both entrances, renders replies, results and traces, and sends each Feishu task's answer until Feishu has taken it | [`service.ts`](../src/service.ts) |
+| Background service | Builds the runtime, handles the commands of every entrance, renders replies, results and traces, and sends each Feishu task's answer until Feishu has taken it | [`service.ts`](../src/service.ts) |
 | Schedule | Reads the schedule note's jobs and computes when each is due, in Beijing time, with lunar dates from the Hong Kong Observatory's tables; no I/O | [`schedule.ts`](../src/schedule.ts) |
 | Feishu | The bot's long connection, the allowlist of users, dropping repeated deliveries, replies with an idempotency key, the program's cut of an over-long reply | [`feishu.ts`](../src/feishu.ts) |
 | Agent | The conversation: its queue, the task in it, background tasks, the agent loop, history, the restart rule | [`agent.ts`](../src/agent.ts) |

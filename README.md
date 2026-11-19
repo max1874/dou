@@ -98,9 +98,9 @@ For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-ho
 
 </details>
 
-## Feishu on the Mac mini
+## Feishu
 
-A second Dou on the Mac mini answers private messages to a Feishu bot. It has its own conversation and works on its own clone of the notes; the two machines meet in the notes' git remote. Each task first pulls, and each commit is pushed. Only text messages from the users listed in `DOU_FEISHU_USERS` are taken; the bot marks a message it took with a reaction and replies once with the whole answer. The terminal commands work as text, and `/stop N` replaces Ctrl+C.
+The same Dou answers private messages to a Feishu bot, in the same conversation as the terminal: there is one Dou per person, and Feishu is another way in. Run it on an always-on Mac. When the notes are a git clone with a remote, each task first pulls what was committed elsewhere, and each commit is pushed. Only text messages from the users listed in `DOU_FEISHU_USERS` are taken; the bot marks a message it took with a reaction and replies once with the whole answer. The terminal commands work as text, and `/stop N` replaces Ctrl+C.
 
 To set it up, create a Feishu self-built app with the bot capability and these permissions: `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Then, on the Mac mini, clone the notes and this repository, and write `~/.config/dou/<workspace-id>/env` (mode 600):
 
