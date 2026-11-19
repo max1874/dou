@@ -253,6 +253,15 @@ export class Workspace {
     return { events: (done.stored as { events: string[] }).events, commit: committed };
   }
 
+  // The commit just made: its hash after any rebase, the lines it added and removed, and whether it reached the remote.
+  async #committed() {
+    const rows = (await this.#git("show", "--numstat", "--format=", "HEAD")).split("\n").map(row => row.split("\t"));
+    const sum = (column: number) => rows.reduce((total, row) => total + (Number(row[column]) || 0), 0);
+    const shared = await this.#shared();
+    const unpushed = await this.#push();
+    return { hash: await this.#git("rev-parse", "--short", "HEAD"), added: sum(0), removed: sum(1), pushed: shared && !unpushed, unpushed };
+  }
+
   // Undoes a task's commit with a new commit, so the undo can itself be undone. A later change to the same lines makes the
   // revert conflict; it is abandoned and nothing changes.
   revert(hash: string) {
@@ -264,7 +273,7 @@ export class Workspace {
         await this.#git("revert", "--abort").catch(() => {});
         throw new Error("这之后同一处又改过，没法直接撤销；在对话里告诉 Dou 要改回什么");
       }
-      return { hash: await this.#git("rev-parse", "--short", "HEAD"), unpushed: await this.#push() };
+      return this.#committed();
     });
   }
 
@@ -426,7 +435,7 @@ export class Workspace {
         await this.#git("reset", "--quiet", "--", ...paths).catch(() => {});
         throw error;
       }
-      return { hash: await this.#git("rev-parse", "--short", "HEAD"), unpushed: await this.#push() };
+      return this.#committed();
     });
   }
 }

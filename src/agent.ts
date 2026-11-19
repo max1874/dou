@@ -79,6 +79,13 @@ function parse(raw: string): Record<string, unknown> {
 
 // One conversation. Each message becomes a task, saved and numbered when it arrives, that runs in the conversation one at
 // a time; a task that runs long moves to the background and the next waiting message starts.
+// What became of a commit, as the conversation shows it: "+1 行 · 已提交 a1b2c3d · 已推送", or why it was not pushed.
+function committed(verb: string, done: { hash: string; added: number; removed: number; pushed: boolean; unpushed: string }) {
+  const lines = [done.added ? `+${done.added}` : "", done.removed ? `−${done.removed}` : ""].filter(Boolean).join(" ");
+  return [lines && lines + " 行", `${verb} ${done.hash}`, done.pushed ? "已推送" : done.unpushed && "没推送上：" + done.unpushed]
+    .filter(Boolean).join(" · ");
+}
+
 export class Agent {
   readonly #workspace: Workspace;
   readonly #model: Model;
@@ -186,7 +193,7 @@ export class Agent {
     task.revision = undefined;
     try {
       const done = await this.#workspace.revert(revision);
-      task.commit = `已撤销，提交 ${done.hash}` + (done.unpushed ? "，没推送上：" + done.unpushed : "");
+      task.commit = committed("已撤销，提交", done);
     } catch (error) {
       task.revision = revision;
       throw error;
@@ -295,7 +302,7 @@ export class Agent {
       task.commit = await this.#workspace.commit(task.changes, subject, task.prompt).then(done => {
         if (!done) return "没有改动需要提交";
         task.revision = done.hash;
-        return "已提交 " + done.hash + (done.unpushed ? "，没推送上：" + done.unpushed : "");
+        return committed("已提交", done);
       }, error => "未提交：" + errorMessage(error));
     }
     this.#remember(task);
