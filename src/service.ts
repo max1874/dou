@@ -120,7 +120,10 @@ export async function serve(location: Location) {
       if (!feishu || !task.origin || task.delivered || !ended(task) || sending.has(task.id)) continue;
       sending.add(task.id);
       feishu.reply(task.origin, answer(task), "r-" + task.origin)
-        .then(() => agent.deliver([task]), error => console.error("Dou could not answer on Feishu yet:", errorMessage(error)))
+        .then(() => {
+          agent.deliver([task]);
+          feishu?.done(task.origin!);
+        }, error => console.error("Dou could not answer on Feishu yet:", errorMessage(error)))
         .catch(fail)
         .finally(() => sending.delete(task.id));
     }
@@ -129,7 +132,9 @@ export async function serve(location: Location) {
   const fromFeishu = ({ id, text }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => task.origin === id)) return;
+    // A command's reply ends the message; a queued task's notice does not, its answer will.
     const reply = (text: string) => void feishu?.reply(id, text, "c-" + id)
+      .then(() => { if (!agent.list().some(task => task.origin === id && !ended(task))) feishu?.done(id); })
       .catch(error => console.error("Dou could not reply on Feishu:", errorMessage(error)));
     if (!text.trim()) return reply("现在只看得懂文字消息。");
     feishu?.react(id);

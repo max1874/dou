@@ -16,6 +16,7 @@ const reason = (error: unknown) => {
 export class Feishu {
   readonly #client: lark.Client;
   readonly #socket: lark.WSClient;
+  readonly #reactions = new Map<string, Promise<string | undefined>>();
 
   private constructor(client: lark.Client, socket: lark.WSClient) {
     this.#client = client;
@@ -77,10 +78,19 @@ export class Feishu {
     console.error("Feishu refused Dou's reply:", refused);
   }
 
-  // Marks a message as taken on, so the user sees it arrived before the answer does.
+  // Marks a message as being worked on, so the user sees it arrived; `done` takes the mark off once it is answered. A
+  // restart forgets the mark, which then stays.
   react(to: string) {
-    this.#client.im.v1.messageReaction.create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OK" } } })
-      .catch(error => console.error("Dou could not react on Feishu:", reason(error)));
+    this.#reactions.set(to, this.#client.im.v1.messageReaction
+      .create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OK" } } })
+      .then(({ data }) => data?.reaction_id, error => void console.error("Dou could not react on Feishu:", reason(error))));
+  }
+
+  done(to: string) {
+    const reaction = this.#reactions.get(to);
+    this.#reactions.delete(to);
+    void reaction?.then(id => id && this.#client.im.v1.messageReaction.delete({ path: { message_id: to, reaction_id: id } }))
+      .catch(error => console.error("Dou could not clear its reaction on Feishu:", reason(error)));
   }
 
   close() {

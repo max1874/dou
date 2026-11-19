@@ -285,9 +285,10 @@ export class Agent {
       }, 4096);
       this.#trace.write({ task: task.id, kind: "model", step, ms: Math.round(performance.now() - asked), usage, content, calls });
       signal.throwIfAborted();
+      // The answer is the last step's text; what the model said before its tool calls was shown live and is not repeated.
       if (!calls.length) {
-        if (!task.result.trim()) throw new Error("模型没有返回正文");
-        task.result = task.result.trim();
+        if (!content.trim()) throw new Error("模型没有返回正文");
+        task.result = content.trim();
         return;
       }
       if (step === maxSteps) break;
