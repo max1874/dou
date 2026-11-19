@@ -16,6 +16,7 @@ import { Trace } from "./trace.ts";
 import type { Entry } from "./trace.ts";
 import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
+import { openApps } from "./apps.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -40,6 +41,21 @@ function answer(task: Task) {
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
+
+// The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
+const app = "app";
+const maxNotices = 20;
+
+// One entry of the conversation as the apps show it (docs/apps.md).
+const item = (task: Task) => ({
+  id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
+  entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
+  steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
+});
+const noticeItem = ({ key, at, text }: State["notices"][number]) => ({
+  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance: "schedule",
+  steps: [], citations: [], changes: [], commit: "", background: false,
+});
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
@@ -115,8 +131,16 @@ export async function serve(location: Location) {
     for (const client of clients) write(client, event);
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
+  let apps: Awaited<ReturnType<typeof openApps>> | undefined;
   const agent: Agent = new Agent(workspace, model, store, trace, {
-    text: text => broadcast({ type: "text", text }),
+    text: (task, text) => {
+      if (!task.background) broadcast({ type: "text", text });
+      apps?.publish("text", { task: task.id, text });
+    },
+    step: (task, { name, subject }) => {
+      if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${[name, subject].filter(Boolean).join(" ")}\n` });
+    },
+    changed: task => apps?.publish("item", item(task)),
     started: task => {
       broadcast({ type: "busy", id: task.id });
       broadcast({ type: "text", text: "Dou › " });
@@ -127,7 +151,8 @@ export async function serve(location: Location) {
     },
     finished: task => {
       broadcast(task.background ? { type: "result", text: taskResult(task) } : { type: "text", text: replyEnd(task) });
-      if (task.origin) answerAll();
+      if (task.origin === app) agent.deliver([task]);
+      else if (task.origin) answerAll();
       else if (clients.size) agent.deliver([task]);
       idle();
     },
@@ -150,7 +175,7 @@ export async function serve(location: Location) {
   const sending = new Set<number>();
   const answerAll = () => {
     for (const task of agent.list()) {
-      if (!feishu || !task.origin || task.delivered || !ended(task) || sending.has(task.id)) continue;
+      if (!feishu || !task.origin || task.origin === app || task.delivered || !ended(task) || sending.has(task.id)) continue;
       sending.add(task.id);
       // Scheduled work answers no message: its result starts one.
       const key = "r-" + task.origin;
@@ -179,6 +204,13 @@ export async function serve(location: Location) {
         .finally(() => flushing.delete(item.key));
     }
   };
+  // A scheduled message is recorded for sending and kept for the apps' view of the conversation.
+  const notify = (key: string, text: string) => {
+    const notice = { key, at: Date.now(), text };
+    store.value.outbox.push({ key, text });
+    store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
+    apps?.publish("item", noticeItem(notice));
+  };
   // A job falls due: "发" is sent as written, "做" becomes a task in the conversation. Both are keyed by the job and the time,
   // so a check repeated after a crash adds nothing.
   const fire = (job: Job, due: number, now: number) => {
@@ -187,7 +219,7 @@ export async function serve(location: Location) {
       const origin = "s-" + key;
       if (!agent.list().some(task => task.origin === origin)) agent.send(`定时任务到点了（${job.when}${lateness}）：${job.text}`, origin);
     } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
-      store.value.outbox.push({ key: "o-" + key, text: job.text + lateness });
+      notify("o-" + key, job.text + lateness);
       agent.record(`（定时任务到点：${job.when}）`, job.text + lateness);
     }
   };
@@ -222,7 +254,7 @@ export async function serve(location: Location) {
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
       const problem = errors.join("\n");
       if (problem && problem !== unreadable) {
-        store.value.outbox.push({ key: "e-" + digest(problem + now), text: `${scheduleNote} 有几行看不懂，这几行不会发：\n${problem}` });
+        notify("e-" + digest(problem + now), `${scheduleNote} 有几行看不懂，这几行不会发：\n${problem}`);
       }
       unreadable = problem;
       store.save();
@@ -297,7 +329,7 @@ export async function serve(location: Location) {
     });
   });
 
-  // A line from either entrance; `origin` is the Feishu message it came in.
+  // A line from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app.
   function command(line: string, reply: (text: string) => void, origin?: string) {
     const [name, argument] = line.split(/\s+/u, 2);
     const id = Number(argument);
@@ -345,6 +377,7 @@ export async function serve(location: Location) {
     server.close();
     clearInterval(retry);
     feishu?.close();
+    apps?.close();
     stop();
   };
   try {
@@ -370,6 +403,33 @@ export async function serve(location: Location) {
   try {
     server.listen(location.socket);
     await once(server, "listening");
+    if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, location.state, {
+      snapshot: () => ({
+        feishu: Boolean(feishu),
+        items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
+      }),
+      // A command answers with its reply; a message answers with the task it became, whose progress follows as events.
+      message: text => new Promise((resolve, reject) => {
+        try {
+          const line = text.trim();
+          if (line.startsWith("/")) command(line, reply => resolve({ reply }), app);
+          else resolve({ task: agent.send(line, app).id });
+        } catch (error) {
+          reject(error);
+        }
+      }),
+      stop: id => ({ ok: agent.stop(id) }),
+      background: id => ({ ok: agent.current?.id === id && Boolean(agent.background("manual")) }),
+      schedule: async () => {
+        const { jobs, errors } = await workspace.schedule();
+        const now = Date.now();
+        return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
+          key: job.key, line: job.line, when: job.when, action: job.action, text: job.text, paused: job.paused,
+          next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
+        })) };
+      },
+      note: path => workspace.note(path),
+    }, fail);
     await agent.resume();
     await openFeishu();
     await stopped;

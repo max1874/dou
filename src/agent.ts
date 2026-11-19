@@ -25,8 +25,12 @@ You have no other tools: you cannot run commands, and you can only reach Markdow
 
 export type Turn = { prompt: string; reply: string; size: number };
 
+export type Step = { name: string; subject: string };
+
 export type Task = {
   id: number;
+  // When the message arrived, in ms since the epoch.
+  at: number;
   prompt: string;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
@@ -36,6 +40,8 @@ export type Task = {
   // The Feishu message the task answers; a task without one was asked in a terminal.
   origin?: string;
   result: string;
+  // The tool steps of the current attempt, as the conversation shows them.
+  steps: Step[];
   sources: string[];
   citations: Citation[];
   // Notes this task set out to change, recorded before each change is made, and what became of them in git.
@@ -45,8 +51,11 @@ export type Task = {
   attempts: number;
 };
 
+// `text` and `step` report a task's output wherever it runs; `changed` follows every change an app shows.
 export type Events = {
-  text(text: string): void;
+  text(task: Task, text: string): void;
+  step(task: Task, step: Step): void;
+  changed(task: Task): void;
   started(task: Task): void;
   moved(task: Task): void;
   finished(task: Task): void;
@@ -101,10 +110,11 @@ export class Agent {
     if (this.#closing) throw new Error("Dou is closing");
     const ended = this.#tasks.findIndex(task => task.status !== "排队中" && task.status !== "进行中");
     if (this.#tasks.length >= maxRecent && ended >= 0) this.#tasks.splice(ended, 1);
-    const task: Task = { id: ++this.#store.value.nextID, prompt, status: "排队中", background: false, delivered: false, result: "",
-      sources: [], citations: [], changes: [], commit: "", step: 0, attempts: 0, ...origin ? { origin } : {} };
+    const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
+      result: "", steps: [], sources: [], citations: [], changes: [], commit: "", step: 0, attempts: 0, ...origin ? { origin } : {} };
     this.#tasks.push(task);
     this.#store.save();
+    this.#events.changed(task);
     this.#next();
     return task;
   }
@@ -126,6 +136,7 @@ export class Agent {
     this.#overdue = undefined;
     this.#store.save();
     this.#trace.write({ task: task.id, kind: "background", reason });
+    this.#events.changed(task);
     this.#foreground = undefined;
     this.#events.moved(task);
     this.#next();
@@ -144,6 +155,7 @@ export class Agent {
     task.status = "已停止";
     if (waiting) task.delivered = true;
     this.#store.save();
+    this.#events.changed(task);
     this.#running.get(id)?.controller.abort();
     return true;
   }
@@ -178,6 +190,7 @@ export class Agent {
           : "多次重启中断了这件事，请重新发起。";
         await this.#end(task);
         this.#trace.write({ task: task.id, kind: "end", status: task.status, reason: "restart" });
+        this.#events.changed(task);
         this.#events.finished(task);
       } else {
         this.#launch(task);
@@ -197,9 +210,11 @@ export class Agent {
     task.attempts++;
     task.step = 0;
     task.result = "";
+    task.steps = [];
     task.sources = [];
     task.citations = [];
     this.#store.save();
+    this.#events.changed(task);
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600_000)]);
     const timer = task.background ? undefined : setTimeout(() => {
@@ -237,6 +252,7 @@ export class Agent {
     await this.#end(task);
     this.#trace.write({ task: task.id, kind: "end", status, ms: Math.round(performance.now() - started), changes: task.changes, commit: task.commit });
     if (this.#foreground === task) this.#foreground = undefined;
+    this.#events.changed(task);
     this.#events.finished(task);
     if (this.#foreground && this.#overdue === this.#foreground && task.background) this.background("auto");
     this.#next();
@@ -272,14 +288,6 @@ export class Agent {
       { role: "user", content: task.prompt },
     ];
     this.#trace.write({ task: task.id, kind: "start", attempt: task.attempts, messages });
-    // Output reaches the conversation only while the task is in it; its text is kept either way as the result.
-    // The service has already written the reply's label, so output starts mid-line.
-    let atLineStart = false;
-    const show = (text: string) => {
-      if (task.background || !text) return;
-      this.#events.text(text);
-      atLineStart = text.endsWith("\n");
-    };
     for (let step = 1; step <= maxSteps; step++) {
       signal.throwIfAborted();
       task.step = step;
@@ -288,7 +296,7 @@ export class Agent {
       const asked = performance.now();
       const { content, calls, usage } = await this.#model.complete(signal, messages, tools, text => {
         task.result += text;
-        show(text);
+        if (text) this.#events.text(task, text);
       }, 4096);
       this.#trace.write({ task: task.id, kind: "model", step, ms: Math.round(performance.now() - asked), usage, content, calls });
       signal.throwIfAborted();
@@ -306,8 +314,10 @@ export class Agent {
         const { name, arguments: raw } = call.function;
         const args = parse(raw);
         if (name !== "cite") {
-          const subject = ["path", "words", "phrase", "query"].map(key => args[key]).filter(value => typeof value === "string");
-          show((atLineStart ? "" : "\n") + `  · ${[name, ...subject].join(" ")}\n`);
+          const step = { name, subject: ["path", "words", "phrase", "query"].map(key => args[key]).filter(value => typeof value === "string").join(" ") };
+          task.steps.push(step);
+          this.#events.step(task, step);
+          this.#events.changed(task);
         }
         const path = args.path;
         // The intent to change a note is saved before the change, so a crash in between cannot hide it from resume().

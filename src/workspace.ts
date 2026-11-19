@@ -218,6 +218,11 @@ export class Workspace {
     return { ...result, jobs: schedule.jobs.map(job => `${job.when} · ${job.action}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
   }
 
+  // A whole note, for an app that shows a cited line in place.
+  note(path: string) {
+    return this.#read(path, noteLimit);
+  }
+
   // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.
   async schedule() {
     const note = await this.#read(scheduleNote, noteLimit).catch(error => {
