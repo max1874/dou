@@ -4,6 +4,8 @@
 
 Dou is meant to be a deeply personal agent whose context is everything in `~/AI` (Max, 2026-11-18: "我想 build 一个 super super personal agent，然后 ~/AI 就是我个人的所有 context"). It replaces Hermes as Max's everyday agent (Max, 2026-11-17). Everyday chat with Hermes was slow, and Hermes kept its own memory and system that could not be unified or synced with `~/AI`. Dou is Max's own minimal agent core, not a wrapper around Codex or another agent. It has one knowledge base, `~/AI`, and two entrances on the same core: `dou` in a terminal on the Mac, and later Feishu through a Mac mini deployment.
 
+**One person, one Dou, always** (Max, 2026-11-19: "一个人（我）永远只有一个 Dou，这是最核心的，不然不同 Dou 自己都是独立的，还何谈了解我？"). There is exactly one running Dou for Max, with one conversation memory, one set of tasks and schedules, and one writer of `~/AI`. The terminal, Feishu and the macOS app are entrances to that Dou, never Dous of their own. Any design that starts a second Dou, gives an entrance its own agent or memory, or reconciles two copies of Max's context breaks this and must not be built.
+
 Dou has to deliver two outcomes. Instant chat replies are not one of them (Max, 2026-11-18: "聊天秒回不是核心"; he also declined a latency measurement against Hermes), so do not optimize or verify for reply speed.
 
 - **Answers come from `~/AI` with sources.** Tasks run in the background without blocking chat, and the answer shows the quoted source line.
@@ -19,7 +21,7 @@ Build Dou as an agent, not a lookup feature (Max, 2026-11-18: "我们应该抱�
 
 Dou must keep chatting while background tasks run and return answers with their original sources. Closing the terminal must leave an accepted task running. Reopening the same workspace must show progress and saved results. After a host restart, incomplete tasks retain their IDs; one that changed nothing restarts from its message, one that changed a note is never rerun, and waiting messages keep their place. Verify this by disconnecting a real terminal client and interrupting the actual background process, then comparing the returned answer to the source note. A substitute model can verify the process lifecycle and file exchange; a live model is needed for routing and answer quality.
 
-Feishu runs on the Mac mini as a second Dou with its own conversation, on its own clone of `~/AI`; the two meet in the git remote: each task pulls first and each commit is pushed (Max, 2026-11-19, conversation kept separate for now: "分开吧先"). Only Max's private chat with the bot is served.
+Feishu serves only Max's private chat with the bot. **Known violation, to be fixed next:** on 2026-11-19 Feishu was deployed as a second Dou on the Mac mini with its own conversation and its own clone of `~/AI`, the two meeting in the git remote. That came from reading Max's "分开吧先" (keep the conversations apart for now) as two Dous; it is what the rule above forbids. The terminal Dou on the Mac is the second one to retire.
 
 Keep the terminal separate from the agent. The agent owns chat history, the queue and tasks. The program gives it the workspace's AGENTS.md and root INDEX.md on every task, so it knows Max and what `~/AI` holds. Record the paths actually read and the paths changed, and trace every model and tool call. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
 
