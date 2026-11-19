@@ -434,6 +434,7 @@ export async function serve(location: Location) {
     if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, location.state, {
       snapshot: () => ({
         feishu: Boolean(feishu),
+        model: model.name,
         items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       // A command answers with its reply; a message answers with the task it became, whose progress follows as events.

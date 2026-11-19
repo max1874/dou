@@ -52,6 +52,8 @@ public struct Citation: Codable, Hashable, Identifiable, Sendable {
 
 public struct Snapshot: Codable, Sendable {
     public var feishu: Bool
+    /// The model's name as the provider knows it, e.g. "deepseek-flash".
+    public var model: String
     public var items: [Item]
 }
 

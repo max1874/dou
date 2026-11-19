@@ -16,7 +16,7 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 `src/apps.ts`. When `DOU_HTTP` is set (`host:port`), the service also listens for HTTP there; the terminal keeps its local socket. On the Mac mini it is `0.0.0.0:<port>` so the iPhone reaches it on the home network.
 
 - **Auth**: every request carries `Authorization: Bearer <token>`. The service keeps the token in `<state>/app.json` (`{ address, token }`, mode 600; `<state>` is `~/.local/state/dou/<workspace id>`). The macOS app on the same machine reads that file; the iPhone is given the address and token once and keeps them in the keychain. The token travels in clear on the home network until outside access is settled (below).
-- `GET /v1/snapshot` → `{ feishu, items }`: whether the Feishu entrance is on, and the conversation, oldest first. It holds the 20 most recent tasks and 20 most recent scheduled messages.
+- `GET /v1/snapshot` → `{ feishu, model, items }`: whether the Feishu entrance is on, the model's name (`deepseek-flash`), and the conversation, oldest first. It holds the 20 most recent tasks and 20 most recent scheduled messages.
 - `GET /v1/events` → Server-Sent Events: `item` (one item, whole, whenever it changes), `text` (`{ task, text }`, the next piece of a reply being written) and `schedule` (the schedule, whole, whenever it may have changed: a task or an app changed the note, a job fired, the note was edited by hand), with a comment every 25 s. A client that reconnects fetches the snapshot and the schedule again.
 - `POST /v1/messages` `{ text }` → `{ task }`, the number of the task it became, or `{ reply }` for a `/command` (the terminal's commands).
 - `POST /v1/tasks/<n>/stop`, `POST /v1/tasks/<n>/background` → `{ ok }`.

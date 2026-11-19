@@ -43,6 +43,9 @@ export class Model {
   readonly #key: string;
   readonly #deepseek: boolean;
 
+  // The model's name as the provider knows it, e.g. deepseek-flash.
+  get name() { return this.#name; }
+
   constructor(base = "", name = "", key = "") {
     let url: URL;
     try {

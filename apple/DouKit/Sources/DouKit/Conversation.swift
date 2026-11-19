@@ -16,6 +16,8 @@ public final class Conversation {
     public private(set) var schedule: Schedule?
     /// Whether Dou's Feishu entrance is on, as of the last snapshot.
     public private(set) var feishu = false
+    /// The model Dou talks to, e.g. "deepseek-flash".
+    public private(set) var model = ""
     public private(set) var connection = Connection.connecting
     public private(set) var client: DouClient?
     private var loop: Task<Void, Never>?
@@ -42,6 +44,7 @@ public final class Conversation {
                     self.items = snapshot.items
                     self.schedule = schedule
                     self.feishu = snapshot.feishu
+                    self.model = snapshot.model
                     self.connection = .online
                     wait = .seconds(1)
                     for try await event in events { self.apply(event) }
