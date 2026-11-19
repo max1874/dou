@@ -15,7 +15,7 @@ val Item.Entrance.place: String?
         Item.Entrance.APP, Item.Entrance.SCHEDULE -> null
     }
 
-private val verbs = mapOf("read" to "读", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改")
+private val verbs = mapOf("read" to "读", "locate" to "找文件", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改")
 
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
 val Step.label get() = "${verbs[name] ?: name} $subject"

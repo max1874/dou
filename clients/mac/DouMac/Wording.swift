@@ -27,7 +27,7 @@ extension Step {
     var line: String {
         let verb = switch name {
         case "read": "读"
-        case "find": "找文件"
+        case "locate", "find": "找文件"
         case "grep": "搜"
         case "cite": "引用"
         case "write": "写"

@@ -23,14 +23,14 @@ const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
 
 function taskResult(task: Task) {
-  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) + changed(task) +
+  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) + linked(task) + changed(task) +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
 }
 
 // The end of a reply the user watched being written: its text is already on screen.
 function replyEnd(task: Task) {
   const outcome = task.status === "已完成" ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
-  return outcome + cited(task.citations) + changed(task) + "\n";
+  return outcome + cited(task.citations) + linked(task) + changed(task) + "\n";
 }
 
 // A Feishu answer is the whole reply in one message: nobody watched it being written.
@@ -38,7 +38,7 @@ function answer(task: Task) {
   const reply = task.status === "已完成" ? task.result
     : task.status === "已停止" ? "已中断。" + (task.result ? "中断前说到：\n" + task.result : "")
     : "这件事没有完成：" + task.result;
-  return reply + cited(task.citations) + changed(task);
+  return reply + cited(task.citations) + linked(task) + changed(task);
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
@@ -48,15 +48,20 @@ const app = "app";
 const maxNotices = 20;
 
 // One entry of the conversation as the apps show it (docs/apps.md).
+// The web pages an answer cites, one line each like a note's source line.
+const linked = (task: Task) => (task.links ?? []).map(({ url, title }) => `\n网页 ${title === url ? url : `${title} ${url}`}`).join("");
+
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
+  links: task.links ?? [],
 });
 const noticeItem = ({ key, at, text, entrance = "schedule" }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance,
   steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
+  links: [],
 });
 
 function taskList(list: readonly Task[]) {

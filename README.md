@@ -70,12 +70,12 @@ Close the terminal whenever you like. Running `dou` again in the same workspace 
 flowchart LR
     Terminal["Terminal · dou"] -->|Local socket| Agent["Background App · agent"]
     Agent -->|Stream replies and tool steps| Terminal
-    Agent <-->|read, find, grep, cite, write, edit| Workspace["Local files"]
+    Agent <-->|read, locate, grep, cite, write, edit| Workspace["Local files"]
     Agent -->|After 30 s or /bg| Background["Background tasks"]
     Background -->|Post result| Terminal
 ```
 
-One **agent** handles the conversation. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it remembers recent turns, including what background tasks came back with. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it.
+One **agent** handles the conversation. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it remembers recent turns, including what background tasks came back with. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace, and on DeepSeek it can also search the web and open pages, citing them; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it.
 
 The Swift background app supervises the TypeScript service. Chat history, recent tasks and a two-week trace of every model and tool call are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. On the Mac mini a second Dou serves the same notes on Feishu; see [Feishu on the Mac mini](#feishu-on-the-mac-mini). Background tasks are adapted from the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 

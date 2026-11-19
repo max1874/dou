@@ -25,7 +25,8 @@ export const tools = [
     query: { type: "string", description: "Optional short literal search term" },
     offset: { type: "integer", minimum: 0, description: "Use the preceding result's next_offset with the same path and query" },
   }),
-  tool("find", `List the workspace's notes whose path contains every given word, up to ${maxFound}.`, ["words"], {
+  // Not "find": DeepSeek reserves that name when its web search is declared (HTTP 400, 2026-11-19).
+  tool("locate", `List the workspace's notes whose path contains every given word, up to ${maxFound}.`, ["words"], {
     words: { type: "string", description: "Space-separated words that must all appear in the path; case does not matter" },
   }),
   tool("grep", `Search the text of the workspace's notes for a literal phrase; case does not matter. Returns up to ${maxMatches} lines as path:line: text.`, ["phrase"], {
@@ -132,7 +133,7 @@ export class Workspace {
   async use(name: string, raw: string, seen: ReadonlySet<string>): Promise<object> {
     switch (name) {
       case "read": return this.#readNote(raw);
-      case "find": return this.#find(raw);
+      case "locate": return this.#find(raw);
       case "grep": return this.#grep(raw);
       case "cite": return this.#cite(raw, seen);
       case "write": return this.#write(raw);
@@ -318,7 +319,7 @@ export class Workspace {
   }
 
   async #find(raw: string) {
-    const words = read("find", raw, { words: "string" }).words.toLowerCase().split(/\s+/u).filter(Boolean);
+    const words = read("locate", raw, { words: "string" }).words.toLowerCase().split(/\s+/u).filter(Boolean);
     if (!words.length) throw new Error("give at least one word");
     await this.#rooted();
     const paths: string[] = [];

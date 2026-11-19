@@ -12,7 +12,19 @@ export type Message = {
   content?: string | Part[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  // DeepSeek's thinking and its web searches, passed back unchanged within the task as the provider requires.
+  reasoning_content?: string;
+  server_tool_calls?: unknown[];
 };
+
+// A web page the answer cites, from the provider's own search.
+export type Link = { url: string; title: string };
+
+// One step of the provider's search, as the conversation shows it.
+export type Search = { name: string; subject: string };
+
+type Action = { type?: string; queries?: string[]; url?: string; pattern?: string };
+type Source = { url?: string; title?: string | null };
 
 export type Tool = {
   type: "function";
@@ -24,8 +36,12 @@ type Chunk = {
   usage?: Record<string, unknown> | null;
   choices?: {
     finish_reason?: string | null;
+    server_tool_event?: { type?: string; call?: { action?: Action } };
     delta?: {
       content?: string;
+      reasoning_content?: string;
+      server_tool_calls?: { calls?: { sources?: Source[]; page?: Source }[] }[];
+      annotations?: { url_citation?: Source }[];
       tool_calls?: (Partial<Omit<ToolCall, "function">> & {
         index: number;
         function?: Partial<ToolCall["function"]>;
@@ -35,6 +51,12 @@ type Chunk = {
 };
 
 const retryDelays = [1_000, 2_000, 4_000];
+
+const searchStep = ({ type, queries, url, pattern }: Action): Search | undefined =>
+  type === "search" ? { name: "搜索", subject: (queries ?? []).join(" / ") }
+  : type === "open_page" || type === "read_link" ? { name: "打开", subject: url ?? "" }
+  : type === "find_in_page" ? { name: "查找", subject: pattern ?? "" }
+  : undefined;
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -101,17 +123,27 @@ export class Model {
     }
   }
 
-  async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200) {
-    const request = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
+  // On DeepSeek the model also searches the web and opens pages itself, within the same request; it allows that next to the
+  // program's tools only with thinking on (checked live, 2026-11-19). `searched` reports each of those steps.
+  async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200,
+    searched: (step: Search) => void = () => {}) {
+    // A deep search can take a few minutes inside one request.
+    const request = AbortSignal.any([signal, AbortSignal.timeout(this.#deepseek ? 300_000 : 90_000)]);
     const response = await this.#send(request, JSON.stringify({
-      model: this.#name, messages, tools, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
-      ...(this.#deepseek ? { thinking: { type: "disabled" } } : {}),
+      model: this.#name, messages, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
+      tools: this.#deepseek ? [...tools, { type: "deepseek_web_search" }] : tools,
+      ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }));
     if (response.status !== 200 || !response.body) {
-      await response.body?.cancel();
-      throw new Error("model endpoint returned HTTP " + response.status);
+      // The provider says why it refused; that reason is what the user and the trace need.
+      const reason = await response.text().then(text => (JSON.parse(text) as { error?: { message?: string } }).error?.message, () => undefined);
+      throw new Error(`model endpoint returned HTTP ${response.status}${reason ? ": " + reason.slice(0, 300) : ""}`);
     }
     let content = "";
+    let reasoning = "";
+    let server: unknown[] | undefined;
+    const sources: Source[] = [];
+    const cited: Source[] = [];
     let finish = "";
     let usage: Record<string, unknown> | undefined;
     const calls: ToolCall[] = [];
@@ -123,6 +155,15 @@ export class Model {
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       finish = choice.finish_reason || finish;
+      const event = choice.server_tool_event;
+      const step = event?.type === "call_started" && event.call?.action && searchStep(event.call.action);
+      if (step) searched(step);
+      reasoning += choice.delta?.reasoning_content ?? "";
+      if (choice.delta?.server_tool_calls) {
+        server = choice.delta.server_tool_calls;
+        sources.push(...choice.delta.server_tool_calls.flatMap(({ calls = [] }) => calls.flatMap(call => [...call.sources ?? [], ...call.page ? [call.page] : []])));
+      }
+      cited.push(...(choice.delta?.annotations ?? []).flatMap(({ url_citation }) => url_citation ? [url_citation] : []));
       const text = choice.delta?.content;
       if (typeof text === "string" && text) {
         content += text;
@@ -143,7 +184,11 @@ export class Model {
     if ((finish === "tool_calls") !== (calls.length > 0) || calls.some(call => !call.id || !call.function.name)) {
       throw new Error("model returned an incomplete tool request");
     }
-    return { content, calls, usage };
+    // Each cited page once, titled from the search result when the citation has none.
+    const links = [...new Set(cited.map(({ url }) => url).filter(Boolean))].map(url => ({
+      url: url!, title: [...cited, ...sources].find(source => source.url === url && source.title && source.title !== url)?.title ?? url!,
+    }));
+    return { content, calls, usage, reasoning, server, links };
   }
 }
 

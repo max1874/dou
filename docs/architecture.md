@@ -12,7 +12,7 @@ flowchart LR
     Service -->|One reply per message| Feishu
     Service --> Agent["Agent · conversation and queue"]
     Agent -->|Each message is a task: agent loop| Model["Model provider"]
-    Agent -->|read find grep cite write edit| Workspace["Workspace · notes, indexes, git"]
+    Agent -->|read locate grep cite write edit| Workspace["Workspace · notes, indexes, git"]
     Workspace <-->|Pull before a task, push after a commit| Remote["Git remote · edits made elsewhere"]
     Agent --> State["Local state · history and tasks"]
     Agent --> Trace["Trace · every model and tool call"]
@@ -30,7 +30,7 @@ flowchart LR
 | Schedule | Reads the schedule note's jobs and computes when each is due, in Beijing time, with lunar dates from the Hong Kong Observatory's tables; no I/O | [`schedule.ts`](../src/schedule.ts) |
 | Feishu | The bot's long connection, the allowlist of users, dropping repeated deliveries, replies with an idempotency key, the program's cut of an over-long reply | [`feishu.ts`](../src/feishu.ts) |
 | Agent | The conversation: its queue, the task in it, background tasks, the agent loop, history, the restart rule | [`agent.ts`](../src/agent.ts) |
-| Model and workspace | Model sends and parses provider requests, reports token usage, and resends one that failed temporarily before any reply arrived. Workspace owns every file operation the agent can ask for: read, find, grep, cite, write and edit on eligible notes, each path-checked; it supplies the two root files as context, locates cited quotations, commits a task's changes to the workspace's git repository and pushes them, and pulls before each task. | [`model.ts`](../src/model.ts), [`workspace.ts`](../src/workspace.ts) |
+| Model and workspace | Model sends and parses provider requests, reports token usage, and resends one that failed temporarily before any reply arrived. On DeepSeek it turns thinking on and declares the provider's own web search beside the program's tools, which DeepSeek allows only in thinking mode (Max, 2026-11-19, after he pointed at DeepSeek's newest app APIs: "你也可以自己测试下"; checked live): the model searches and opens pages inside the same request, each search shows as a step, the pages the answer cites come back as links, and the thinking and searches are passed back unchanged for the next step. Search is free; only tokens are billed. Workspace owns every file operation the agent can ask for: read, locate (find notes by name; DeepSeek reserves the name `find`), grep, cite, write and edit on eligible notes, each path-checked; it supplies the two root files as context, locates cited quotations, commits a task's changes to the workspace's git repository and pushes them, and pulls before each task. | [`model.ts`](../src/model.ts), [`workspace.ts`](../src/workspace.ts) |
 | State and trace | State opens and atomically saves the workspace state file; trace appends every model call and tool call to a private file per day, kept 14 days. Images keeps the images messages carry, private to the state, until nothing refers to them. The service is the writer; clients never access these. | [`state.ts`](../src/state.ts), [`trace.ts`](../src/trace.ts), [`images.ts`](../src/images.ts) |
 | Host and install | macOS process lifetime and restart; on a machine set up with `install-macos --autostart`, starting at login. A machine-local launcher supplies credentials to the host. | [`host/`](../host), [`bin/`](../bin) |
 
