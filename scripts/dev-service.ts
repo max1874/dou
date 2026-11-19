@@ -1,6 +1,6 @@
 // A throwaway Dou for building and checking the apps: the real service, on a fixture workspace, with a conversation seeded
-// from every entrance and a scripted stand-in model, serving the app interface on 127.0.0.1:<port>. It is not Max's Dou.
-// Usage: node scripts/dev-service.ts <port> <directory>
+// from every entrance and a scripted stand-in model, serving the app interface on <host>:<port>. It is not Max's Dou.
+// Usage: node scripts/dev-service.ts <port> <directory> [host]   (0.0.0.0 lets a phone on the home network reach it)
 // Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
 // answered with a citation; one containing 记 edits a note; one containing 慢 runs 45 s, so it moves to the background.
 import { execFileSync, spawn } from "node:child_process";
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const [port, directory] = [Number(process.argv[2]), process.argv[3]];
+const [port, directory, host = "127.0.0.1"] = [Number(process.argv[2]), process.argv[3], process.argv[4]];
 if (!port || !directory) throw new Error("usage: node scripts/dev-service.ts <port> <directory>");
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 rmSync(directory, { recursive: true, force: true });
@@ -105,10 +105,10 @@ const modelPort = (model.address() as { port: number }).port;
 const service = spawn(process.execPath, [join(repo, "src/client.ts"), "--serve", "--workspace", workspace], {
   stdio: ["pipe", "inherit", "inherit"],
   env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base,
-    DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `127.0.0.1:${port}`,
+    DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `${host}:${port}`,
     GIT_AUTHOR_NAME: "Dou fixture", GIT_AUTHOR_EMAIL: "fixture@localhost", GIT_COMMITTER_NAME: "Dou fixture", GIT_COMMITTER_EMAIL: "fixture@localhost" },
 });
-console.log(`Dou for development on http://127.0.0.1:${port}; account file: ${join(state, "app.json")}`);
+console.log(`Dou for development on http://${host}:${port}; account file: ${join(state, "app.json")}`);
 const stop = () => { service.kill("SIGTERM"); model.close(); };
 service.on("exit", () => rmSync(base, { recursive: true, force: true }));
 process.on("SIGTERM", stop);
