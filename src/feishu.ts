@@ -82,7 +82,7 @@ export class Feishu {
   // restart forgets the mark, which then stays.
   react(to: string) {
     this.#reactions.set(to, this.#client.im.v1.messageReaction
-      .create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "OK" } } })
+      .create({ path: { message_id: to }, data: { reaction_type: { emoji_type: "Typing" } } })
       .then(({ data }) => data?.reaction_id, error => void console.error("Dou could not react on Feishu:", reason(error))));
   }
 
