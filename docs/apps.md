@@ -38,7 +38,9 @@ An **item** is one entry of the conversation, every field always present: `{ id,
 
 Mockup v2, agreed by Max on 2026-11-19 ("可以，不错"): `~/AI/Artifacts/Dou/UI/08-v2-Mac.png`, `09-v2-手机.png`, from `~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html` (`?d=mac|iphone|android&t=light|dark&s=conv|think|routine`). One Dou and one conversation, after Grok Bot and Meta's Muse ("personal agent 就没有多 chat 的概念了，我还是给偏向 grok bot，muse"); the Feishu avatar is the product's logo and app icon ("飞书的头像就是我们的产品logo/icon"). Each screen of each app is accepted only beside its mockup in one image: v1 was built from DESIGN.md's words and reviewed against them, and drifted far from the mockup unnoticed.
 
-Not yet: reaching the Mac mini from outside home (Max to choose: Surge Ponte, Tailscale, a Cloudflare tunnel, or home only).
+## Away from home
+
+Through Surge Ponte (Max, 2026-11-19: "用 surge ponte 就行"). Max's Surge profile already sends the home subnet to the Mac mini: policy `🏠 Home = subnet, default = DEVICE:MACMINI, "ROUTER:10.0.0.1" = DIRECT` and rule `IP-CIDR, 10.0.0.0/24, "🏠 Home"`. So an app keeps one address, `http://10.0.0.2:8686`, at home and away: at home it goes direct, away Surge carries it over Ponte. On 2026-11-19 this Mac, away from home on 192.168.110.0/24, reached the mini's Dou that way (route to 10.0.0.2 via Surge's tunnel, port 8686 open). The iPhone needs Surge running with the same rule. Surge has no Android version, so the Android app reaches Dou only on the home Wi-Fi until another way is chosen.
 
 ## Building and deploying
 
