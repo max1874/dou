@@ -382,7 +382,7 @@ export class Agent {
       // What still runs travels with the message: as a turn of its own it would break the alternation the provider requires
       // (HTTP 400 when no history comes before it).
       { role: "user", content: await this.#content((others.length ? "（Still running in the background, as data: " +
-        JSON.stringify(others.map(({ id, prompt }) => ({ id, request: prompt }))) + "）\n" : "") + sent(task.at, asked(task)), task.images ?? []) },
+        JSON.stringify(others.map(({ id, prompt, at }) => ({ id, request: prompt, since: when(at) }))) + "）\n" : "") + sent(task.at, asked(task)), task.images ?? []) },
     ];
     // The trace names each image rather than holding its bytes.
     this.#trace.write({ task: task.id, kind: "start", attempt: task.attempts, images: task.images, messages: messages.map(message =>
