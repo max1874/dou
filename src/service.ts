@@ -47,11 +47,16 @@ const ended = (task: Task) => task.status !== "进行中" && task.status !== "�
 const app = "app";
 const maxNotices = 20;
 
+// The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
+// pages, as the apps show them: addresses carry hundreds of characters of tracking parameters and titles run long.
+const linked = (task: Task, markdown = false) => {
+  const links = task.links ?? [];
+  if (!markdown) return links.map(({ url, title }) => `\n网页 ${title === url ? url : `${title} ${url}`}`).join("");
+  return links.length ? "\n网页：" + links.map(({ url }) =>
+    `[${new URL(url).hostname.replace(/^www\./u, "")}](${url.replace(/[()]/gu, encodeURIComponent)})`).join(" · ") : "";
+};
+
 // One entry of the conversation as the apps show it (docs/apps.md).
-// The web pages an answer cites, one line each like a note's source line; Feishu shows a Markdown link instead of the address,
-// which is often hundreds of characters of tracking parameters.
-const linked = (task: Task, markdown = false) => (task.links ?? []).map(({ url, title }) => "\n网页 " +
-  (markdown ? `[${title.replace(/[[\]]/gu, "")}](${url.replace(/[()]/gu, encodeURIComponent)})` : title === url ? url : `${title} ${url}`)).join("");
 
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,

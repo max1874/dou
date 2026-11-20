@@ -184,8 +184,8 @@ export class Model {
     if ((finish === "tool_calls") !== (calls.length > 0) || calls.some(call => !call.id || !call.function.name)) {
       throw new Error("model returned an incomplete tool request");
     }
-    // Each cited page once, titled from the search result when the citation has none.
-    const links = [...new Set(cited.map(({ url }) => url).filter(Boolean))].map(url => ({
+    // Each cited web page once, titled from the search result when the citation has none.
+    const links = [...new Set(cited.map(({ url }) => url).filter(url => /^https?:\/\//u.test(url ?? "") && URL.canParse(url!)))].map(url => ({
       url: url!, title: [...cited, ...sources].find(source => source.url === url && source.title && source.title !== url)?.title ?? url!,
     }));
     return { content, calls, usage, reasoning, server, links };
