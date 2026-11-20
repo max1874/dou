@@ -36,7 +36,6 @@ function replyEnd(task: Task) {
 // A Feishu answer is the whole reply in one message: nobody watched it being written.
 function answer(task: Task) {
   const reply = task.status === "已完成" ? task.result
-    : task.status === "已停止" ? "已中断。" + (task.result ? "中断前说到：\n" + task.result : "")
     : "这件事没有完成：" + task.result;
   return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
@@ -157,9 +156,11 @@ export async function serve(location: Location) {
     for (const task of agent.list()) {
       if (!feishu || !task.origin || task.origin === app || task.delivered || !ended(task) || sending.has(task.id)) continue;
       sending.add(task.id);
-      // Scheduled work answers no message: its result starts one.
+      // Scheduled work answers no message: its result starts one. A task Max stopped sends nothing: he stopped it by a word
+      // Dou answers, or by hand, and half a result after "stop" contradicts that answer.
       const key = "r-" + task.origin;
-      (task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
+      (task.status === "已停止" ? Promise.resolve()
+        : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
         .then(() => {
           agent.deliver([task]);
           feishu?.done(task.origin!);
