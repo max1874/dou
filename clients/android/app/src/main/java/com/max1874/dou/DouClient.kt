@@ -49,9 +49,6 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
 
     suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
 
-    /** Moves the task in the conversation to the background; false when the background is full. */
-    suspend fun background(task: Int) = transport.call("POST", "/v1/tasks/$task/background").getBoolean("ok")
-
     /** Reverts the task's commit with a new one. */
     suspend fun undo(task: Int) {
         transport.call("POST", "/v1/tasks/$task/undo")

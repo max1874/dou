@@ -139,12 +139,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         client?.stop(task)
     }
 
-    /** Returns false when the background already holds as much as it can. */
-    suspend fun background(item: Item): Boolean {
-        val task = item.task ?: return false
-        return client?.background(task) ?: false
-    }
-
     /** The card updates from the item event that follows. */
     suspend fun undo(item: Item) {
         val task = item.task ?: return

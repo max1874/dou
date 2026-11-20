@@ -19,7 +19,7 @@ On 2026-11-18 Max decided that the hard split does not fit Dou. The split pays o
 | From the sources | In Dou |
 | --- | --- |
 | One resident agent; work outlives the session that started it | [`agent.ts`](../src/agent.ts): one `Agent` per workspace in a background service. Closing the terminal leaves tasks running; a long task moves to the background and the conversation goes on. |
-| Whether to move work away is decided structurally, not by the model | The program moves a task once it runs past a threshold, or on `/bg`; the model is never asked to predict. |
+| Whether to move work away is decided structurally, not by the model | The program moves a task once it runs past a threshold, or when a new message arrives; the model is never asked to predict. |
 | The context window as a cache: put in what is likely to be needed, leave the rest outside with a way to fetch it | Every task carries the workspace's `AGENTS.md` and root `INDEX.md` and recent history; other notes are fetched with tools, and `read` pages long files with `next_offset`. |
 | A temporary provider or network failure is retried; any other failure is final | [`model.ts`](../src/model.ts) resends a request that got HTTP 408, 429, 5xx or no connection, before any reply has reached the caller. |
 | The model submits something the program can check, and the program renders it | `cite`: the model gives a quotation and the workspace finds its line. The prototype uses the same idea for its accept decisions. |

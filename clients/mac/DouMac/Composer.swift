@@ -12,7 +12,6 @@ struct Composer: View {
         VStack(alignment: .trailing, spacing: 8) {
             if let current = model.conversation.current {
                 HStack(spacing: 8) {
-                    Button("转到后台") { Task { await model.background(current) } }
                     Button { Task { await model.stop(current) } } label: {
                         Label("停止", systemImage: "stop.fill").labelStyle(StopLabel())
                     }

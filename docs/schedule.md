@@ -12,7 +12,7 @@ Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessio
 - At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". It arrives once, whatever restarts happen around it.
 - If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
 - A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the Feishu conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
-- `/schedule` lists every job with its next time and last result. The macOS app later shows the same list in its sidebar and a job in its inspector (`DESIGN.md`).
+- Asked, Dou says which jobs there are, when each runs next and what it last did. The macOS app shows the same list in its sidebar and a job in its inspector (`DESIGN.md`).
 
 ## The schedule note
 
@@ -53,7 +53,7 @@ On start, and after any gap, each job fires only its latest missed occurrence, o
 ## Moving off Hermes
 
 1. The 16 plain reminders become `发` lines. Each Hermes job is paused in the same step its line lands (pausing Hermes's jobs needs Max's yes; nothing on Hermes is deleted).
-2. For a week, `/schedule` and the trace show each job's firings; a miss is compared against what Hermes would have sent.
+2. For a week, the apps and the trace show each job's firings; a miss is compared against what Hermes would have sent.
 3. The five jobs that need data from the web (weather, GitHub Trending, F1 tickets, gold price, doorbell battery) wait for the tools discussion (agenda item 3): Dou cannot reach the web yet.
 4. The four home-appliance jobs go to Home Assistant automations or `home-bot`, not to Dou.
 5. Once nothing on Hermes is on, its container stops (Max's yes) and its data is archived for 90 days.

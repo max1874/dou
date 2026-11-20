@@ -49,17 +49,7 @@ The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A task follows
 
 ## In the terminal
 
-Type a message and Dou answers in place, showing each tool step as it goes. Anything still running after 30 seconds moves to the background on its own and reports back when done; meanwhile you can keep talking.
-
-| Command | What it does |
-| --- | --- |
-| `/bg` | Move what Dou is doing now to the background. |
-| Ctrl+C | Stop what Dou is doing now. |
-| `/tasks` | Show background tasks and their status. |
-| `/show 1` | Show the saved result or current progress for task #1. |
-| `/stop 1` | Cancel task #1. |
-| `/trace` or `/trace 1` | Show each model call and tool call of the latest task, or of task #1, with timings and tokens. |
-| `/quit` | Disconnect and leave outstanding tasks running. |
+Type a message and Dou answers in place, showing each tool step as it goes. There are no commands: say what you want. Anything still running after 30 seconds moves to the background on its own and reports back when done, and when you say something new Dou turns to it at once while the earlier task carries on. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now; Ctrl+D leaves, and Dou carries on.
 
 Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted tasks that changed nothing under their original numbers. Login does not start Dou automatically.
 
@@ -70,7 +60,7 @@ flowchart LR
     Terminal["Terminal · dou"] -->|Local socket| Agent["Background App · agent"]
     Agent -->|Stream replies and tool steps| Terminal
     Agent <-->|read, locate, grep, cite, write, edit| Workspace["Local files"]
-    Agent -->|After 30 s or /bg| Background["Background tasks"]
+    Agent -->|After 30 s or when you speak again| Background["Background tasks"]
     Background -->|Post result| Terminal
 ```
 

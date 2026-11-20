@@ -113,9 +113,6 @@ public struct DouClient: Sendable {
         let _: Done = try await call("POST", "/v1/jobs/\(key)/\(action.rawValue)")
     }
 
-    /// Moves the task in the conversation to the background; false when the background is full.
-    public func background(task: Int) async throws -> Bool { try await act("background", task) }
-
     private func act(_ action: String, _ task: Int) async throws -> Bool {
         struct Done: Decodable { var ok: Bool }
         let done: Done = try await call("POST", "/v1/tasks/\(task)/\(action)")

@@ -99,10 +99,4 @@ public final class Conversation {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         try await client.job(job.key, action)
     }
-
-    /// Returns false when the background already holds as much as it can.
-    public func background(_ item: Item) async throws -> Bool {
-        guard let client, let task = item.task else { return false }
-        return try await client.background(task: task)
-    }
 }

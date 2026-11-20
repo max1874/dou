@@ -8,12 +8,11 @@ import { errorMessage, Model } from "./model.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
-import { digest, latest, next, scheduleNote, when } from "./schedule.ts";
+import { digest, latest, next, scheduleNote } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
 import { Trace } from "./trace.ts";
-import type { Entry } from "./trace.ts";
 import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
@@ -86,8 +85,6 @@ function taskList(list: readonly Task[]) {
   }).join("\n");
 }
 
-const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
-
 // How late a scheduled job is sent, when it is late enough to say.
 function late(ms: number) {
   const minutes = Math.round(ms / 60_000);
@@ -95,43 +92,6 @@ function late(ms: number) {
   return `（晚了 ${minutes < 60 ? minutes + " 分钟" : minutes < 2880 ? Math.round(minutes / 60) + " 小时" : Math.round(minutes / 1440) + " 天"}）`;
 }
 
-function scheduleText({ jobs, errors }: { jobs: Job[]; errors: string[] }, records: State["schedule"], sends: boolean) {
-  const now = Date.now();
-  const lines = jobs.map(job => {
-    const upcoming = job.paused ? "已停" : (time => time ? "下次 " + when(time, now) : "以后不会再到点")(next(job, now));
-    const fired = records[job.key]?.fired;
-    return `· ${job.when} · ${job.action}：${job.text}\n  ${upcoming}${fired ? " · 上次 " + when(fired, now) : ""}`;
-  });
-  return [lines.join("\n") || `${scheduleNote} 里还没有定时任务。`,
-    errors.length ? "这几行看不懂，不会发：\n" + errors.join("\n") : "",
-    sends ? "" : "这台 Dou 不发定时任务，由连着飞书的那台发。"].filter(Boolean).join("\n\n");
-}
-
-// One line per step, timed from the start of the task, so where the time went is visible at a glance.
-function traceText(task: Task | undefined, entries: Entry[]) {
-  if (!task || !entries.length) return task ? `任务 #${task.id} 没有记录。` : "没有这个任务。";
-  const begin = Date.parse(entries[0]!.time);
-  const tokens = (entry: Entry, key: string) => Number((entry.usage as Record<string, unknown> | undefined)?.[key] ?? 0);
-  const models = entries.filter(entry => entry.kind === "model");
-  const lines = entries.map(entry => {
-    const at = ("+" + seconds(Date.parse(entry.time) - begin)).padStart(8);
-    switch (entry.kind) {
-      case "start": return `${at}  开始${Number(entry.attempt) > 1 ? `（第 ${entry.attempt} 次）` : ""} · ${(entry.messages as unknown[]).length} 条消息`;
-      case "model": {
-        const calls = (entry.calls as { function: { name: string } }[]).map(call => call.function.name);
-        return `${at}  模型 ${seconds(Number(entry.ms))} · 输入 ${tokens(entry, "prompt_tokens")} 输出 ${tokens(entry, "completion_tokens")} → ${calls.join(", ") || "回答"}`;
-      }
-      case "tool": return `${at}  ${entry.name} ${Number(entry.ms)}ms${entry.error ? " · 失败：" + entry.error : ""}`;
-      case "background": return `${at}  转到后台（${entry.reason === "auto" ? "自动" : "手动"}）`;
-      case "pull": return `${at}  没拉到最新笔记：${entry.error}`;
-      default: return `${at}  结束 · ${entry.status}`;
-    }
-  });
-  const total = models.reduce((sum, entry) => sum + tokens(entry, "prompt_tokens"), 0);
-  const output = models.reduce((sum, entry) => sum + tokens(entry, "completion_tokens"), 0);
-  return `Dou #${task.id} · ${task.status} · ${task.prompt}\n模型 ${models.length} 次 · 工具 ${entries.filter(entry => entry.kind === "tool").length} 次 · ` +
-    `输入 ${total} 输出 ${output} token\n` + lines.join("\n");
-}
 
 export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
@@ -376,35 +336,11 @@ export async function serve(location: Location) {
     });
   });
 
-  // A line from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app.
+  // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
+  // commands (AGENTS.md): every line is said to Dou.
   function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote) {
-    const [name, argument] = line.split(/\s+/u, 2);
-    const id = Number(argument);
-    const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(id) && id > 0;
-    const find = (id: number) => agent.list().find(task => task.id === id);
-    switch (name) {
-      case "/tasks": return reply(taskList(agent.list().filter(task => task.background || task.status === "排队中")) || "还没有后台任务。");
-      case "/show": {
-        const task = validID ? find(id) : undefined;
-        return reply(!validID ? "用法：/show 编号" : !task ? `没有任务 #${id}。` : task.status === "进行中" || task.status === "排队中" ? taskList([task]) : taskResult(task));
-      }
-      case "/stop": return reply(!validID ? "用法：/stop 编号" : agent.stop(id) ? `Dou #${id} · 已停止` : `没有正在进行或排队的任务 #${id}。`);
-      case "/bg": {
-        // A terminal sees the move in the conversation itself.
-        if (agent.background("manual")) return origin ? reply("已转到后台，做完告诉你。") : undefined;
-        return reply(agent.busy ? "后台已经有两件事在做，先等一件做完，或用 /stop 停掉一件。" : "现在没有正在做的事。");
-      }
-      case "/trace": {
-        const task = argument ? (validID ? find(id) : undefined) : agent.list().at(-1);
-        return reply(argument && !validID ? "用法：/trace [编号]" : traceText(task, task ? trace.read(task.id) : []));
-      }
-      case "/schedule":
-        return void workspace.schedule().then(schedule => reply(scheduleText(schedule, store.value.schedule, Boolean(feishu))),
-          error => reply(errorMessage(error)));
-    }
-    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /quit");
     const task = agent.send(line, origin, pictures, quote);
-    if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
+    if (task.status === "排队中") reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }
 
   let stop!: () => void;
@@ -452,15 +388,12 @@ export async function serve(location: Location) {
         model: model.name,
         items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
-      // A command answers with its reply; a message answers with the task it became, whose progress follows as events.
+      // A message answers with the task it became, whose progress follows as events.
       message: async (text, pictures) => {
-        const line = text.trim();
-        if (line.startsWith("/")) return new Promise(resolve => command(line, reply => resolve({ reply }), app));
-        return { task: agent.send(line, app, await Promise.all(pictures.map(bytes => images.save(bytes)))).id };
+        return { task: agent.send(text.trim(), app, await Promise.all(pictures.map(bytes => images.save(bytes)))).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
-      background: id => ({ ok: agent.current?.id === id && Boolean(agent.background("manual")) }),
       undo: async id => {
         await agent.undo(id);
         if (agent.list().find(task => task.id === id)?.changes.includes(scheduleNote)) publishSchedule();

@@ -54,15 +54,12 @@ struct Composer: View {
     }
 
     private func controls(_ item: Item) -> some View {
-        let background = { act { if try await !conversation.background(item) { line = .error("后台满了，等一个后台任务做完再转。") } } }
         let stop = { act { try await conversation.stop(item) } }
         return HStack(spacing: 8) {
             Spacer()
-            Button("转到后台", action: background)
             Button(action: stop) { Text("\(Image(systemName: "stop.fill")) 停止") }
         }
         .buttonStyle(.pill)
-        .rehearsal("转到后台", background)
         .rehearsal("停止", stop)
     }
 

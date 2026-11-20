@@ -77,14 +77,6 @@ final class Model {
         do { try await conversation.undo(item) } catch { fail(error) }
     }
 
-    func background(_ item: Item) async {
-        do {
-            if try await !conversation.background(item) { lines.append(LocalLine(text: "后台已经满了，Dou 先接着做这件。", isError: true)) }
-        } catch {
-            fail(error)
-        }
-    }
-
     /// Returns why the job panel's action failed, for the panel to show; the schedule event shows a success.
     func act(on job: Schedule.Job, _ action: JobAction) async -> String? {
         do {

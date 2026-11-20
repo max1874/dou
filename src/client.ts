@@ -132,12 +132,12 @@ async function terminal(place: Location) {
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", disconnect);
   process.on("SIGHUP", disconnect);
-  console.log("Dou  ·  /bg 转到后台  ·  /tasks 后台任务  ·  /show 编号  ·  /stop 编号  ·  /trace [编号]  ·  /schedule 定时任务  ·  /quit 断开");
+  console.log("Dou  ·  Ctrl+C 打断正在做的事  ·  Ctrl+D 离开（Dou 照常在）");
   try {
     await ready;
     for await (const raw of input) {
       const line = raw.trim();
-      if (closing || /^\/quit(?:\s|$)/u.test(line)) break;
+      if (closing) break;
       if (!line) {
         if (busy === undefined) print(prompt);
         continue;

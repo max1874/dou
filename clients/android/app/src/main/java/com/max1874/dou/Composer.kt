@@ -90,9 +90,6 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
         }
         conversation.current?.let { item ->
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("转到后台") {
-                    feedback.run { if (!conversation.background(item)) feedback.line = Line("后台满了，等一个后台任务做完再转。", error = true) }
-                }
                 Pill("停止", icon = R.drawable.ic_stop) { feedback.run { conversation.stop(item) } }
             }
         }

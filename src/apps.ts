@@ -15,7 +15,6 @@ export type Routes = {
   message(text: string, images: Buffer[]): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
-  background(task: number): unknown;
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
@@ -52,7 +51,7 @@ async function body(request: IncomingMessage) {
 async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>) {
   const { pathname, searchParams } = new URL(url, "http://dou");
   const route = `${method} ${pathname}`;
-  const task = /^POST \/v1\/tasks\/(\d+)\/(stop|background|undo)$/u.exec(route);
+  const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo)$/u.exec(route);
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
   if (route === "GET /v1/schedule") return routes.schedule();
@@ -69,7 +68,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")));
   }
-  if (task) return routes[task[2] as "stop" | "background" | "undo"](Number(task[1]));
+  if (task) return routes[task[2] as "stop" | "undo"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
   throw new NotFound();
 }
