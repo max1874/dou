@@ -72,7 +72,7 @@ struct ConversationView: View {
             .overlay {
                 if model.conversation.items.isEmpty && model.lines.isEmpty {
                     if model.conversation.connection == .online {
-                        ContentUnavailableView("还没有对话", systemImage: "bubble.left.and.bubble.right",
+                        ContentUnavailableView("还没跟 Dou 说过话", systemImage: "bubble.left.and.bubble.right",
                                                description: Text("在下面问 Dou，或者让它记下点什么。"))
                     } else {
                         ProgressView("正在连接 Dou…")

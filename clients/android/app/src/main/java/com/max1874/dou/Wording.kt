@@ -15,7 +15,7 @@ val Item.Entrance.place: String?
         Item.Entrance.APP, Item.Entrance.SCHEDULE -> null
     }
 
-private val verbs = mapOf("read" to "读", "locate" to "找文件", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改")
+private val verbs = mapOf("read" to "读", "locate" to "找文件", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改", "recall" to "回想")
 
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
 val Step.label get() = "${verbs[name] ?: name} $subject"
@@ -24,7 +24,8 @@ private val web = setOf("搜索", "打开", "查找")
 
 /** The folded steps line, e.g. "查了 2 处笔记 · 搜了 1 次网页 · 13.7 s": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找. */
 val Item.stepsLine get() = listOfNotNull(
-    steps.count { it.name !in web }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
+    steps.count { it.name !in web && it.name != "recall" }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
+    steps.count { it.name == "recall" }.takeIf { it > 0 }?.let { "回想了 $it 次" },
     steps.count { it.name == "搜索" }.takeIf { it > 0 }?.let { "搜了 $it 次网页" },
     steps.count { it.name == "打开" }.takeIf { it > 0 }?.let { "看了 $it 个网页" },
 ).joinToString(" · ") + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")

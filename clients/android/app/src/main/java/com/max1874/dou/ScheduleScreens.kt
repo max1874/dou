@@ -73,7 +73,7 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
                     }
                 }
                 items(schedule.jobs, key = { it.key }) { job -> JobRow(job) { open(job) } }
-                if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，在对话里告诉 Dou。") }
+                if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，跟 Dou 说。") }
                 if (schedule.errors.isNotEmpty()) {
                     item { SectionHeader("读不懂、不会执行的行") }
                     items(schedule.errors) { ListItem(headlineContent = { Text(it, style = MaterialTheme.typography.bodyMedium) }) }
@@ -82,7 +82,7 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
         }
         when {
             schedule == null -> Placeholder(null)
-            schedule.jobs.isEmpty() -> Placeholder("没有定时任务", "在对话里告诉 Dou 什么时候提醒你什么。")
+            schedule.jobs.isEmpty() -> Placeholder("没有定时任务", "跟 Dou 说什么时候提醒你什么。")
         }
     }
 }
@@ -195,7 +195,7 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                     modifier = Modifier.clickable { open(NoteReference(SCHEDULE_NOTE, job.line)) },
                 )
                 Text(
-                    if (schedule.sends) "内容和时间在对话里告诉 Dou 改。" else "内容和时间在对话里告诉 Dou 改。这个 Dou 的飞书没开，到点不会发出。",
+                    if (schedule.sends) "内容和时间跟 Dou 说一声就能改。" else "内容和时间跟 Dou 说一声就能改。这个 Dou 的飞书没开，到点不会发出。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                 )

@@ -59,7 +59,6 @@ Type a message and Dou answers in place, showing each tool step as it goes. Anyt
 | `/show 1` | Show the saved result or current progress for task #1. |
 | `/stop 1` | Cancel task #1. |
 | `/trace` or `/trace 1` | Show each model call and tool call of the latest task, or of task #1, with timings and tokens. |
-| `/new` | Start a fresh conversation while background tasks continue. |
 | `/quit` | Disconnect and leave outstanding tasks running. |
 
 Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted tasks that changed nothing under their original numbers. Login does not start Dou automatically.

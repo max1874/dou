@@ -31,6 +31,9 @@ export type Tool = {
   function: { name: string; description: string; parameters: object };
 };
 
+export const tool = (name: string, description: string, required: string[], properties: object): Tool =>
+  ({ type: "function", function: { name, description, parameters: { type: "object", required, additionalProperties: false, properties } } });
+
 type Chunk = {
   error?: unknown;
   usage?: Record<string, unknown> | null;

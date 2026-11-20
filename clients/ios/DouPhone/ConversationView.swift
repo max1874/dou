@@ -72,7 +72,7 @@ struct ConversationView: View {
             switch conversation.connection {
             case .connecting: ProgressView()
             case .online:
-                ContentUnavailableView("还没有对话", systemImage: "bubble.left.and.text.bubble.right",
+                ContentUnavailableView("还没跟 Dou 说过话", systemImage: "bubble.left.and.text.bubble.right",
                                        description: Text("问 Dou 一件事，或者让它记下点什么。"))
             case .offline:
                 // The reason sits above the composer, with the other errors.

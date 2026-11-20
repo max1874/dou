@@ -18,6 +18,7 @@ import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images } from "./images.ts";
+import { Memory } from "./memory.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -76,7 +77,7 @@ function taskList(list: readonly Task[]) {
     let status: string = task.status;
     if (task.status === "排队中") return `Dou #${task.id} · 排队中 · ${task.prompt}`;
     if (task.status === "进行中") {
-      if (!task.background) status += " · 在对话里";
+      if (task.background) status += " · 后台";
       if (task.attempts > 1) status += " · 重启后继续";
       if (task.step) status += ` · 第 ${task.step} 步`;
       if (task.sources.length) status += " · 已读 " + task.sources.at(-1);
@@ -140,6 +141,7 @@ export async function serve(location: Location) {
   // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state);
+  const memory = new Memory(location.state);
   const clients = new Set<Socket>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
@@ -149,7 +151,7 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
-  const agent: Agent = new Agent(workspace, model, store, trace, images, {
+  const agent: Agent = new Agent(workspace, model, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
       apps?.publish("text", { task: task.id, text });
@@ -399,12 +401,8 @@ export async function serve(location: Location) {
       case "/schedule":
         return void workspace.schedule().then(schedule => reply(scheduleText(schedule, store.value.schedule, Boolean(feishu))),
           error => reply(errorMessage(error)));
-      case "/new":
-        if (agent.busy) return reply("Dou 正在做一件事，做完或用 /bg 转到后台后再开新对话。");
-        agent.reset();
-        return reply("已开始新对话。");
     }
-    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /new /quit");
+    if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /quit");
     const task = agent.send(line, origin, pictures, quote);
     if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }

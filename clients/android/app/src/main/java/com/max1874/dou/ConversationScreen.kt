@@ -103,7 +103,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
                 if (conversation.items.isEmpty()) {
                     when (conversation.connection) {
                         Conversation.Connection.Connecting -> Placeholder(null)
-                        Conversation.Connection.Online -> Placeholder("还没有对话", "问 Dou 一件事，或者让它记下点什么。")
+                        Conversation.Connection.Online -> Placeholder("还没跟 Dou 说过话", "问 Dou 一件事，或者让它记下点什么。")
                         // The reason sits above the composer, with the other errors.
                         is Conversation.Connection.Offline -> Placeholder("连不上 Dou", "正在重连。")
                     }

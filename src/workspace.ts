@@ -3,8 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
-import { errorMessage } from "./model.ts";
-import type { Tool } from "./model.ts";
+import { errorMessage, tool } from "./model.ts";
 import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 
@@ -15,8 +14,6 @@ const writeLimit = 256 << 10;
 const maxFound = 200;
 const maxMatches = 80;
 
-const tool = (name: string, description: string, required: string[], properties: object): Tool =>
-  ({ type: "function", function: { name, description, parameters: { type: "object", required, additionalProperties: false, properties } } });
 const notePath = { type: "string", description: "Workspace-relative Markdown or text path" };
 
 export const tools = [
@@ -272,7 +269,7 @@ export class Workspace {
         await this.#git("revert", "--no-edit", hash);
       } catch {
         await this.#git("revert", "--abort").catch(() => {});
-        throw new Error("这之后同一处又改过，没法直接撤销；在对话里告诉 Dou 要改回什么");
+        throw new Error("这之后同一处又改过，没法直接撤销；跟 Dou 说要改回什么");
       }
       return this.#committed();
     });

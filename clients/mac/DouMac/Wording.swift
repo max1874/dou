@@ -32,6 +32,7 @@ extension Step {
         case "cite": "引用"
         case "write": "写"
         case "edit": "改"
+        case "recall": "回想"
         default: name
         }
         return "\(verb) \(subject)"

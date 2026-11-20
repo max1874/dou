@@ -39,9 +39,10 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 
     /// What the steps did, as "查了 2 处笔记 · 搜了 1 次网页": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找.
     public var stepCounts: String {
-        let notes = steps.count { !["搜索", "打开", "查找"].contains($0.name) }
-        let searches = steps.count { $0.name == "搜索" }, pages = steps.count { $0.name == "打开" }
-        return [notes > 0 ? "查了 \(notes) 处笔记" : nil, searches > 0 ? "搜了 \(searches) 次网页" : nil, pages > 0 ? "看了 \(pages) 个网页" : nil]
+        let notes = steps.count { !["搜索", "打开", "查找", "recall"].contains($0.name) }
+        let searches = steps.count { $0.name == "搜索" }, pages = steps.count { $0.name == "打开" }, recalls = steps.count { $0.name == "recall" }
+        return [notes > 0 ? "查了 \(notes) 处笔记" : nil, recalls > 0 ? "回想了 \(recalls) 次" : nil,
+                searches > 0 ? "搜了 \(searches) 次网页" : nil, pages > 0 ? "看了 \(pages) 个网页" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 

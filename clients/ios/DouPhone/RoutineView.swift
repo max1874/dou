@@ -76,7 +76,7 @@ struct RoutineView: View {
             NavigationLink(value: NoteReference(path: "定时任务.md", line: job.line)) {
                 Text("写在 ~/AI/定时任务.md 第 \(job.line) 行").font(.dou(12, monospaced: true)).foregroundStyle(Color.sub)
             }
-            Text("内容和时间在对话里告诉 Dou 改。").font(.dou(12)).foregroundStyle(Color.faint)
+            Text("内容和时间跟 Dou 说一声就能改。").font(.dou(12)).foregroundStyle(Color.faint)
         }
         .foregroundStyle(Color.ink)
         .padding(.horizontal, 20)

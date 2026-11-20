@@ -47,7 +47,7 @@ fun TasksScreen(tasks: List<Item>, back: () -> Unit, open: (Item) -> Unit) {
 fun TaskScreen(item: Item?, back: () -> Unit, open: (NoteReference) -> Unit) {
     Scaffold(topBar = { BackTopBar("任务 #${item?.task ?: ""}", back) }) { padding ->
         // The conversation keeps only its recent tasks, so one opened earlier can drop out of it.
-        if (item == null) Placeholder("这个任务已不在对话里") else LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        if (item == null) Placeholder("这件事的记录已经不在了") else LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
             item { SectionHeader("问的") }
             item { SelectionContainer { ListItem(headlineContent = { Text(item.prompt) }) } }
             item { Fact("状态", item.status.label) }

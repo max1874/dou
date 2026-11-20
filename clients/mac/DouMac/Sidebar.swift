@@ -12,7 +12,7 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.faint)
-                TextField("搜索对话", text: $model.search, prompt: Text("搜索对话").foregroundStyle(.faint))
+                TextField("搜索", text: $model.search, prompt: Text("搜索").foregroundStyle(.faint))
                     .textFieldStyle(.plain)
             }
             .font(.system(size: 13.5))
@@ -124,7 +124,7 @@ private struct TaskRow: View {
             }, text: "#\(item.task ?? 0) \(item.prompt)",
                trailing: item.status == .queued ? "排队中" : "\(max(0, Int(context.date.timeIntervalSince(item.at)))) s")
         }
-        .help(item.background ? "在后台进行" : "在对话里进行")
+        .help(item.background ? "在后台进行" : "Dou 正在做")
         .accessibilityElement(children: .combine)
     }
 }

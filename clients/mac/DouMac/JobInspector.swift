@@ -54,7 +54,7 @@ struct JobInspector: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.sub)
-                Text("内容和时间在对话里告诉 Dou 改。" + (sends ? "" : "这个 Dou 的飞书没开，到点不会发出。"))
+                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "这个 Dou 的飞书没开，到点不会发出。"))
                     .font(.system(size: 12))
                     .foregroundStyle(.faint)
             }

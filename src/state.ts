@@ -8,7 +8,6 @@ export type State = {
   version: 1;
   workspace: string;
   history: Turn[];
-  afterID: number;
   nextID: number;
   tasks: Task[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
@@ -27,9 +26,11 @@ export function openState(directory: string, workspace: string) {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = { version: 1, workspace, history: [], afterID: 0, nextID: 0, tasks: [], schedule: {}, outbox: [], notices: [] };
+    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], schedule: {}, outbox: [], notices: [] };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
+  // Set by a "/new" that started the conversation over; Dou no longer has one.
+  delete (state as State & { afterID?: number }).afterID;
   state.schedule ??= {};
   state.outbox ??= [];
   state.notices ??= [];

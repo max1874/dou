@@ -19,7 +19,7 @@ struct ScheduleView: View {
                     ForEach(schedule.jobs) { job in
                         Button { open(job) } label: { JobRow(job: job) }
                     }
-                    Text("内容和时间在对话里告诉 Dou 改。")
+                    Text("内容和时间跟 Dou 说一声就能改。")
                         .font(.dou(12))
                         .foregroundStyle(Color.faint)
                         .listRowSeparator(.hidden)
@@ -39,7 +39,7 @@ struct ScheduleView: View {
                 ProgressView()
             } else if conversation.schedule?.jobs.isEmpty == true {
                 ContentUnavailableView("没有定时任务", systemImage: "clock",
-                                       description: Text("在对话里告诉 Dou 什么时候提醒你什么。"))
+                                       description: Text("跟 Dou 说什么时候提醒你什么。"))
             }
         }
         .navigationTitle("定时任务")

@@ -79,7 +79,7 @@ final class Model {
 
     func background(_ item: Item) async {
         do {
-            if try await !conversation.background(item) { lines.append(LocalLine(text: "后台已经满了，这个任务留在对话里。", isError: true)) }
+            if try await !conversation.background(item) { lines.append(LocalLine(text: "后台已经满了，Dou 先接着做这件。", isError: true)) }
         } catch {
             fail(error)
         }
