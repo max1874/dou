@@ -146,9 +146,11 @@ private struct JobRow: View {
     }
 }
 
-/// Whether the window reaches Dou, and whether Dou's Feishu entrance is on.
+/// Whether the window reaches Dou, and whether Dou's Feishu entrance is on; beside it, the way to pair a phone, which the
+/// app menu alone hid (Max, 2026-11-20: "哪里有连接到手机").
 private struct ConnectionLine: View {
     @Environment(Model.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let conversation = model.conversation
@@ -160,6 +162,11 @@ private struct ConnectionLine: View {
         HStack(spacing: 8) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(text).lineLimit(2)
+            Spacer(minLength: 0)
+            Button { openWindow(id: "pair") } label: { Image(systemName: "iphone") }
+                .buttonStyle(.borderless)
+                .help("连接手机…")
+                .accessibilityLabel("连接手机")
         }
         .font(.system(size: 12))
         .foregroundStyle(.sub)

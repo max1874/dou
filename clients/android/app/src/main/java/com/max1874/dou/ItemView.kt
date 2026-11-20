@@ -82,6 +82,10 @@ private fun Prompt(item: Item) {
         item.entrance.place?.let { place ->
             Text("$place · ${item.at.short()}", style = MaterialTheme.typography.labelSmall, color = Dou.colors.faint)
         }
+        item.quote?.let { quote ->
+            Text(quote.line, style = MaterialTheme.typography.labelMedium, color = Dou.colors.sub, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.78f), textAlign = TextAlign.End)
+        }
         Box(Modifier.fillMaxWidth(0.78f), contentAlignment = Alignment.CenterEnd) {
             SelectionContainer {
                 Text(

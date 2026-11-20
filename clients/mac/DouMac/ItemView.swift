@@ -48,6 +48,13 @@ private struct Prompt: View {
             if item.entrance != .app {
                 Text("\(item.entrance.label) · \(item.at.short)").font(.system(size: 11)).foregroundStyle(.faint)
             }
+            if let quote = item.quote {
+                Text(quote.line)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.sub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             Text(item.prompt)
                 .textSelection(.enabled)
                 .padding(.horizontal, 14)

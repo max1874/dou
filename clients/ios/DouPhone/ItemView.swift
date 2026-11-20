@@ -37,6 +37,13 @@ private struct PromptBubble: View {
                     .font(.dou(11))
                     .foregroundStyle(Color.faint)
             }
+            if let quote = item.quote {
+                Text(quote.line)
+                    .font(.dou(12))
+                    .foregroundStyle(Color.sub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             Text(item.prompt)
                 .font(.dou(13))
                 .foregroundStyle(Color.onInk)

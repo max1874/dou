@@ -18,7 +18,7 @@ extension Item {
 
     /// The fold above a reply: "查了 3 处笔记 · 13.7 s".
     var stepsLine: String {
-        "查了 \(steps.count) 处笔记" + (took.map { " · " + ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " s" } ?? "")
+        stepCounts + (took.map { " · " + ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " s" } ?? "")
     }
 }
 

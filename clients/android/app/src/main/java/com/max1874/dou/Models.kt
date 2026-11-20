@@ -22,6 +22,8 @@ data class Item(
     val citations: List<Citation>,
     /** The web pages the answer cites. */
     val links: List<WebLink>,
+    /** The message this one replies to, on Feishu. */
+    val quote: Quote?,
     /** Notes the task changed, workspace-relative. */
     val changes: List<String>,
     /** What became of the changes in git, as the service words it. */
@@ -61,6 +63,7 @@ data class Item(
                 Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))
             },
             links = json.getJSONArray("links").objects { WebLink(it.getString("url"), it.getString("title")) },
+            quote = json.optJSONObject("quote")?.let { Quote(it.getString("from") == "dou", it.getString("text"), it.getInt("images")) },
             changes = json.getJSONArray("changes").strings(),
             commit = json.getString("commit"),
             background = json.getBoolean("background"),
@@ -74,6 +77,11 @@ data class Item(
 data class Step(val name: String, val subject: String)
 
 data class Citation(val path: String, val line: Int, val quote: String)
+
+data class Quote(val fromDou: Boolean, val text: String, val images: Int) {
+    /** One line above the message, the way Feishu shows a reply: "回复 Dou：…". */
+    val line get() = "回复${if (fromDou) " Dou" else "自己"}：" + (if (images > 0) "[$images 张图] " else "") + text.replace('\n', ' ')
+}
 
 data class WebLink(val url: String, val title: String) {
     /** The site, as "raycast.com". */

@@ -32,6 +32,15 @@ export type Turn = { prompt: string; reply: string; size: number; images?: strin
 
 export type Step = { name: string; subject: string };
 
+// The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
+// task's images.
+export type Quote = { from: "dou" | "user"; text: string; images: number };
+
+// What the model reads as the user's message: the quoted message, then the user's own words.
+const asked = ({ prompt, quote }: Task) => quote
+  ? `（这条回复的是${quote.from === "dou" ? "你（Dou）" : "我"}之前发的${quote.images ? `，带 ${quote.images} 张图` : ""}${quote.text ? `：「${quote.text}」` : ""}）\n${prompt}`
+  : prompt;
+
 export type Task = {
   id: number;
   // When the message arrived, in ms since the epoch.
@@ -39,6 +48,7 @@ export type Task = {
   prompt: string;
   // The images sent with the message, by their names in the image store.
   images?: string[];
+  quote?: Quote;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
   background: boolean;
@@ -128,7 +138,7 @@ export class Agent {
   // The conversation is busy while a task runs in it or a message waits.
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
-  send(prompt: string, origin?: string, images: string[] = []) {
+  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote) {
     prompt = prompt.trim() || (images.length ? `（发了 ${images.length} 张图）` : "");
     if (!prompt || Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("请发送一条不超过 12 KiB 的非空消息");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
@@ -137,7 +147,7 @@ export class Agent {
     const evicted = this.#tasks.length >= maxRecent && ended >= 0 && this.#tasks.splice(ended, 1)[0];
     const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
-      ...origin ? { origin } : {}, ...images.length ? { images } : {} };
+      ...origin ? { origin } : {}, ...images.length ? { images } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     // Only once the new task is listed, so its own images are kept.
     if (evicted) this.#pruneImages();
@@ -344,7 +354,7 @@ export class Agent {
       ]))).flat(),
       ...others.length ? [{ role: "assistant" as const, content: "Still running in the background (data): " +
         JSON.stringify(others.map(({ id, prompt }) => ({ id, request: prompt }))) }] : [],
-      { role: "user", content: await this.#content(task.prompt, task.images ?? []) },
+      { role: "user", content: await this.#content(asked(task), task.images ?? []) },
     ];
     // The trace names each image rather than holding its bytes.
     this.#trace.write({ task: task.id, kind: "start", attempt: task.attempts, images: task.images, messages: messages.map(message =>
@@ -440,7 +450,7 @@ export class Agent {
         : task.status === "已停止" ? `（用户中断了这件事。${task.result ? "中断前说到：" + task.result : ""}）${changed}`
         : `（这件事没有完成：${task.result}）${changed}`;
       // A task that failed may have failed on its images; showing them again would fail every message after it.
-      this.#history(task.prompt, reply, task.status === "未完成" ? undefined : task.images);
+      this.#history(asked(task), reply, task.status === "未完成" ? undefined : task.images);
     } else this.#store.save();
   }
 

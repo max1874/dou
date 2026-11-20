@@ -16,7 +16,7 @@ extension Item.Entrance {
 extension Item {
     /// The folded steps line, e.g. "查了 3 处笔记 · 13.7 s".
     var lookups: String {
-        let count = "查了 \(steps.count) 处笔记"
+        let count = stepCounts
         guard let took else { return count }
         return count + " · " + (took / 1000).formatted(.number.precision(.fractionLength(1))) + " s"
     }

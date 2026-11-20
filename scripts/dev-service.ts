@@ -63,6 +63,11 @@ const tasks = [
     steps: [{ name: "read", subject: "Decisions.md" }],
     citations: [{ path: "Decisions.md", line: 4, quote: "截图统一用 CleanShot X" }, { path: "Decisions.md", line: 5, quote: "Dou 替代 Hermes" }] }),
   task(5, 10 * 60_000, "app", "把上个月的账单汇总一下", "模型暂时不可用（429），请稍后再试。", { status: "未完成" }),
+  task(7, 5 * 60_000, "om_seed2", "我问这个", "GTA 6 在 Metacritic 上是 **99 分**，和《时之笛》并列史上最高；11 月 19 日发售。", {
+    quote: { from: "user", text: "都是哪些游戏", images: 1 },
+    steps: [{ name: "搜索", subject: "GTA 6 Metacritic score" }, { name: "打开", subject: "https://www.metacritic.com/game/grand-theft-auto-vi/" }],
+    links: [{ url: "https://www.metacritic.com/game/grand-theft-auto-vi/", title: "Grand Theft Auto VI Reviews - Metacritic" },
+      { url: "https://www.aa.com.tr/en/life/gta-vi", title: "GTA VI ties Metacritic record" }] }),
 ];
 tasks.sort((left, right) => left.at - right.at);
 // Run history for the first job, so the apps' routine panel has something to show.
@@ -71,7 +76,7 @@ const [first] = parseSchedule(files["定时任务.md"]!).jobs;
 const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: 6, tasks, schedule, outbox: [],
+  version: 1, workspace: real, afterID: 0, nextID: 7, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
   notices: [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],

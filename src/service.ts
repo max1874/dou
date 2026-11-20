@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
 import { Agent } from "./agent.ts";
-import type { Task } from "./agent.ts";
+import type { Quote, Task } from "./agent.ts";
 import { errorMessage, Model } from "./model.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
@@ -56,12 +56,12 @@ const item = (task: Task) => ({
   entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
-  links: task.links ?? [],
+  links: task.links ?? [], quote: task.quote ?? null,
 });
 const noticeItem = ({ key, at, text, entrance = "schedule" }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance,
   steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
-  links: [],
+  links: [], quote: null,
 });
 
 function taskList(list: readonly Task[]) {
@@ -308,7 +308,7 @@ export async function serve(location: Location) {
     answerAll();
     void tick();
   }, 60_000);
-  const fromFeishu = async ({ id, text, images: pictures, unread }: Message) => {
+  const fromFeishu = async ({ id, text, images: pictures, quote, unread }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => task.origin === id)) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -319,7 +319,7 @@ export async function serve(location: Location) {
     if (!text.trim() && !pictures.length) return reply("这条里没有文字或图片。");
     feishu?.react(id);
     try {
-      command(text.trim(), reply, id, await Promise.all(pictures.map(bytes => images.save(bytes))));
+      command(text.trim(), reply, id, await Promise.all(pictures.map(bytes => images.save(bytes))), quote);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -368,7 +368,7 @@ export async function serve(location: Location) {
   });
 
   // A line from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app.
-  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = []) {
+  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote) {
     const [name, argument] = line.split(/\s+/u, 2);
     const id = Number(argument);
     const validID = argument && /^\d+$/u.test(argument) && Number.isSafeInteger(id) && id > 0;
@@ -398,7 +398,7 @@ export async function serve(location: Location) {
         return reply("已开始新对话。");
     }
     if (line.startsWith("/")) return reply("没有这个命令。可用：/tasks /show /stop /bg /trace /schedule /new /quit");
-    const task = agent.send(line, origin, pictures);
+    const task = agent.send(line, origin, pictures, quote);
     if (task.status === "排队中") reply(`（#${task.id} 已排队，前面的做完或转到后台后处理；/stop ${task.id} 可取消）`);
   }
 

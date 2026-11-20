@@ -23,6 +23,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var citations: [Citation]
     /// The web pages the answer cites.
     public var links: [WebLink]
+    /// The message this one replies to, on Feishu.
+    public var quote: Quote?
     /// Notes the task changed, workspace-relative.
     public var changes: [String]
     /// What became of the changes in git, as the service words it.
@@ -34,6 +36,14 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var undoable: Bool
     /// How long the last attempt took, in milliseconds.
     public var took: Double?
+
+    /// What the steps did, as "查了 2 处笔记 · 搜了 1 次网页": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找.
+    public var stepCounts: String {
+        let notes = steps.count { !["搜索", "打开", "查找"].contains($0.name) }
+        let searches = steps.count { $0.name == "搜索" }, pages = steps.count { $0.name == "打开" }
+        return [notes > 0 ? "查了 \(notes) 处笔记" : nil, searches > 0 ? "搜了 \(searches) 次网页" : nil, pages > 0 ? "看了 \(pages) 个网页" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.
     public var isInConversation: Bool { status == .running && !background }
@@ -50,6 +60,17 @@ public struct Citation: Codable, Hashable, Identifiable, Sendable {
     public var line: Int
     public var quote: String
     public var id: String { "\(path):\(line)" }
+}
+
+public struct Quote: Codable, Hashable, Sendable {
+    public enum Sender: String, Codable, Sendable { case dou, user }
+    public var from: Sender
+    public var text: String
+    public var images: Int
+    /// One line above the message, the way Feishu shows a reply: "回复 Dou：…".
+    public var line: String {
+        "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 ? "[\(images) 张图] " : "") + text.replacingOccurrences(of: "\n", with: " ")
+    }
 }
 
 public struct WebLink: Codable, Hashable, Identifiable, Sendable {

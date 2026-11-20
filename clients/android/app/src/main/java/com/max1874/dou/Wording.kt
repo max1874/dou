@@ -20,8 +20,14 @@ private val verbs = mapOf("read" to "读", "locate" to "找文件", "find" to "�
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
 val Step.label get() = "${verbs[name] ?: name} $subject"
 
-/** The folded steps line, e.g. "查了 3 处笔记 · 13.7 s". */
-val Item.stepsLine get() = "查了 ${steps.size} 处笔记" + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")
+private val web = setOf("搜索", "打开", "查找")
+
+/** The folded steps line, e.g. "查了 2 处笔记 · 搜了 1 次网页 · 13.7 s": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找. */
+val Item.stepsLine get() = listOfNotNull(
+    steps.count { it.name !in web }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
+    steps.count { it.name == "搜索" }.takeIf { it > 0 }?.let { "搜了 $it 次网页" },
+    steps.count { it.name == "打开" }.takeIf { it > 0 }?.let { "看了 $it 个网页" },
+).joinToString(" · ") + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")
 
 val String.fileName get() = substringAfterLast('/')
 

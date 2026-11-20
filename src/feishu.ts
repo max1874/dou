@@ -6,7 +6,8 @@ const maxReply = 6000;
 const rateLimited = 99991400;
 
 // A message's text and images; `unread` says why an image or the message itself could not be taken.
-export type Message = { id: string; text: string; images: Buffer[]; unread?: string };
+// `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
+export type Message = { id: string; text: string; images: Buffer[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 
@@ -112,9 +113,8 @@ export class Feishu {
         const item = data?.items?.[0];
         if (!item?.body?.content || !item.msg_type) throw new Error("引用的消息已经不在了");
         const { text, keys } = parts(item.msg_type, item.body.content);
-        const who = item.sender?.sender_type === "app" ? "你（Dou）之前说的" : "我之前发的";
-        const shown = text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
-        return { text: `（这条回复的是${who}${keys.length ? `，带 ${keys.length} 张图` : ""}${shown ? `：「${shown}」` : ""}）`, keys, id };
+        const from = item.sender?.sender_type === "app" ? "dou" as const : "user" as const;
+        return { quote: { from, text: text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text, images: keys.length }, keys, id };
       };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("图片下载超时了，再发一次试试")), { once: true }))]);
@@ -135,7 +135,7 @@ export class Feishu {
               if (sources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
               const signal = AbortSignal.timeout(downloadTime);
               const images = await within(Promise.all(sources.map(([from, key]) => download(from!, key!, signal))), signal);
-              taken = { id, text: [quote?.text, own.text].filter(Boolean).join("\n"), images };
+              taken = { id, text: own.text, images, ...quote ? { quote: quote.quote } : {} };
             } catch (error) {
               taken = { id, text: "", images: [], unread: reason(error) };
             }
