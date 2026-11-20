@@ -75,7 +75,7 @@ private struct ReplyView: View {
                     .foregroundStyle(item.status == .unfinished ? Color.sub : .ink)
                     .textSelection(.enabled)
             }
-            if !item.citations.isEmpty {
+            if !item.citations.isEmpty || !item.links.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(Array(item.citations.enumerated()), id: \.element.id) { index, citation in
                         // A citation of the same note as the one before it shows only its line, as ":36".
@@ -84,6 +84,7 @@ private struct ReplyView: View {
                             open(NoteReference(path: citation.path, line: citation.line))
                         }
                     }
+                    ForEach(item.links) { LinkCapsule(link: $0) }
                 }
                 .padding(.top, 2)
             }
@@ -174,6 +175,30 @@ private struct CitationCapsule: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(citation.path) 第 \(citation.line) 行")
         .accessibilityHint(citation.quote)
+    }
+}
+
+/// A web page the answer cites, as its site; it opens in the browser.
+private struct LinkCapsule: View {
+    let link: WebLink
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            if let url = URL(string: link.url) { openURL(url) }
+        } label: {
+            Label(link.site, systemImage: "globe")
+                .font(.dou(12))
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(Color.canvas, in: .capsule)
+                .overlay(Capsule().strokeBorder(Color.line))
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("网页 \(link.title)")
+        .accessibilityHint(link.url)
     }
 }
 

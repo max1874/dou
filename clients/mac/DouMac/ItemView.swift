@@ -80,7 +80,7 @@ private struct Reply: View {
                 }
                 if item.status == .stopped { Text("已停止").font(.system(size: 12)).foregroundStyle(.faint).padding(.top, 6) }
             }
-            if !item.citations.isEmpty { Citations(citations: item.citations).padding(.top, 10) }
+            if !item.citations.isEmpty || !item.links.isEmpty { Citations(citations: item.citations, links: item.links).padding(.top, 10) }
         }
     }
 }
@@ -130,10 +130,12 @@ private struct StepsFold: View {
 }
 
 /// The quoted sources, as capsules that open the note at the line; the first is outlined in ink. A citation from the same
-/// note as the one before it shows only its line.
+/// note as the one before it shows only its line. The web pages the answer cites follow as their sites, opening the browser.
 private struct Citations: View {
     @Environment(Model.self) private var model
+    @Environment(\.openURL) private var openURL
     let citations: [Citation]
+    let links: [WebLink]
 
     var body: some View {
         FlowLayout(spacing: 6) {
@@ -145,6 +147,16 @@ private struct Citations: View {
                 .buttonStyle(CitationStyle(isFirst: index == 0))
                 .help("\(citation.path) 第 \(citation.line) 行：\(citation.quote)")
                 .accessibilityLabel("引用 \(citation.path) 第 \(citation.line) 行：\(citation.quote)")
+            }
+            ForEach(links) { link in
+                Button {
+                    if let url = URL(string: link.url) { openURL(url) }
+                } label: {
+                    Label(link.site, systemImage: "globe")
+                }
+                .buttonStyle(CitationStyle(isFirst: false))
+                .help("\(link.title)\n\(link.url)")
+                .accessibilityLabel("网页 \(link.title)")
             }
         }
     }

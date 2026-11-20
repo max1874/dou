@@ -20,6 +20,8 @@ data class Item(
     val text: String,
     val steps: List<Step>,
     val citations: List<Citation>,
+    /** The web pages the answer cites. */
+    val links: List<WebLink>,
     /** Notes the task changed, workspace-relative. */
     val changes: List<String>,
     /** What became of the changes in git, as the service words it. */
@@ -58,6 +60,7 @@ data class Item(
             citations = json.getJSONArray("citations").objects {
                 Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))
             },
+            links = json.getJSONArray("links").objects { WebLink(it.getString("url"), it.getString("title")) },
             changes = json.getJSONArray("changes").strings(),
             commit = json.getString("commit"),
             background = json.getBoolean("background"),
@@ -71,6 +74,11 @@ data class Item(
 data class Step(val name: String, val subject: String)
 
 data class Citation(val path: String, val line: Int, val quote: String)
+
+data class WebLink(val url: String, val title: String) {
+    /** The site, as "raycast.com". */
+    val site get() = runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
+}
 
 data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item>) {
     companion object {

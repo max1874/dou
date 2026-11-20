@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -111,7 +112,7 @@ private fun Reply(item: Item, open: (NoteReference) -> Unit) {
             }
         }
         if (item.status == Item.Status.STOPPED) Faint("已停止", Modifier.padding(top = 6.dp))
-        if (item.citations.isNotEmpty()) Citations(item.citations, open)
+        if (item.citations.isNotEmpty() || item.links.isNotEmpty()) Citations(item.citations, item.links, open)
     }
 }
 
@@ -158,27 +159,38 @@ private fun Steps(item: Item) {
     }
 }
 
-/** The quoted sources as capsules that open the note at the line, the first outlined in ink. */
+/** The quoted sources as capsules that open the note at the line, the first outlined in ink; then the web pages the
+ * answer cites, as their sites, opening the browser. */
 @Composable
-private fun Citations(citations: List<Citation>, open: (NoteReference) -> Unit) {
+private fun Citations(citations: List<Citation>, links: List<WebLink>, open: (NoteReference) -> Unit) {
+    val uris = LocalUriHandler.current
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         citations.forEachIndexed { index, citation ->
             // A citation from the same note as the one before it shows only its line.
             val samePath = index > 0 && citations[index - 1].path == citation.path
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                Surface(
-                    onClick = { open(NoteReference(citation.path, citation.line)) },
-                    shape = CircleShape,
-                    color = Dou.colors.chip,
-                    border = BorderStroke(1.dp, if (index == 0) Dou.colors.text else Dou.colors.line),
-                    modifier = Modifier.semantics { contentDescription = "引用 ${citation.path} 第 ${citation.line} 行：${citation.quote}" },
-                ) {
-                    Text(
-                        if (samePath) ":${citation.line}" else "${citation.path.fileName}:${citation.line}",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                    )
-                }
+            Chip(
+                if (samePath) ":${citation.line}" else "${citation.path.fileName}:${citation.line}",
+                "引用 ${citation.path} 第 ${citation.line} 行：${citation.quote}",
+                outlined = index == 0,
+            ) { open(NoteReference(citation.path, citation.line)) }
+        }
+        for (link in links) Chip(link.site, "网页 ${link.title}", icon = R.drawable.ic_globe) { runCatching { uris.openUri(link.url) } }
+    }
+}
+
+@Composable
+private fun Chip(label: String, description: String, outlined: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = Dou.colors.chip,
+            border = BorderStroke(1.dp, if (outlined) Dou.colors.text else Dou.colors.line),
+            modifier = Modifier.semantics { contentDescription = description },
+        ) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (icon != null) Icon(painterResource(icon), null, tint = Dou.colors.sub, modifier = Modifier.size(12.dp))
+                Text(label, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

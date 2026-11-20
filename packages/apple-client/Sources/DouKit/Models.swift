@@ -21,6 +21,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var text: String
     public var steps: [Step]
     public var citations: [Citation]
+    /// The web pages the answer cites.
+    public var links: [WebLink]
     /// Notes the task changed, workspace-relative.
     public var changes: [String]
     /// What became of the changes in git, as the service words it.
@@ -48,6 +50,17 @@ public struct Citation: Codable, Hashable, Identifiable, Sendable {
     public var line: Int
     public var quote: String
     public var id: String { "\(path):\(line)" }
+}
+
+public struct WebLink: Codable, Hashable, Identifiable, Sendable {
+    public var url: String
+    public var title: String
+    public var id: String { url }
+    /// The site, as "raycast.com".
+    public var site: String {
+        guard let host = URL(string: url)?.host() else { return url }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
 }
 
 public struct Snapshot: Codable, Sendable {
