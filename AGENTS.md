@@ -15,7 +15,7 @@ Dou has to deliver two outcomes. Instant chat replies are not one of them (Max, 
 
 ## Working here
 
-Commit and push directly to `main` by default. Use a pull request only when Max asks for one.
+Commit and push directly to `main` by default, then deploy it to the Mac mini without asking, once Dou there has nothing running or waiting (Max, 2026-11-20: "每次都直接 push main 然后直接部署"). Use a pull request only when Max asks for one.
 
 Read [Architecture](docs/architecture.md) and [What Dou takes from the Super-agent design](docs/super-agent.md) before adding a capability. Choose its owning boundary and define an observable acceptance scenario before coding. Follow [Verification](docs/verification.md) for evidence and turn each reproduced failure into a structural fix and a static or runtime guard.
 
