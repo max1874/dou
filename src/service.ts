@@ -38,7 +38,7 @@ function answer(task: Task) {
   const reply = task.status === "已完成" ? task.result
     : task.status === "已停止" ? "已中断。" + (task.result ? "中断前说到：\n" + task.result : "")
     : "这件事没有完成：" + task.result;
-  return reply + cited(task.citations) + linked(task) + changed(task);
+  return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
@@ -48,8 +48,10 @@ const app = "app";
 const maxNotices = 20;
 
 // One entry of the conversation as the apps show it (docs/apps.md).
-// The web pages an answer cites, one line each like a note's source line.
-const linked = (task: Task) => (task.links ?? []).map(({ url, title }) => `\n网页 ${title === url ? url : `${title} ${url}`}`).join("");
+// The web pages an answer cites, one line each like a note's source line; Feishu shows a Markdown link instead of the address,
+// which is often hundreds of characters of tracking parameters.
+const linked = (task: Task, markdown = false) => (task.links ?? []).map(({ url, title }) => "\n网页 " +
+  (markdown ? `[${title.replace(/[[\]]/gu, "")}](${url.replace(/[()]/gu, encodeURIComponent)})` : title === url ? url : `${title} ${url}`)).join("");
 
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
