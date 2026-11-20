@@ -18,7 +18,8 @@ function parts(type: string, content: string) {
   if (type === "post") {
     const lines = parsed.content ?? [];
     return {
-      text: lines.map(line => line.map(element => element.tag === "text" || element.tag === "a" ? element.text ?? "" : "").join("")).join("\n").trim(),
+      // Dou's own replies are posts of one md element; a quoted one comes back that way.
+      text: lines.map(line => line.map(element => ["text", "a", "md"].includes(element.tag ?? "") ? element.text ?? "" : "").join("")).join("\n").trim(),
       keys: lines.flat().flatMap(element => element.tag === "img" && element.image_key ? [element.image_key] : []),
     };
   }
@@ -26,6 +27,8 @@ function parts(type: string, content: string) {
 }
 
 const maxImage = 32 << 20;
+// How much of a quoted message the agent is shown.
+const maxQuote = 2000;
 // As many images as the agent takes in one message; a post with more is refused before anything is downloaded.
 const maxImages = 9;
 const downloadTime = 60_000;
@@ -102,6 +105,17 @@ export class Feishu {
         return Buffer.concat(chunks);
       };
       // A download that stalls without failing must not hold every later message.
+      // The message a reply quotes, as words for the agent and its images: without it, "我问这个" means nothing.
+      const quoted = async (id: string) => {
+        const { data } = await client.im.v1.message.get({ path: { message_id: id } })
+          .catch(error => { throw new Error("引用的消息没取到：" + reason(error)); });
+        const item = data?.items?.[0];
+        if (!item?.body?.content || !item.msg_type) throw new Error("引用的消息已经不在了");
+        const { text, keys } = parts(item.msg_type, item.body.content);
+        const who = item.sender?.sender_type === "app" ? "你（Dou）之前说的" : "我之前发的";
+        const shown = text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
+        return { text: `（这条回复的是${who}${keys.length ? `，带 ${keys.length} 张图` : ""}${shown ? `：「${shown}」` : ""}）`, keys, id };
+      };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("图片下载超时了，再发一次试试")), { once: true }))]);
       const dispatcher = new lark.EventDispatcher({}).register({
@@ -115,10 +129,13 @@ export class Feishu {
             const id = message.message_id;
             let taken: Message;
             try {
-              const { text, keys } = parts(message.message_type, message.content);
-              if (keys.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
+              const own = parts(message.message_type, message.content);
+              const quote = message.parent_id ? await quoted(message.parent_id) : undefined;
+              const sources = [...(quote?.keys.map(key => [quote.id, key]) ?? []), ...own.keys.map(key => [id, key])];
+              if (sources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
               const signal = AbortSignal.timeout(downloadTime);
-              taken = { id, text, images: await within(Promise.all(keys.map(key => download(id, key, signal))), signal) };
+              const images = await within(Promise.all(sources.map(([from, key]) => download(from!, key!, signal))), signal);
+              taken = { id, text: [quote?.text, own.text].filter(Boolean).join("\n"), images };
             } catch (error) {
               taken = { id, text: "", images: [], unread: reason(error) };
             }
