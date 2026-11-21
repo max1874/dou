@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.HorizontalDivider
@@ -65,59 +67,83 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
 private fun MarkdownBlocks(blocks: List<Block>, modifier: Modifier = Modifier, compact: Boolean = false) {
     val colors = Dou.colors
     val body = MaterialTheme.typography.bodyLarge
-    val codeSpan = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, background = colors.sel)
+    val codeSpan = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, background = colors.sel)
     Column(modifier.fillMaxWidth()) {
         blocks.forEachIndexed { index, block ->
-            val top = if (index == 0) 0.dp else if (compact) 6.dp else when (block) {
-                is Block.Heading -> if (block.level <= 2) 14.dp else 10.dp
-                is Block.Table, is Block.Code, is Block.Rule -> 10.dp
-                else -> 8.dp
+            val previous = if (index > 0) blocks[index - 1] else null
+            val top = when {
+                index == 0 -> 0.dp
+                compact -> 10.dp
+                previous is Block.Heading -> 6.dp
+                block is Block.Heading -> if (block.level <= 2) 26.dp else 18.dp
+                block is Block.Table || block is Block.Code || block is Block.Rule -> 18.dp
+                else -> 20.dp
             }
             Box(Modifier.padding(top = top)) {
                 when (block) {
                     is Block.Paragraph -> Text(inline(block.text, codeSpan), style = body)
                     is Block.Heading -> {
                         val size = when (block.level) {
-                            1 -> 18.sp
-                            2 -> 16.sp
-                            3 -> 15.sp
-                            else -> 14.sp
+                            1 -> 21.sp
+                            2 -> 18.sp
+                            3 -> 16.sp
+                            else -> 15.sp
                         }
                         Text(
                             inline(block.text, codeSpan),
-                            style = body.copy(fontSize = size, lineHeight = size * 1.4f, fontWeight = FontWeight.SemiBold),
+                            style = body.copy(fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.SemiBold),
                         )
                     }
-                    is Block.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    is Block.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp)) {
                         for (item in block.items) {
-                            Row(
-                                Modifier.padding(start = (item.depth * 14).dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val prefix = when (item.checked) {
-                                    true -> "☑"
-                                    false -> "☐"
-                                    null -> item.marker
+                            val isBullet = item.checked == null && (item.marker == "•" || item.marker == "◦")
+                            if (isBullet) {
+                                Row(
+                                    Modifier.padding(start = (10 + item.depth * 18).dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    val dotModifier = Modifier
+                                        .padding(top = 9.5.dp)
+                                        .size(3.5.dp)
+                                        .let {
+                                            if (item.depth == 0) it.background(colors.text, CircleShape)
+                                            else it.border(1.dp, colors.sub, CircleShape)
+                                        }
+                                    Box(dotModifier)
+                                    Text(inline(item.text, codeSpan), style = body, modifier = Modifier.weight(1f))
                                 }
-                                Text(prefix, style = body, color = if (item.checked == true) colors.text else colors.sub)
-                                Text(inline(item.text, codeSpan), style = body)
+                            } else {
+                                Row(
+                                    Modifier.padding(start = (8 + item.depth * 18).dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    val prefix = when (item.checked) {
+                                        true -> "☑"
+                                        false -> "☐"
+                                        null -> item.marker
+                                    }
+                                    Text(prefix, style = body, color = if (item.checked == true) colors.text else colors.sub)
+                                    Text(inline(item.text, codeSpan), style = body, modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                     is Block.Table -> TableBlock(block, codeSpan)
                     is Block.Quote -> {
-                        val barColor = colors.line
+                        val barColor = colors.faint.copy(alpha = 0.45f)
                         Box(
                             Modifier.fillMaxWidth()
                                 .drawBehind {
                                     drawRoundRect(
                                         color = barColor,
                                         topLeft = Offset.Zero,
-                                        size = Size(3.dp.toPx(), size.height),
-                                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                                        size = Size(2.5.dp.toPx(), size.height),
+                                        cornerRadius = CornerRadius(1.25.dp.toPx()),
                                     )
                                 }
-                                .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                                .padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
                         ) {
                             CompositionLocalProvider(LocalContentColor provides colors.sub) {
                                 MarkdownBlocks(block.blocks, compact = true)
@@ -127,7 +153,7 @@ private fun MarkdownBlocks(blocks: List<Block>, modifier: Modifier = Modifier, c
                     is Block.Code -> CodeBlock(block.language, block.text)
                     is Block.Rule -> HorizontalDivider(
                         modifier = Modifier.padding(vertical = 4.dp),
-                        thickness = 1.dp,
+                        thickness = 0.5.dp,
                         color = colors.line,
                     )
                 }
@@ -142,38 +168,40 @@ private fun TableBlock(table: Block.Table, codeSpan: SpanStyle) {
     val cols = table.headers.size
     if (cols == 0) return
     val rowCount = 1 + table.rows.size
-    val maxCellWidthPx = with(LocalDensity.current) { 220.dp.roundToPx() }
-    val shape = RoundedCornerShape(10.dp)
+    val density = LocalDensity.current
+    val maxCellWidthPx = with(density) { 210.dp.roundToPx() }
+    val minColWidthPx = with(density) { 56.dp.roundToPx() }
     val body = MaterialTheme.typography.bodyMedium
+    val fullWidth = cols <= 3
 
-    Box(
-        Modifier.horizontalScroll(rememberScrollState())
-            .clip(shape)
-            .background(colors.win, shape)
-            .border(1.dp, colors.line, shape),
-    ) {
-        var headerHeight by remember(table) { mutableStateOf(0) }
+    val content: @Composable () -> Unit = {
         var rowTops by remember(table) { mutableStateOf(IntArray(0)) }
 
         Layout(
-            modifier = Modifier.drawBehind {
-                if (headerHeight > 0) {
-                    drawRect(colors.sel.copy(alpha = 0.45f), Offset.Zero, Size(size.width, headerHeight.toFloat()))
-                }
-                val stroke = 1.dp.toPx()
-                rowTops.forEachIndexed { idx, y ->
-                    val lineColor = if (idx == 0) colors.line else colors.line.copy(alpha = 0.6f)
-                    drawLine(lineColor, Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()), strokeWidth = stroke)
-                }
-            },
+            modifier = (if (fullWidth) Modifier.fillMaxWidth() else Modifier)
+                .drawBehind {
+                    val headerStroke = 1.dp.toPx()
+                    val rowStroke = 0.5.dp.toPx()
+                    rowTops.forEachIndexed { idx, y ->
+                        val lineColor = if (idx == 0) colors.line else colors.line.copy(alpha = 0.65f)
+                        val stroke = if (idx == 0) headerStroke else rowStroke
+                        drawLine(lineColor, Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()), strokeWidth = stroke)
+                    }
+                },
             content = {
                 table.headers.forEachIndexed { col, header ->
                     val align = table.alignments.getOrElse(col) { TableAlignment.LEADING }
                     Text(
                         inline(header, codeSpan),
-                        style = body.copy(fontWeight = FontWeight.SemiBold),
+                        style = body.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.text,
                         textAlign = align.textAlign,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(
+                            start = if (col == 0) 0.dp else 12.dp,
+                            end = if (col == cols - 1) 0.dp else 12.dp,
+                            top = 6.dp,
+                            bottom = 10.dp,
+                        ),
                     )
                 }
                 for (row in table.rows) {
@@ -181,28 +209,63 @@ private fun TableBlock(table: Block.Table, codeSpan: SpanStyle) {
                         val align = table.alignments.getOrElse(col) { TableAlignment.LEADING }
                         Text(
                             inline(value, codeSpan),
-                            style = body,
+                            style = body.copy(fontSize = 14.5.sp, lineHeight = 21.sp),
+                            color = colors.text,
                             textAlign = align.textAlign,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(
+                                start = if (col == 0) 0.dp else 12.dp,
+                                end = if (col == cols - 1) 0.dp else 12.dp,
+                                top = 11.dp,
+                                bottom = 11.dp,
+                            ),
                         )
                     }
                 }
             },
-        ) { measurables, _ ->
-            val cellConstraints = Constraints(minWidth = 0, maxWidth = maxCellWidthPx, minHeight = 0, maxHeight = Constraints.Infinity)
-            val measured = measurables.map { it.measure(cellConstraints) }
+        ) { measurables, constraints ->
+            val naturalLimit = if (fullWidth && constraints.hasBoundedWidth) constraints.maxWidth else maxCellWidthPx
+            val probeConstraints = Constraints(minWidth = 0, maxWidth = naturalLimit, minHeight = 0, maxHeight = Constraints.Infinity)
+            var measured = measurables.map { it.measure(probeConstraints) }
             val colWidths = IntArray(cols)
+            for (r in 0 until rowCount) {
+                for (c in 0 until cols) {
+                    val w = measured[r * cols + c].width
+                    if (w > colWidths[c]) colWidths[c] = w
+                }
+            }
+            if (fullWidth && constraints.hasBoundedWidth) {
+                val available = constraints.maxWidth
+                val naturalSum = colWidths.sum()
+                if (naturalSum < available) {
+                    // Match editorial tables: give remaining width to column 0 while keeping trailing columns crisp.
+                    colWidths[0] += available - naturalSum
+                } else if (naturalSum > available && available > 0) {
+                    val scale = available.toFloat() / naturalSum.toFloat()
+                    var used = 0
+                    for (c in 0 until cols) {
+                        val allocated = if (c == cols - 1) {
+                            (available - used).coerceAtLeast(minColWidthPx.coerceAtMost(available))
+                        } else {
+                            (colWidths[c] * scale).toInt().coerceAtLeast(minColWidthPx.coerceAtMost(available / cols))
+                        }
+                        colWidths[c] = allocated
+                        used += allocated
+                    }
+                    measured = measurables.mapIndexed { idx, measurable ->
+                        val c = idx % cols
+                        measurable.measure(Constraints(minWidth = 0, maxWidth = colWidths[c], minHeight = 0, maxHeight = Constraints.Infinity))
+                    }
+                }
+            }
             val rowHeights = IntArray(rowCount)
             for (r in 0 until rowCount) {
                 for (c in 0 until cols) {
-                    val p = measured[r * cols + c]
-                    if (p.width > colWidths[c]) colWidths[c] = p.width
-                    if (p.height > rowHeights[r]) rowHeights[r] = p.height
+                    val h = measured[r * cols + c].height
+                    if (h > rowHeights[r]) rowHeights[r] = h
                 }
             }
             val totalWidth = colWidths.sum()
             val totalHeight = rowHeights.sum()
-            headerHeight = rowHeights[0]
             val tops = IntArray((rowCount - 1).coerceAtLeast(0))
             var accY = rowHeights[0]
             for (r in 1 until rowCount) {
@@ -231,6 +294,12 @@ private fun TableBlock(table: Block.Table, codeSpan: SpanStyle) {
             }
         }
     }
+
+    if (fullWidth) {
+        content()
+    } else {
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { content() }
+    }
 }
 
 @Composable
@@ -244,18 +313,18 @@ private fun CodeBlock(language: String?, code: String) {
             copied = false
         }
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(colors.card, shape)
-            .border(1.dp, colors.line, shape),
+            .border(0.5.dp, colors.line, shape),
     ) {
         DisableSelection {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(colors.sel.copy(alpha = 0.45f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .background(colors.sel.copy(alpha = 0.35f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!language.isNullOrEmpty()) {
@@ -278,13 +347,13 @@ private fun CodeBlock(language: String?, code: String) {
                 )
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.line)
+        HorizontalDivider(thickness = 0.5.dp, color = colors.line)
         Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             Text(
                 code,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp),
                 softWrap = false,
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(12.dp),
             )
         }
     }

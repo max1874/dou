@@ -89,6 +89,32 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 public struct Step: Codable, Hashable, Sendable {
     public var name: String
     public var subject: String
+
+    /// Compact display subject: strips scheme, `www.` and query parameters from URLs so tool timelines stay scannable.
+    public var displaySubject: String {
+        guard subject.hasPrefix("http://") || subject.hasPrefix("https://"),
+              let url = URL(string: subject),
+              let host = url.host()
+        else { return subject }
+        let cleanHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if path.isEmpty { return cleanHost }
+        let combined = "\(cleanHost)/\(path)"
+        return combined.count > 44 ? String(combined.prefix(43)) + "…" : combined
+    }
+
+    /// SF Symbol name representing the tool action for the activity timeline.
+    public var symbolName: String {
+        switch name {
+        case "搜索", "grep", "locate", "find", "查找": "magnifyingglass"
+        case "打开": "globe"
+        case "read", "cite": "doc.text"
+        case "write", "edit": "pencil"
+        case "recall": "clock.arrow.circlepath"
+        case "stop": "stop.circle"
+        default: "sparkles"
+        }
+    }
 }
 
 public struct Citation: Codable, Hashable, Identifiable, Sendable {

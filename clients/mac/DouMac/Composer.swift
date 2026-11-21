@@ -19,35 +19,35 @@ struct Composer: View {
                 }
                 .buttonStyle(.pill)
             }
-            HStack(alignment: .bottom, spacing: 10) {
-                // Nothing to attach yet: the circle holds the place the mockup gives it.
+            HStack(alignment: .bottom, spacing: 8) {
+                // Nothing to attach yet: the icon holds the place for attachments.
                 Image(systemName: "plus")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.sub)
-                    .frame(width: 30, height: 30)
-                    .overlay(Circle().strokeBorder(.line))
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.ink)
+                    .frame(width: 32, height: 32)
                     .accessibilityHidden(true)
                 MessageField(text: $text, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
-                            Text("问 Dou，或者让它记下来…").font(.system(size: 14)).foregroundStyle(.faint).allowsHitTesting(false)
+                            Text("问 Dou").font(.system(size: 15)).foregroundStyle(.faint).allowsHitTesting(false)
                         }
                     }
                     .padding(.vertical, 6)
                 Button(action: send) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.onInk)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(canSend ? .onInk : .surface)
                         .frame(width: 32, height: 32)
-                        .background(.ink, in: .circle)
+                        .background(canSend ? .ink : .faint.opacity(0.38), in: .circle)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("发送")
             }
-            .padding(7)
-            .background(.surface, in: .rect(cornerRadius: 26))
-            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(.line))
-            .shadow(color: .black.opacity(0.05), radius: 5, y: 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(.composer, in: .capsule)
+            .overlay(Capsule().strokeBorder(.line.opacity(0.75), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 3)
         }
         .frame(maxWidth: 680)
         .padding(.horizontal, 28)

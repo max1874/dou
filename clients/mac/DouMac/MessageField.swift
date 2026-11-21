@@ -7,7 +7,7 @@ struct MessageField: NSViewRepresentable {
     @Binding var text: String
     var onSubmit: () -> Void
 
-    private static let font = NSFont.systemFont(ofSize: 14)
+    private static let font = NSFont.systemFont(ofSize: 15)
     private static let maxHeight: CGFloat = 160
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }

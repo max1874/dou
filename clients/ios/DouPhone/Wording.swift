@@ -25,8 +25,9 @@ extension Item {
 extension Step {
     /// The step as a short line, in the words the terminal uses for Dou's tools.
     var label: String {
-        let verb = ["read": "读", "locate": "找", "find": "找", "grep": "搜", "cite": "引用", "write": "写", "edit": "改", "recall": "回想"][name] ?? name
-        return "\(verb) \(subject)"
+        let verb = ["read": "读", "locate": "找", "find": "找", "grep": "搜", "cite": "引用", "write": "写", "edit": "改", "recall": "回想", "stop": "停止"][name] ?? name
+        let target = displaySubject
+        return target.isEmpty ? verb : "\(verb) \(target)"
     }
 }
 

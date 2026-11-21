@@ -22,18 +22,18 @@ data class DouColors(
 )
 
 private val LightColors = DouColors(
-    win = Color(0xFFFFFFFF), line = Color(0xFFECECEE), text = Color(0xFF111111), sub = Color(0xFF77777C),
-    faint = Color(0xFFA8A8AD), sel = Color(0xFFEBEBED), user = Color(0xFF111111), userText = Color.White,
-    chip = Color.White, card = Color(0xFFFAFAFA), accent = Color(0xFF111111), onAccent = Color.White,
-    field = Color.White, ok = Color(0xFF34C759), hl = Color(0xFFFFF1B8),
+    win = Color(0xFFFFFFFF), line = Color(0xFFE5E5E5), text = Color(0xFF0D0D0D), sub = Color(0xFF5D5D5D),
+    faint = Color(0xFF8F8F8F), sel = Color(0xFFEBEBED), user = Color(0xFFF4F4F4), userText = Color(0xFF0D0D0D),
+    chip = Color(0xFFF4F4F4), card = Color(0xFFF9F9F9), accent = Color(0xFF0D0D0D), onAccent = Color.White,
+    field = Color(0xFFFFFFFF), ok = Color(0xFF34C759), hl = Color(0xFFFFF1B8),
 )
 
-// Dark grey, never black.
+// Neutral charcoal dark surface matching iOS & macOS.
 private val DarkColors = DouColors(
-    win = Color(0xFF1E1E1E), line = Color(0xFF3A3A3C), text = Color(0xFFF4F4F5), sub = Color(0xFF98989D),
-    faint = Color(0xFF68686D), sel = Color(0xFF333336), user = Color(0xFFF4F4F5), userText = Color(0xFF111111),
-    chip = Color(0xFF1E1E1E), card = Color(0xFF29292B), accent = Color(0xFFF4F4F5), onAccent = Color(0xFF111111),
-    field = Color(0xFF29292B), ok = Color(0xFF30D158), hl = Color(0xFF4A4020),
+    win = Color(0xFF212121), line = Color(0xFF383838), text = Color(0xFFECECEC), sub = Color(0xFFB4B4B4),
+    faint = Color(0xFF8E8E8E), sel = Color(0xFF333336), user = Color(0xFF2F2F2F), userText = Color(0xFFECECEC),
+    chip = Color(0xFF2F2F2F), card = Color(0xFF2A2A2A), accent = Color(0xFFECECEC), onAccent = Color(0xFF0D0D0D),
+    field = Color(0xFF303030), ok = Color(0xFF30D158), hl = Color(0xFF4A4020),
 )
 
 private val LocalDouColors = staticCompositionLocalOf { LightColors }
@@ -55,14 +55,14 @@ private fun DouColors.scheme(dark: Boolean) = (if (dark) darkColorScheme() else 
     surfaceContainerHigh = if (dark) field else sel, surfaceContainerHighest = sel,
 )
 
-// The mockup's sizes: replies 14/1.62, the rest of the conversation 13/1.5, captions 12 and 11, the app bar's name 18.
+// 15 sp body on 23 sp baseline step, matching iOS & macOS typography.
 private val DouTypography = Typography().run {
     copy(
-        titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 21.6.sp, fontWeight = FontWeight.Medium),
-        bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 22.7.sp),
-        bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 19.5.sp),
-        bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-        labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp),
+        titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+        bodyMedium = TextStyle(fontSize = 14.5.sp, lineHeight = 21.sp),
+        bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp),
+        labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
     )
 }
 

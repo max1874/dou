@@ -49,7 +49,7 @@ struct ConversationView: View {
             }
             Rectangle().fill(.line).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 32) {
                     ForEach(rows) { row in
                         switch row {
                         case .item(let item): ItemView(item: item)
@@ -59,8 +59,8 @@ struct ConversationView: View {
                 }
                 .frame(maxWidth: 680)
                 .padding(.horizontal, 28)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                .padding(.top, 18)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: height, alignment: .bottom)
             }

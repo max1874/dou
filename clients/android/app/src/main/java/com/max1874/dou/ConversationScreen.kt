@@ -99,7 +99,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            HorizontalDivider(thickness = 1.dp, color = colors.line)
+            HorizontalDivider(thickness = 0.5.dp, color = colors.line.copy(alpha = 0.6f))
             Box(Modifier.weight(1f)) {
                 Messages(conversation, { item -> feedback.run { conversation.undo(item) } }, open)
                 if (conversation.items.isEmpty()) {
@@ -129,8 +129,8 @@ private fun Messages(conversation: Conversation, undo: (Item) -> Unit, open: (No
     LazyColumn(
         state = state,
         reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(36.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         items(conversation.items.asReversed(), key = { it.id }) { item ->

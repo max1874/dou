@@ -15,10 +15,38 @@ val Item.Entrance.place: String?
         Item.Entrance.APP, Item.Entrance.SCHEDULE -> null
     }
 
-private val verbs = mapOf("read" to "读", "locate" to "找文件", "find" to "找文件", "grep" to "搜", "cite" to "引用", "write" to "写", "edit" to "改", "recall" to "回想")
+private val verbs = mapOf(
+    "read" to "读",
+    "locate" to "找文件",
+    "find" to "找文件",
+    "grep" to "搜",
+    "cite" to "引用",
+    "write" to "写",
+    "edit" to "改",
+    "recall" to "回想",
+    "stop" to "停止",
+)
+
+val Step.verb get() = verbs[name] ?: name
+
+/** A compact human-readable target: strips URL scheme/www/query and caps overly long paths. */
+val Step.displaySubject: String
+    get() {
+        var text = subject.trim()
+        if (text.isEmpty()) return ""
+        if (text.startsWith("http://") || text.startsWith("https://")) {
+            val uri = runCatching { java.net.URI(text) }.getOrNull()
+            val host = uri?.host?.removePrefix("www.")
+            if (!host.isNullOrEmpty()) {
+                val path = uri.rawPath.orEmpty().trimEnd('/')
+                text = if (path.isEmpty() || path == "/") host else "$host$path"
+            }
+        }
+        return if (text.length > 44) text.take(43) + "…" else text
+    }
 
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
-val Step.label get() = "${verbs[name] ?: name} $subject"
+val Step.label get() = displaySubject.let { if (it.isEmpty()) verb else "$verb $it" }
 
 private val web = setOf("搜索", "打开", "查找")
 

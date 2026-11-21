@@ -2,7 +2,11 @@ import DouKit
 import SwiftUI
 import UIKit
 
-/// A reply's Markdown: paragraphs, headings, GFM tables, nested lists, blockquotes, fenced code and horizontal rules.
+/// Pixel-measured ChatGPT iOS Markdown layout:
+/// - 15pt PingFang SC / SF Pro with 2.5pt lineSpacing (~23.5pt baseline-to-baseline, matching ChatGPT's 23.0–23.8pt)
+/// - 20pt paragraph spacing & 18pt list-item spacing (~2x line height separation, matching ChatGPT's 45.9–47.6pt)
+/// - 10pt list inset, 3.5pt dot, 12pt dot-to-text gap (matching ChatGPT's 32pt dot / 47pt text)
+/// - Headings tightly bound (6pt) to the content below
 struct MarkdownText: View {
     private let blocks: [MarkdownBlock]
 
@@ -22,20 +26,31 @@ private struct MarkdownBlocksView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 blockView(block)
-                    .padding(.top, index == 0 ? 0 : spacing(before: block))
+                    .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func spacing(before block: MarkdownBlock) -> CGFloat {
-        if compact { return 6 }
+    private func spacing(before block: MarkdownBlock, after previous: MarkdownBlock) -> CGFloat {
+        if compact { return 10 }
+        if case .heading = previous {
+            if case .heading = block { return 14 }
+            return 6
+        }
         switch block {
-        case .heading(let level, _): return level <= 2 ? 14 : 10
-        case .table, .code: return 10
-        case .rule: return 10
-        case .blockquote: return 8
-        case .paragraph, .list: return 8
+        case .heading(let level, _):
+            switch level {
+            case 1: return 26
+            case 2: return 22
+            case 3: return 18
+            default: return 16
+            }
+        case .table, .code: return 18
+        case .rule: return 20
+        case .blockquote: return 18
+        case .list: return 18
+        case .paragraph: return 20
         }
     }
 
@@ -47,25 +62,39 @@ private struct MarkdownBlocksView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
             Text(Self.inline(text))
-                .font(.dou(headingSize(level), .semibold))
+                .font(.dou(headingSize(level), level <= 2 ? .bold : .semibold))
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 20) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    let isOrdered = item.marker.first?.isNumber == true
+                    HStack(alignment: .top, spacing: 12) {
                         if let checked = item.checked {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .font(.dou(12))
+                                .font(.dou(13.5))
                                 .foregroundStyle(checked ? Color.ink : .sub)
-                        } else {
+                                .padding(.top, 3)
+                        } else if isOrdered {
                             Text(item.marker)
-                                .foregroundStyle(Color.sub)
+                                .font(.dou(15, .semibold))
+                                .foregroundStyle(Color.ink)
                                 .monospacedDigit()
+                        } else if item.depth == 0 {
+                            Circle()
+                                .fill(Color.ink)
+                                .frame(width: 3.5, height: 3.5)
+                                .padding(.top, 9.5)
+                        } else {
+                            Circle()
+                                .strokeBorder(Color.ink, lineWidth: 1)
+                                .frame(width: 4, height: 4)
+                                .padding(.top, 9.5)
                         }
                         Text(Self.inline(item.text))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.leading, CGFloat(item.depth) * 14)
+                    .padding(.leading, 10 + CGFloat(item.depth) * 18)
                 }
             }
         case .table(let table):
@@ -73,8 +102,8 @@ private struct MarkdownBlocksView: View {
         case .blockquote(let inner):
             MarkdownBlocksView(blocks: inner, compact: true)
                 .foregroundStyle(Color.sub)
-                .padding(.leading, 12)
-                .padding(.vertical, 2)
+                .padding(.leading, 14)
+                .padding(.vertical, 3)
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(Color.line)
@@ -92,10 +121,10 @@ private struct MarkdownBlocksView: View {
 
     private func headingSize(_ level: Int) -> CGFloat {
         switch level {
-        case 1: 18
-        case 2: 16
-        case 3: 15
-        default: 14
+        case 1: 21
+        case 2: 18
+        case 3: 16
+        default: 15
         }
     }
 
@@ -108,8 +137,8 @@ private struct MarkdownBlocksView: View {
         }
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
-                attributed[run.range].font = .dou(13, monospaced: true)
-                attributed[run.range].backgroundColor = Color.line.opacity(0.45)
+                attributed[run.range].font = .dou(13.5, monospaced: true)
+                attributed[run.range].backgroundColor = Color.bubble
             }
             if run.link != nil {
                 attributed[run.range].underlineStyle = .single
@@ -120,56 +149,68 @@ private struct MarkdownBlocksView: View {
     }
 }
 
+/// Editorial borderless table: spans full width for 2–3 columns so rules align edge-to-edge; scrolls horizontally when wider.
 private struct TableBlockView: View {
     let table: MarkdownTable
 
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(Array(table.headers.enumerated()), id: \.offset) { col, header in
-                        cell(header, column: col, isHeader: true)
-                    }
-                }
-                .background(Color.line.opacity(0.35))
+    private var fillsWidth: Bool { table.headers.count <= 3 }
 
-                if !table.rows.isEmpty {
+    var body: some View {
+        if fillsWidth {
+            grid.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                grid
+            }
+        }
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(table.headers.enumerated()), id: \.offset) { col, header in
+                    cell(header, column: col, isHeader: true)
+                }
+            }
+
+            if !table.rows.isEmpty {
+                Rectangle()
+                    .fill(Color.line)
+                    .frame(height: 1)
+                    .gridCellUnsizedAxes(.horizontal)
+            }
+
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+                if rowIndex > 0 {
                     Rectangle()
-                        .fill(Color.line)
-                        .frame(height: 1)
+                        .fill(Color.line.opacity(0.55))
+                        .frame(height: 0.75)
                         .gridCellUnsizedAxes(.horizontal)
                 }
-
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                    if rowIndex > 0 {
-                        Rectangle()
-                            .fill(Color.line.opacity(0.6))
-                            .frame(height: 1)
-                            .gridCellUnsizedAxes(.horizontal)
-                    }
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { col, value in
-                            cell(value, column: col, isHeader: false)
-                        }
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { col, value in
+                        cell(value, column: col, isHeader: false)
                     }
                 }
             }
-            .background(Color.canvas)
-            .clipShape(.rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
         }
+        .padding(.vertical, 2)
     }
 
     private func cell(_ text: String, column: Int, isHeader: Bool) -> some View {
         let alignment = column < table.alignments.count ? table.alignments[column] : .leading
+        let isFirst = column == 0
+        let isLast = column == table.headers.count - 1
         return Text(MarkdownBlocksView.inline(text))
-            .font(.dou(isHeader ? 12.5 : 13, isHeader ? .semibold : .regular))
-            .lineSpacing(3)
+            .font(.dou(isHeader ? 13 : 14.5, isHeader ? .semibold : .regular))
+            .foregroundStyle(isHeader ? Color.sub : .ink)
+            .lineSpacing(2.5)
             .multilineTextAlignment(textAlignment(alignment))
-            .frame(maxWidth: 220, alignment: frameAlignment(alignment))
+            .frame(maxWidth: fillsWidth ? (isFirst ? .infinity : nil) : 200, alignment: frameAlignment(alignment))
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.leading, isFirst ? 0 : 16)
+            .padding(.trailing, isLast ? 0 : 12)
+            .padding(.vertical, isHeader ? 9 : 11)
             .gridColumnAlignment(horizontalAlignment(alignment))
     }
 
@@ -208,7 +249,7 @@ private struct CodeBlockView: View {
             HStack(spacing: 8) {
                 if let language, !language.isEmpty {
                     Text(language)
-                        .font(.dou(11, .medium, monospaced: true))
+                        .font(.dou(12, .medium, monospaced: true))
                         .foregroundStyle(Color.sub)
                 }
                 Spacer(minLength: 0)
@@ -224,29 +265,27 @@ private struct CodeBlockView: View {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         Text(copied ? "已复制" : "复制")
                     }
-                    .font(.dou(11))
+                    .font(.dou(12))
                     .foregroundStyle(copied ? Color.ok : .sub)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("复制代码")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.line.opacity(0.35))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
 
-            Rectangle().fill(Color.line).frame(height: 1)
+            Rectangle().fill(Color.line.opacity(0.7)).frame(height: 0.75)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code)
-                    .font(.dou(12.5, monospaced: true))
+                    .font(.dou(13, monospaced: true))
                     .lineSpacing(4)
                     .fixedSize(horizontal: true, vertical: true)
-                    .padding(10)
+                    .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(Color.card)
-        .clipShape(.rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
+        .background(Color.card, in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.line.opacity(0.65), lineWidth: 0.75) }
     }
 }

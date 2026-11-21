@@ -13,7 +13,7 @@ struct ItemView: View {
             // A scheduled message that was sent, or a job changed from an app, already worded by the service.
             EventLine(text: item.entrance == .schedule ? "定时提醒 · \(item.text) · \(item.at.short)" : item.text)
         } else {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 28) {
                 // Only Max's own messages sit in a bubble; a scheduled job's message came from the program.
                 if item.entrance == .schedule {
                     EventLine(text: "\(item.prompt) · \(item.at.short)")
@@ -35,31 +35,34 @@ private struct PromptBubble: View {
         VStack(alignment: .trailing, spacing: 6) {
             if let place = item.entrance.place {
                 Text("\(place) · \(item.at.short)")
-                    .font(.dou(11))
+                    .font(.dou(11.5))
                     .foregroundStyle(Color.faint)
+                    .padding(.trailing, 4)
             }
             if let quote = item.quote {
                 Text(quote.line)
-                    .font(.dou(12))
+                    .font(.dou(12.5))
                     .foregroundStyle(Color.sub)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .padding(.trailing, 4)
             }
             if !item.ownImages.isEmpty {
                 MessageImages(names: item.ownImages)
             }
             if !item.prompt.isEmpty {
                 Text(item.prompt)
-                    .font(.dou(13))
-                    .foregroundStyle(Color.onInk)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Color.ink, in: .rect(cornerRadius: 18))
+                    .font(.dou(15))
+                    .lineSpacing(2.5)
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Color.bubble, in: .rect(cornerRadius: 21))
                     .textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 64)
+        .padding(.leading, 48)
     }
 }
 
@@ -87,9 +90,8 @@ private struct MessageImageThumbnail: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: 200, maxHeight: 160)
-                    .clipShape(.rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line) }
+                    .frame(maxWidth: 190, maxHeight: 190)
+                    .clipShape(.rect(cornerRadius: 18))
             } else if failed {
                 Label("图片不可用", systemImage: "photo")
                     .font(.dou(12))
@@ -119,34 +121,37 @@ private struct MessageImageThumbnail: View {
 private struct ReplyView: View {
     let item: Item
     let open: (NoteReference) -> Void
+    @State private var copied = false
+    @State private var showingSources = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if item.isInConversation {
-                Thinking(step: item.steps.last)
+                Thinking(steps: item.steps)
             } else if item.status == .running {
-                Label { Text("在后台进行") } icon: { ProgressView().controlSize(.mini) }
-                    .font(.dou(12))
-                    .foregroundStyle(Color.faint)
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.mini)
+                    Text("在后台进行")
+                }
+                .font(.dou(13.5))
+                .foregroundStyle(Color.sub)
             } else if !item.steps.isEmpty {
                 StepsLine(item: item)
             }
             if let state {
-                Text(state).font(.dou(12)).foregroundStyle(Color.faint)
+                Text(state).font(.dou(13)).foregroundStyle(Color.sub)
             }
             if !item.text.isEmpty {
                 MarkdownText(item.text)
-                    .font(.dou(14))
+                    .font(.dou(15))
                     .lineSpacing(4)
                     .foregroundStyle(item.status == .unfinished ? Color.sub : .ink)
                     .textSelection(.enabled)
                     .contextMenu {
-                        Button("复制回复", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = item.text
-                        }
+                        Button("复制回复", systemImage: "doc.on.doc", action: copy)
                     }
             }
-            if !item.citations.isEmpty || !item.links.isEmpty {
+            if !item.citations.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(Array(item.citations.enumerated()), id: \.element.id) { index, citation in
                         // A citation of the same note as the one before it shows only its line, as ":36".
@@ -155,10 +160,42 @@ private struct ReplyView: View {
                             open(NoteReference(path: citation.path, line: citation.line))
                         }
                     }
-                    ForEach(item.links) { LinkCapsule(link: $0) }
                 }
-                .padding(.top, 2)
+                .padding(.top, 6)
             }
+            if (item.status == .done && !item.text.isEmpty) || !item.links.isEmpty {
+                HStack(spacing: 14) {
+                    if item.status == .done && !item.text.isEmpty {
+                        Button(action: copy) {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .font(.dou(14.5, .light))
+                                .foregroundStyle(copied ? Color.ok : Color.sub)
+                                .frame(width: 24, height: 24, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("复制回复")
+                    }
+                    if !item.links.isEmpty {
+                        SourcesPill(links: item.links) { showingSources = true }
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+        .sheet(isPresented: $showingSources) {
+            SourcesSheet(links: item.links)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Color.canvas)
+        }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = item.text
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
         }
     }
 
@@ -173,55 +210,190 @@ private struct ReplyView: View {
     }
 }
 
-/// The task Dou is working on in the conversation: the logo, three dots, and its last step.
+/// Live tool/thinking status (ChatGPT style): clean pulsing indicator + current step, expandable when multiple steps ran.
 private struct Thinking: View {
-    let step: Step?
+    let steps: [Step]
+    @State private var expanded = false
+
+    private var current: Step? { steps.last }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Logo(size: 26)
-            TimelineView(.periodic(from: .now, by: 0.35)) { context in
-                let lit = Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 3
-                HStack(spacing: 3) {
-                    ForEach(0..<3) { Circle().frame(width: 5, height: 5).opacity($0 == lit ? 1 : 0.45) }
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                if steps.count > 1 { withAnimation(.snappy) { expanded.toggle() } }
+            } label: {
+                HStack(spacing: 8) {
+                    TimelineView(.periodic(from: .now, by: 0.7)) { context in
+                        let pulse = Int(context.date.timeIntervalSinceReferenceDate / 0.7).isMultiple(of: 2)
+                        Circle()
+                            .fill(Color.ink)
+                            .frame(width: 8, height: 8)
+                            .opacity(pulse ? 0.9 : 0.3)
+                            .animation(.easeInOut(duration: 0.6), value: pulse)
+                    }
+                    Text(current?.label ?? "正在思考…")
+                        .lineLimit(1)
+                    if steps.count > 1 {
+                        Image(systemName: "chevron.right")
+                            .font(.dou(10, .semibold))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                    }
                 }
+                .contentShape(.rect)
             }
-            if let step { Text(step.label).lineLimit(1) }
+            .buttonStyle(.plain)
+            if expanded && steps.count > 1 {
+                StepTimeline(steps: steps)
+            }
         }
-        .font(.dou(12))
-        .foregroundStyle(Color.faint)
+        .font(.dou(13.5))
+        .foregroundStyle(Color.sub)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(step.map { "Dou 正在\($0.label)" } ?? "Dou 正在想")
+        .accessibilityLabel(current.map { "Dou 正在\($0.label)" } ?? "Dou 正在思考")
     }
 }
 
-/// The steps of a finished task, folded into one line that opens them.
+/// The steps of a finished task, folded into one line with a trailing chevron (ChatGPT "Thought / Searched ›" style).
 private struct StepsLine: View {
     let item: Item
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             Button {
                 withAnimation(.snappy) { expanded.toggle() }
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrowtriangle.right.fill")
-                        .font(.system(size: 6))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                HStack(spacing: 4) {
                     Text(item.lookups)
+                    Image(systemName: "chevron.right")
+                        .font(.dou(10, .semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             if expanded {
-                ForEach(Array(item.steps.enumerated()), id: \.offset) { _, step in
-                    Text(step.label).lineLimit(2).padding(.leading, 11)
+                StepTimeline(steps: item.steps)
+            }
+        }
+        .font(.dou(13.5))
+        .foregroundStyle(Color.sub)
+        .padding(.bottom, 2)
+    }
+}
+
+/// Vertical activity timeline for tool calls: clean hairline rail + semantic icons + compact subjects.
+private struct StepTimeline: View {
+    let steps: [Step]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                HStack(spacing: 8) {
+                    Image(systemName: step.symbolName)
+                        .font(.dou(11))
+                        .foregroundStyle(Color.faint)
+                        .frame(width: 14)
+                    Text(step.label)
+                        .font(.dou(12.5))
+                        .foregroundStyle(Color.sub)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
         }
-        .font(.dou(12))
-        .foregroundStyle(Color.faint)
+        .padding(.leading, 12)
+        .padding(.vertical, 2)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.line)
+                .frame(width: 1.5)
+                .padding(.leading, 3)
+        }
+    }
+}
+
+/// Compact ChatGPT-style "Sources" capsule sitting inline on the reply action row.
+private struct SourcesPill: View {
+    let links: [WebLink]
+    let action: () -> Void
+
+    private var label: String {
+        guard let first = links.first else { return "来源" }
+        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个来源"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "globe")
+                    .font(.dou(11.5))
+                    .foregroundStyle(Color.sub)
+                Text(label)
+                    .font(.dou(12.5, .medium))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Color.bubble, in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("查看 \(links.count) 个网页来源")
+    }
+}
+
+/// Native bottom sheet listing every cited webpage with its full title and domain (ChatGPT Sources drawer).
+private struct SourcesSheet: View {
+    let links: [WebLink]
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(links) { link in
+                    Button {
+                        if let url = URL(string: link.url) { openURL(url) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "globe")
+                                .font(.dou(14))
+                                .foregroundStyle(Color.sub)
+                                .frame(width: 28, height: 28)
+                                .background(Color.bubble, in: .circle)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(link.title.isEmpty ? link.site : link.title)
+                                    .font(.dou(14.5, .medium))
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(2)
+                                Text(link.site)
+                                    .font(.dou(12.5))
+                                    .foregroundStyle(Color.sub)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrow.up.right")
+                                .font(.dou(11, .medium))
+                                .foregroundStyle(Color.faint)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .listRowBackground(Color.canvas)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.canvas)
+            .navigationTitle("来源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+        }
     }
 }
 
@@ -235,41 +407,17 @@ private struct CitationCapsule: View {
     var body: some View {
         Button(action: action) {
             Text(verbatim: short ? ":\(citation.line)" : "\(citation.path.fileName):\(citation.line)")
-                .font(.dou(12))
+                .font(.dou(12.5, .medium))
                 .foregroundStyle(Color.ink)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(Color.canvas, in: .capsule)
-                .overlay(Capsule().strokeBorder(first ? Color.ink : .line))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(Color.bubble, in: .capsule)
+                .overlay { if first { Capsule().strokeBorder(Color.ink.opacity(0.35), lineWidth: 0.75) } }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(citation.path) 第 \(citation.line) 行")
         .accessibilityHint(citation.quote)
-    }
-}
-
-/// A web page the answer cites, as its site; it opens in the browser.
-private struct LinkCapsule: View {
-    let link: WebLink
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Button {
-            if let url = URL(string: link.url) { openURL(url) }
-        } label: {
-            Label(link.site, systemImage: "globe")
-                .font(.dou(12))
-                .foregroundStyle(Color.ink)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(Color.canvas, in: .capsule)
-                .overlay(Capsule().strokeBorder(Color.line))
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("网页 \(link.title)")
-        .accessibilityHint(link.url)
     }
 }
 

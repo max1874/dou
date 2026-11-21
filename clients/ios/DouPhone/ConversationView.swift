@@ -33,23 +33,38 @@ struct ConversationView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 36) {
                     ForEach(conversation.items) { item in
                         ItemView(item: item) { sheet = .note($0) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 22)
+                .padding(.top, 20)
+                .padding(.bottom, 20)
             }
             // Opens at the newest message and stays there while a reply streams in.
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { Color.canvas.ignoresSafeArea() }
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.canvas, location: 0),
+                        .init(color: Color.canvas, location: 0.74),
+                        .init(color: Color.canvas.opacity(0), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 118)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+            }
             .overlay { placeholder }
             .safeAreaBar(edge: .bottom) { Composer() }
-            .navigationTitle("Dou")
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .navigationDestination(for: Screen.self) { screen in
@@ -91,25 +106,11 @@ struct ConversationView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button("连接", systemImage: "gearshape") { sheet = .account }
+            Button("连接", systemImage: "line.3.horizontal") { sheet = .account }
         }
-        ToolbarItem(placement: .principal) {
-            VStack(spacing: 2) {
-                HStack(spacing: 6) {
-                    Logo(size: 26, online: conversation.connection == .online)
-                    Text("Dou").font(.dou(15, .semibold))
-                }
-                Text(status).font(.dou(11)).foregroundStyle(Color.sub)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
             Button("后台任务", systemImage: "list.bullet.rectangle") { sheet = .tasks }
                 .badge(conversation.tasks.count(where: \.isActive))
-        }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) {
             NavigationLink(value: Screen.schedule) {
                 Label("定时任务", systemImage: "clock")
             }

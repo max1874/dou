@@ -11,16 +11,18 @@ private enum Palette {
         })
     }
 
-    static let surface = pair(0xffffff, 0x1e1e1e)
-    static let sidePanel = pair(0xf7f7f8, 0x262628)
-    static let line = pair(0xececee, 0x3a3a3c)
-    static let ink = pair(0x111111, 0xf4f4f5)
-    static let onInk = pair(0xffffff, 0x111111)
-    static let sub = pair(0x77777c, 0x98989d)
-    static let faint = pair(0xa8a8ad, 0x68686d)
-    static let selected = pair(0xebebed, 0x333336)
-    static let card = pair(0xfafafa, 0x29292b)
-    static let field = pair(0xffffff, 0x29292b)
+    static let surface = pair(0xffffff, 0x212121)
+    static let sidePanel = pair(0xf7f7f8, 0x181818)
+    static let line = pair(0xe5e5e5, 0x383838)
+    static let ink = pair(0x0d0d0d, 0xececec)
+    static let onInk = pair(0xffffff, 0x0d0d0d)
+    static let sub = pair(0x5d5d5d, 0xb4b4b4)
+    static let faint = pair(0x8f8f8f, 0x8e8e8e)
+    static let bubble = pair(0xf4f4f4, 0x2f2f2f)
+    static let composer = pair(0xffffff, 0x303030)
+    static let selected = pair(0xececee, 0x2e2e30)
+    static let card = pair(0xf9f9f9, 0x2a2a2a)
+    static let field = pair(0xffffff, 0x2a2a2a)
     static let marked = pair(0xfff1b8, 0x4a4020)
     static let ok = pair(0x34c759, 0x30d158)
 }
@@ -30,11 +32,13 @@ extension ShapeStyle where Self == Color {
     static var surface: Color { Palette.surface }
     static var sidePanel: Color { Palette.sidePanel }
     static var line: Color { Palette.line }
-    /// Text, Max's bubble and the primary buttons.
+    /// Text and primary buttons.
     static var ink: Color { Palette.ink }
     static var onInk: Color { Palette.onInk }
     static var sub: Color { Palette.sub }
     static var faint: Color { Palette.faint }
+    static var bubble: Color { Palette.bubble }
+    static var composer: Color { Palette.composer }
     static var selected: Color { Palette.selected }
     static var card: Color { Palette.card }
     static var field: Color { Palette.field }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -80,7 +81,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
         }
     }
 
-    Column(modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shown = feedback.line
         val connection = conversation.connection
         if (shown != null) {
@@ -93,20 +94,20 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
                 Pill("停止", icon = R.drawable.ic_stop) { feedback.run { conversation.stop(item) } }
             }
         }
-        val shape = RoundedCornerShape(26.dp)
+        val canSend = text.isNotBlank() && conversation.client != null
+        val shape = RoundedCornerShape(24.dp)
         Row(
             Modifier.fillMaxWidth()
-                .shadow(6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.05f))
-                .background(colors.win, shape)
-                .border(1.dp, colors.line, shape)
-                .padding(7.dp),
+                .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+                .background(colors.field, shape)
+                .border(0.5.dp, colors.line.copy(alpha = 0.7f), shape)
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 14 sp on a 20 sp line, padded to the send button's 32 dp.
             val fieldStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
             // The mockup's ＋ has nothing behind it yet, so it is drawn and does nothing.
-            Box(Modifier.padding(bottom = 1.dp).size(30.dp).border(1.dp, colors.line, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(bottom = 5.dp).size(22.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = colors.sub, modifier = Modifier.size(18.dp))
             }
             BasicTextField(
@@ -120,7 +121,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
                 decorationBox = { field ->
                     Box {
                         if (text.isEmpty()) {
-                            Text("问 Dou，或者让它记下来…", style = fieldStyle, color = colors.faint, maxLines = 1)
+                            Text("问 Dou", style = fieldStyle, color = colors.faint, maxLines = 1)
                         }
                         field()
                     }
@@ -128,11 +129,12 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
             )
             Box(
                 Modifier.size(32.dp)
+                    .alpha(if (canSend) 1f else 0.25f)
                     .background(colors.accent, CircleShape)
-                    .clickable(enabled = text.isNotBlank() && conversation.client != null, role = Role.Button, onClickLabel = "发送", onClick = ::send),
+                    .clickable(enabled = canSend, role = Role.Button, onClickLabel = "发送", onClick = ::send),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = "发送", tint = colors.onAccent, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = "发送", tint = colors.onAccent, modifier = Modifier.size(16.dp))
             }
         }
     }

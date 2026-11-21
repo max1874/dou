@@ -14,6 +14,8 @@ struct Composer: View {
         case error(String)
     }
 
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var body: some View {
         VStack(spacing: 8) {
             if let line { lineView(line) } else if case .offline(let reason) = conversation.connection {
@@ -23,33 +25,32 @@ struct Composer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let current = conversation.current { controls(current) }
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 8) {
                 // The mockup's ＋ has nothing to offer yet, so it is drawn but does nothing.
                 Image(systemName: "plus")
-                    .font(.dou(15))
-                    .foregroundStyle(Color.sub)
-                    .frame(width: 30, height: 30)
-                    .overlay { Circle().strokeBorder(Color.line) }
+                    .font(.dou(16, .medium))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 32, height: 32)
                     .accessibilityHidden(true)
-                TextField("消息", text: $text, prompt: Text("问 Dou，或者让它记下来…").foregroundStyle(Color.faint), axis: .vertical)
-                    .font(.dou(14))
+                TextField("消息", text: $text, prompt: Text("问 Dou").foregroundStyle(Color.faint), axis: .vertical)
+                    .font(.dou(15))
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
                 Button { Task { await send() } } label: {
                     Image(systemName: "arrow.up")
-                        .font(.dou(16, .semibold))
-                        .foregroundStyle(Color.onInk)
+                        .font(.dou(15, .semibold))
+                        .foregroundStyle(hasText ? Color.onInk : Color.canvas)
                         .frame(width: 32, height: 32)
-                        .background(Color.ink, in: .circle)
+                        .background(hasText ? Color.ink : Color.faint.opacity(0.38), in: .circle)
                 }
                 .accessibilityLabel("发送")
             }
-            .padding(7)
-            .background(Color.canvas, in: .rect(cornerRadius: 26))
-            .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.line) }
-            .shadow(color: .black.opacity(0.05), radius: 5, y: 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.composer, in: .capsule)
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 22)
         .padding(.vertical, 8)
     }
 

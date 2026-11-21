@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// Mockup v2's colours (`~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html`): monochrome ink on white, and in dark mode a lifted grey
-/// rather than pure black, which Max asked to avoid.
+/// ChatGPT iOS neutral monochrome palette: pure white in light mode, warm charcoal #212121 in dark mode.
 extension Color {
-    static let canvas = Color(light: 0xffffff, dark: 0x1e1e1e)
-    static let line = Color(light: 0xececee, dark: 0x3a3a3c)
-    static let ink = Color(light: 0x111111, dark: 0xf4f4f5)
-    static let onInk = Color(light: 0xffffff, dark: 0x111111)
-    static let sub = Color(light: 0x77777c, dark: 0x98989d)
-    static let faint = Color(light: 0xa8a8ad, dark: 0x68686d)
-    static let card = Color(light: 0xfafafa, dark: 0x29292b)
-    static let field = Color(light: 0xffffff, dark: 0x29292b)
+    static let canvas = Color(light: 0xffffff, dark: 0x212121)
+    static let line = Color(light: 0xe5e5e5, dark: 0x383838)
+    static let ink = Color(light: 0x0d0d0d, dark: 0xececec)
+    static let onInk = Color(light: 0xffffff, dark: 0x0d0d0d)
+    static let sub = Color(light: 0x5d5d5d, dark: 0xb4b4b4)
+    static let faint = Color(light: 0x8f8f8f, dark: 0x8e8e8e)
+    static let bubble = Color(light: 0xf4f4f4, dark: 0x2f2f2f)
+    static let composer = Color(light: 0xffffff, dark: 0x303030)
+    static let card = Color(light: 0xf9f9f9, dark: 0x2a2a2a)
+    static let field = Color(light: 0xffffff, dark: 0x2a2a2a)
     static let ok = Color(light: 0x34c759, dark: 0x30d158)
 
     private init(light: UInt32, dark: UInt32) {
@@ -22,23 +23,22 @@ extension Color {
 }
 
 extension Font {
-    /// The mockup's size in points at the default text size, scaled with Dynamic Type.
-    static func dou(_ size: CGFloat, _ weight: UIFont.Weight = .regular, monospaced: Bool = false) -> Font {
-        let font = monospaced ? UIFont.monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
-        return Font(UIFontMetrics.default.scaledFont(for: font))
+    /// Native SwiftUI system font (SF Pro + PingFang SC optical metrics).
+    static func dou(_ size: CGFloat, _ weight: Font.Weight = .regular, monospaced: Bool = false) -> Font {
+        .system(size: size, weight: weight, design: monospaced ? .monospaced : .default)
     }
 }
 
-/// The mockup's pill button: outlined on the background, or filled with ink for the primary action.
+/// Small pill button: outlined on the background, or filled with ink for the primary action.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.dou(12, .medium))
+            .font(.dou(12.5, .medium))
             .foregroundStyle(primary ? Color.onInk : .ink)
             .padding(.horizontal, 13)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .background(primary ? Color.ink : .canvas, in: .capsule)
             .overlay { if !primary { Capsule().strokeBorder(Color.line) } }
             .opacity(configuration.isPressed ? 0.6 : 1)
@@ -51,7 +51,7 @@ extension ButtonStyle where Self == PillButtonStyle {
     static var primaryPill: PillButtonStyle { PillButtonStyle(primary: true) }
 }
 
-/// Dou's logo in a circle, with a green dot while Dou is online. It appears only in the title bar and as the thinking indicator.
+/// Dou's logo in a circle, with a green dot while Dou is online.
 struct Logo: View {
     var size: CGFloat
     var online = false

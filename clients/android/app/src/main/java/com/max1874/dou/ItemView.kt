@@ -1,14 +1,15 @@
 package com.max1874.dou
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,22 +20,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +61,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -62,22 +71,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** A note to show, at a line when one is cited. */
 data class NoteReference(val path: String, val line: Int? = null)
 
 /**
- * One entry of the conversation, its parts 16 dp apart as in the mockup: Max's message in a bubble, Dou's reply beneath
- * it without one, the event lines its changes caused, and the card for the notes it changed. Notices and a scheduled
- * job's message were not Max's, so they are centred event lines.
+ * One entry of the conversation: Max's message in a soft-grey pill, Dou's reply beneath it without one,
+ * inline action row (copy + compact Sources pill), note citations, event lines, and the change card.
  */
 @Composable
 fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit, loadImage: suspend (String) -> ByteArray? = { null }) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         if (item.kind == Item.Kind.NOTICE) {
-            // A reminder the schedule sent, or a job an app paused, resumed or deleted, worded by the service.
             EventLine(if (item.entrance == Item.Entrance.SCHEDULE) "定时提醒 · ${item.text} · ${item.at.short()}" else item.text)
         } else {
             if (item.entrance == Item.Entrance.SCHEDULE) EventLine("${item.prompt} · ${item.at.short()}") else Prompt(item, loadImage)
@@ -95,12 +104,19 @@ private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
             Text("$place · ${item.at.short()}", style = MaterialTheme.typography.labelSmall, color = Dou.colors.faint)
         }
         item.quote?.let { quote ->
-            Text(quote.line, style = MaterialTheme.typography.labelMedium, color = Dou.colors.sub, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.78f), textAlign = TextAlign.End)
+            Text(
+                quote.line,
+                style = MaterialTheme.typography.bodySmall,
+                color = Dou.colors.sub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.82f),
+                textAlign = TextAlign.End,
+            )
         }
         if (item.ownImages.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(0.78f),
+                modifier = Modifier.fillMaxWidth(0.82f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -110,15 +126,15 @@ private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
             }
         }
         if (item.prompt.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth(0.78f), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.fillMaxWidth(0.82f), contentAlignment = Alignment.CenterEnd) {
                 SelectionContainer {
                     Text(
                         item.prompt,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                         color = Dou.colors.userText,
                         modifier = Modifier
-                            .background(Dou.colors.user, RoundedCornerShape(18.dp))
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                            .background(Dou.colors.user, RoundedCornerShape(21.dp))
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                     )
                 }
             }
@@ -150,7 +166,7 @@ private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> B
                 .widthIn(max = 200.dp)
                 .heightIn(max = 160.dp)
                 .clip(shape)
-                .border(1.dp, Dou.colors.line, shape),
+                .border(0.5.dp, Dou.colors.line, shape),
         )
         failed -> Text(
             "图片不可用",
@@ -158,13 +174,13 @@ private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> B
             color = Dou.colors.sub,
             modifier = Modifier
                 .background(Dou.colors.card, RoundedCornerShape(10.dp))
-                .border(1.dp, Dou.colors.line, RoundedCornerShape(10.dp))
+                .border(0.5.dp, Dou.colors.line, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         )
         else -> Box(
             Modifier.size(110.dp, 84.dp)
                 .background(Dou.colors.card, shape)
-                .border(1.dp, Dou.colors.line, shape),
+                .border(0.5.dp, Dou.colors.line, shape),
             contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Dou.colors.sub)
@@ -183,89 +199,285 @@ private fun Reply(item: Item, open: (NoteReference) -> Unit) {
         if (item.text.isNotEmpty()) {
             val unfinished = item.status == Item.Status.UNFINISHED
             CompositionLocalProvider(LocalContentColor provides if (unfinished) Dou.colors.sub else Dou.colors.text) {
-                SelectionContainer { Markdown(if (unfinished) "未完成：${item.text}" else item.text, Modifier.padding(top = 6.dp)) }
+                SelectionContainer {
+                    Markdown(
+                        if (unfinished) "未完成：${item.text}" else item.text,
+                        Modifier.padding(top = if (item.steps.isNotEmpty() || item.status == Item.Status.RUNNING) 10.dp else 0.dp),
+                    )
+                }
             }
         }
-        if (item.status == Item.Status.STOPPED) Faint("已停止", Modifier.padding(top = 6.dp))
-        if (item.citations.isNotEmpty() || item.links.isNotEmpty()) Citations(item.citations, item.links, open)
-    }
-}
-
-/** While Dou works on a task: the small logo, three dots and what it is doing now. */
-@Composable
-private fun Thinking(item: Item) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Logo(26.dp)
-        Dots()
-        Faint(if (item.background) "已转到后台" else item.steps.lastOrNull()?.label ?: "正在想…", maxLines = 1)
-    }
-}
-
-@Composable
-private fun Dots() {
-    val phase by rememberInfiniteTransition(label = "dots")
-        .animateFloat(0f, 3f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "phase")
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        repeat(3) { index ->
-            Box(Modifier.size(5.dp).alpha(if (phase.toInt() == index) 1f else 0.4f).background(Dou.colors.faint, CircleShape))
+        if (item.status == Item.Status.STOPPED) Faint("已停止", Modifier.padding(top = 8.dp))
+        if (item.citations.isNotEmpty()) NoteCitations(item.citations, open)
+        if ((item.text.isNotEmpty() && item.status != Item.Status.RUNNING) || item.links.isNotEmpty()) {
+            ReplyFooter(item)
         }
     }
 }
 
-/** A finished task's tool steps, folded into "▸ 查了 N 处笔记 · 13.7 s" that opens them. */
+/** While Dou works on a task: pulsing dot + live tool step, expandable to see steps so far. */
+@Composable
+private fun Thinking(item: Item) {
+    var expanded by rememberSaveable(item.id + ":live") { mutableStateOf(false) }
+    val pulse by rememberInfiniteTransition(label = "pulse")
+        .animateFloat(0.28f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
+    val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "liveChevron")
+    val headline = if (item.background) "已转到后台" else item.steps.lastOrNull()?.label ?: "正在思考…"
+    val canExpand = item.steps.size > 1
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.clickable(enabled = canExpand) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(7.dp).alpha(pulse).background(Dou.colors.sub, CircleShape))
+            Text(
+                headline,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = Dou.colors.sub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (canExpand) {
+                Icon(
+                    painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = Dou.colors.faint,
+                    modifier = Modifier.size(13.dp).rotate(angle),
+                )
+            }
+        }
+        AnimatedVisibility(expanded && canExpand) {
+            StepTimeline(item.steps)
+        }
+    }
+}
+
+/** A finished task's tool steps, folded into "搜了 2 次网页 · … ›" that opens a clean vertical timeline. */
 @Composable
 private fun Steps(item: Item) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "triangle")
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "stepsChevron")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.clickable { expanded = !expanded }.semantics { contentDescription = "${item.stepsLine}，${if (expanded) "收起" else "展开"}" },
+            Modifier.clickable { expanded = !expanded }
+                .semantics { contentDescription = "${item.stepsLine}，${if (expanded) "收起" else "展开"}" },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_arrow_right), null, tint = Dou.colors.faint, modifier = Modifier.size(12.dp).rotate(angle))
-            Faint(item.stepsLine)
+            Text(
+                item.stepsLine,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = Dou.colors.sub,
+            )
+            Icon(
+                painterResource(R.drawable.ic_arrow_right),
+                contentDescription = null,
+                tint = Dou.colors.faint,
+                modifier = Modifier.size(13.dp).rotate(angle),
+            )
         }
         AnimatedVisibility(expanded) {
-            Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (step in item.steps) Faint(step.label, maxLines = 2)
+            StepTimeline(item.steps)
+        }
+    }
+}
+
+@Composable
+private fun StepTimeline(steps: List<Step>) {
+    Row(
+        Modifier.padding(start = 3.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.width(1.5.dp).height((steps.size * 24).dp.coerceAtLeast(16.dp)).background(Dou.colors.line, CircleShape))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (step in steps) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StepIcon(step.name)
+                    Text(
+                        step.verb,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = Dou.colors.sub,
+                    )
+                    val subject = step.displaySubject
+                    if (subject.isNotEmpty()) {
+                        Text(
+                            subject,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Dou.colors.faint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** The quoted sources as capsules that open the note at the line, the first outlined in ink; then the web pages the
- * answer cites, as their sites, opening the browser. */
 @Composable
-private fun Citations(citations: List<Citation>, links: List<WebLink>, open: (NoteReference) -> Unit) {
-    val uris = LocalUriHandler.current
-    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        citations.forEachIndexed { index, citation ->
-            // A citation from the same note as the one before it shows only its line.
-            val samePath = index > 0 && citations[index - 1].path == citation.path
-            Chip(
-                if (samePath) ":${citation.line}" else "${citation.path.fileName}:${citation.line}",
-                "引用 ${citation.path} 第 ${citation.line} 行：${citation.quote}",
-                outlined = index == 0,
-            ) { open(NoteReference(citation.path, citation.line)) }
-        }
-        for (link in links) Chip(link.site, "网页 ${link.title}", icon = R.drawable.ic_globe) { runCatching { uris.openUri(link.url) } }
+private fun StepIcon(name: String) {
+    val tint = Dou.colors.faint
+    when (name) {
+        "搜索", "grep", "find", "locate", "查找" -> Icon(Icons.Outlined.Search, null, tint = tint, modifier = Modifier.size(13.dp))
+        "打开" -> Icon(painterResource(R.drawable.ic_globe), null, tint = tint, modifier = Modifier.size(13.dp))
+        "write", "edit" -> Icon(Icons.Outlined.Edit, null, tint = tint, modifier = Modifier.size(13.dp))
+        "stop" -> Icon(painterResource(R.drawable.ic_stop), null, tint = tint, modifier = Modifier.size(13.dp))
+        else -> Box(Modifier.padding(horizontal = 4.dp).size(5.dp).background(tint, CircleShape))
     }
 }
 
+/** Inline action row under a reply: Copy + compact ChatGPT-style Sources pill opening a bottom sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Chip(label: String, description: String, outlined: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = Dou.colors.chip,
-            border = BorderStroke(1.dp, if (outlined) Dou.colors.text else Dou.colors.line),
-            modifier = Modifier.semantics { contentDescription = description },
+private fun ReplyFooter(item: Item) {
+    val context = LocalContext.current
+    val uris = LocalUriHandler.current
+    var copied by remember { mutableStateOf(false) }
+    var showSources by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    Row(
+        Modifier.padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (item.text.isNotEmpty() && item.status != Item.Status.RUNNING) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("reply", item.text))
+                            copied = true
+                        }
+                        .padding(4.dp)
+                        .semantics { contentDescription = if (copied) "已复制" else "复制回答" },
+                ) {
+                    if (copied) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = Dou.colors.ok, modifier = Modifier.size(16.dp))
+                    } else {
+                        Icon(painterResource(R.drawable.ic_copy), contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+        if (item.links.isNotEmpty()) {
+            val first = item.links.first()
+            val label = if (item.links.size == 1) first.site else "${first.site} 等 ${item.links.size} 个来源"
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Surface(
+                    onClick = { showSources = true },
+                    shape = CircleShape,
+                    color = Dou.colors.chip,
+                    modifier = Modifier.semantics { contentDescription = "查看 $label" },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_globe), contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(13.dp))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = Dou.colors.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSources && item.links.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = { showSources = false },
+            containerColor = Dou.colors.win,
         ) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (icon != null) Icon(painterResource(icon), null, tint = Dou.colors.sub, modifier = Modifier.size(12.dp))
-                Text(label, style = MaterialTheme.typography.bodySmall)
+            Column(
+                Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "来源 (${item.links.size})",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 16.sp),
+                    color = Dou.colors.text,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                item.links.forEachIndexed { idx, link ->
+                    if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = Dou.colors.line)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                showSources = false
+                                runCatching { uris.openUri(link.url) }
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(30.dp).background(Dou.colors.chip, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_globe), null, tint = Dou.colors.sub, modifier = Modifier.size(15.dp))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                link.title.ifBlank { link.site },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = Dou.colors.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                link.site,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Dou.colors.faint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Borderless note citations that open the note at the quoted line. */
+@Composable
+private fun NoteCitations(citations: List<Citation>, open: (NoteReference) -> Unit) {
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        citations.forEachIndexed { index, citation ->
+            val samePath = index > 0 && citations[index - 1].path == citation.path
+            val label = if (samePath) ":${citation.line}" else "${citation.path.fileName}:${citation.line}"
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                Surface(
+                    onClick = { open(NoteReference(citation.path, citation.line)) },
+                    shape = CircleShape,
+                    color = Dou.colors.chip,
+                    modifier = Modifier.semantics { contentDescription = "引用 ${citation.path} 第 ${citation.line} 行：${citation.quote}" },
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Dou.colors.sub,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -277,7 +489,7 @@ private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Un
     Row(
         Modifier.fillMaxWidth()
             .background(Dou.colors.card, RoundedCornerShape(14.dp))
-            .border(1.dp, Dou.colors.line, RoundedCornerShape(14.dp))
+            .border(0.5.dp, Dou.colors.line, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -293,7 +505,6 @@ private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Un
             )
             if (item.commit.isNotEmpty()) Text(item.commit, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub)
         }
-        // Several notes: 查看 asks which.
         var choosing by remember { mutableStateOf(false) }
         Box {
             Pill("查看") { if (item.changes.size == 1) open(NoteReference(item.changes[0])) else choosing = true }

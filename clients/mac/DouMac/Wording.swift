@@ -33,9 +33,11 @@ extension Step {
         case "write": "写"
         case "edit": "改"
         case "recall": "回想"
+        case "stop": "停止"
         default: name
         }
-        return "\(verb) \(subject)"
+        let target = displaySubject
+        return target.isEmpty ? verb : "\(verb) \(target)"
     }
 }
 
