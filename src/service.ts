@@ -4,7 +4,8 @@ import type { Socket } from "node:net";
 import { once } from "node:events";
 import { Agent } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
-import { errorMessage, Model } from "./model.ts";
+import { errorMessage, HarnessRegistry } from "./harness.ts";
+import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
@@ -94,7 +95,12 @@ function late(ms: number) {
 
 export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
-  const model = new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
+  const harnesses = new HarnessRegistry(createDouSdk({
+    baseUrl: process.env.DOU_BASE_URL,
+    model: process.env.DOU_MODEL,
+    apiKey: process.env.DOU_API_KEY,
+  }));
+  const harness = harnesses.default;
   const store = openState(location.state, location.workspace);
   const trace = new Trace(location.state);
   // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
@@ -110,7 +116,7 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
-  const agent: Agent = new Agent(workspace, model, store, trace, images, memory, {
+  const agent: Agent = new Agent(workspace, harness, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
       apps?.publish("text", { task: task.id, text });
@@ -386,7 +392,7 @@ export async function serve(location: Location) {
     if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, process.env.DOU_RELAY, process.env.DOU_LAN, location.state, {
       snapshot: () => ({
         feishu: Boolean(feishu),
-        model: model.name,
+        model: harness.name,
         items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       // A message answers with the task it became, whose progress follows as events.

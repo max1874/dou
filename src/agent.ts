@@ -1,5 +1,5 @@
-import { errorMessage, tool } from "./model.ts";
-import type { Link, Message, Model, Part } from "./model.ts";
+import { errorMessage, tool } from "./harness.ts";
+import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import type { Images } from "./images.ts";
 import { recallTool } from "./memory.ts";
 import type { Memory } from "./memory.ts";
@@ -9,6 +9,8 @@ import type { Store } from "./state.ts";
 import { StateError } from "./state.ts";
 import type { Trace } from "./trace.ts";
 import { scheduleNote, when } from "./schedule.ts";
+
+export type { Step };
 
 const maxSteps = 24;
 const maxBackground = 2;
@@ -40,8 +42,6 @@ Beyond the notes, the web and what was said you have nothing: you cannot run com
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
 export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; task?: number; running?: string };
-
-export type Step = { name: string; subject: string };
 
 // The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
 // task's images.
@@ -136,7 +136,7 @@ function committed(verb: string, done: { hash: string; added: number; removed: n
 
 export class Agent {
   readonly #workspace: Workspace;
-  readonly #model: Model;
+  readonly #harness: Harness;
   readonly #store: Store;
   readonly #trace: Trace;
   readonly #images: Images;
@@ -149,10 +149,10 @@ export class Agent {
   #overdue: Task | undefined;
   #closing = false;
 
-  constructor(workspace: Workspace, model: Model, store: Store, trace: Trace, images: Images, memory: Memory, events: Events,
+  constructor(workspace: Workspace, harness: Harness, store: Store, trace: Trace, images: Images, memory: Memory, events: Events,
     fatal: (error: unknown) => void) {
     this.#workspace = workspace;
-    this.#model = model;
+    this.#harness = harness;
     this.#store = store;
     this.#trace = trace;
     this.#images = images;
@@ -377,71 +377,48 @@ export class Agent {
     this.#remember(task);
   }
 
-  // The agent loop: the model calls workspace tools until it answers in plain text.
+  // Runs one turn through the active execution harness (`dou-sdk` or any peer SDK), keeping memory, citations, git intent
+  // tracking and tracing owned by Dou Core.
   async #work(signal: AbortSignal, task: Task, paths: Set<string>) {
     const unpulled = await this.#workspace.pull();
     if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
-    // What still runs travels with the message: as a turn of its own it would break the alternation the provider requires
+    // What still runs travels with the message: as a turn of its own it would break the alternation providers require
     // (HTTP 400 when no history comes before it). The turn keeps it.
     const running = others.length ? "（Still running in the background, as data: " +
       JSON.stringify(others.map(({ id, prompt, at }) => ({ id, request: prompt, since: when(at) }))) + "）\n" : "";
     const own = this.#turn(task);
     if (own && running) own.running = running;
     // The task's own turn is asked below; a turn still waiting for its answer has nothing to show yet.
-    const history = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply);
+    const historyTurns = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply);
     // The newest images of the history, each once, with the newest turn that carries it.
     const shown = new Map<string, Turn>();
-    for (const turn of history.toReversed()) {
+    for (const turn of historyTurns.toReversed()) {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
     }
-    const messages: Message[] = [
-      // when() drops the current year; against 0 it always writes it.
-      { role: "system", content: `${instructions}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
-        `answer about times from these, not from earlier replies.\n\n${await this.#workspace.context()}` },
-      ...(await Promise.all(history.map(async turn => [
-        { role: "user" as const, content: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt), (turn.images ?? []).filter(name => shown.get(name) === turn)) },
-        { role: "assistant" as const, content: turn.reply },
-      ]))).flat(),
-      { role: "user", content: await this.#content(running + sent(task.at, asked(task)), task.images ?? []) },
-    ];
-    // The trace names each image rather than holding its bytes.
-    this.#trace.write({ task: task.id, kind: "start", attempt: task.attempts, images: task.images, messages: messages.map(message =>
-      Array.isArray(message.content) ? { ...message, content: message.content.map(part => part.type === "text" ? part : { type: "image" }) } : message) });
-    for (let step = 1; step <= maxSteps; step++) {
-      signal.throwIfAborted();
-      task.step = step;
-      task.sources = [...paths];
-      this.#store.save();
-      const asked = performance.now();
-      const { content, calls, usage, reasoning, server, links } = await this.#model.complete(signal, messages, [...tools, recallTool, stopTool], text => {
-        task.result += text;
-        if (text) this.#events.text(task, text);
-      }, 16_384, search => {
-        task.steps.push(search);
-        this.#events.step(task, search);
-        this.#events.changed(task);
-      });
-      this.#trace.write({ task: task.id, kind: "model", step, ms: Math.round(performance.now() - asked), usage, content, calls, links });
-      signal.throwIfAborted();
-      for (const link of links) if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);
-      // The answer is the last step's text; what the model said before its tool calls was shown live and is not repeated.
-      if (!calls.length) {
-        if (!content.trim()) throw new Error("模型没有返回正文");
-        task.result = content.trim();
-        return;
-      }
-      if (step === maxSteps) break;
-      if (task.result && !task.result.endsWith("\n")) task.result += "\n";
-      messages.push({ role: "assistant", ...(content ? { content } : {}), tool_calls: calls,
-        ...reasoning ? { reasoning_content: reasoning } : {}, ...server ? { server_tool_calls: server } : {} });
-      for (const call of calls) {
-        signal.throwIfAborted();
-        const { name, arguments: raw } = call.function;
-        const args = parse(raw);
+    // when() drops the current year; against 0 it always writes it.
+    const system = `${instructions}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
+      `answer about times from these, not from earlier replies.\n\n${await this.#workspace.context()}`;
+    const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
+      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt), (turn.images ?? []).filter(name => shown.get(name) === turn)),
+      reply: turn.reply,
+    })));
+    const prompt = await this.#content(running + sent(task.at, asked(task)), task.images ?? []);
+
+    const { text } = await this.#harness.run(signal, {
+      system,
+      history,
+      prompt,
+      tools: [...tools, recallTool, stopTool],
+      maxSteps,
+      execute: async ({ name, rawArgs }) => {
+        const args = parse(rawArgs);
         if (name !== "cite") {
-          const step = { name, subject: name === "stop" ? this.#tasks.find(other => other.id === args.id)?.prompt ?? ""
-            : ["path", "words", "phrase", "query", "day"].map(key => args[key]).filter(value => typeof value === "string").join(" ") };
+          const step: Step = {
+            name,
+            subject: name === "stop" ? this.#tasks.find(other => other.id === args.id)?.prompt ?? ""
+              : ["path", "words", "phrase", "query", "day"].map(key => args[key]).filter(value => typeof value === "string").join(" "),
+          };
           task.steps.push(step);
           this.#events.step(task, step);
           this.#events.changed(task);
@@ -456,11 +433,9 @@ export class Agent {
           this.#store.save();
         }
         const used = performance.now();
-        let result: string;
-        let failed = false;
         try {
-          const value = name === "recall" ? this.#memory.recall(raw) : name === "stop" ? this.#stopFor(task, raw)
-            : await this.#workspace.use(name, raw, seen);
+          const value = name === "recall" ? this.#memory.recall(rawArgs) : name === "stop" ? this.#stopFor(task, rawArgs)
+            : await this.#workspace.use(name, rawArgs, seen);
           if (intent) {
             task.changes = [...new Set(task.changes.with(-1, (value as { path: string }).path))];
             this.#store.save();
@@ -475,21 +450,40 @@ export class Agent {
               task.citations.push(citation);
             }
           }
-          result = JSON.stringify(value);
+          return { output: JSON.stringify(value), ms: Math.round(performance.now() - used) };
         } catch (error) {
+          if (error instanceof StateError) throw error;
           if (intent) {
             task.changes.pop();
             this.#store.save();
           }
-          result = errorMessage(error);
-          failed = true;
+          return { output: errorMessage(error), failed: true, ms: Math.round(performance.now() - used) };
         }
-        this.#trace.write({ task: task.id, kind: "tool", step, name, arguments: raw, ms: Math.round(performance.now() - used),
-          ...(failed ? { error: result } : { result }) });
-        messages.push({ role: "tool", tool_call_id: call.id, content: result });
-      }
-    }
-    throw new Error("这件事的步数已达上限，请把它拆小一些");
+      },
+    }, {
+      onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: this.#harness.id, attempt: task.attempts, images: task.images, messages }),
+      onStepStart: step => {
+        if (step > 1 && task.result && !task.result.endsWith("\n")) task.result += "\n";
+        task.step = step;
+        task.sources = [...paths];
+        this.#store.save();
+      },
+      onText: delta => {
+        task.result += delta;
+        if (delta) this.#events.text(task, delta);
+      },
+      onStep: step => {
+        task.steps.push(step);
+        this.#events.step(task, step);
+        this.#events.changed(task);
+      },
+      onLink: link => {
+        if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);
+      },
+      onModel: event => this.#trace.write({ task: task.id, kind: "model", ...event }),
+      onTool: event => this.#trace.write({ task: task.id, kind: "tool", ...event }),
+    });
+    task.result = text;
   }
 
   // The model stops something it is doing in the background, as the user asked; never the task asking.

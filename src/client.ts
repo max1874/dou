@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { connect, location, receive, write } from "./local.ts";
 import type { Event, Location } from "./local.ts";
-import { errorMessage, Model } from "./model.ts";
+import { errorMessage } from "./harness.ts";
+import { createDouSdk } from "../packages/dou-sdk/index.ts";
 
 const prompt = "\n你 › ";
 const print = (text: string) => process.stdout.write(text);
@@ -38,7 +39,7 @@ async function attach(place: Location) {
   if (live) return live;
 
   const useLauncher = await configuredLauncher(place.launcher);
-  if (!useLauncher) new Model(process.env.DOU_BASE_URL, process.env.DOU_MODEL, process.env.DOU_API_KEY);
+  if (!useLauncher) createDouSdk({ baseUrl: process.env.DOU_BASE_URL, model: process.env.DOU_MODEL, apiKey: process.env.DOU_API_KEY });
   const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app");
   const executable = join(app, "Contents/MacOS/Dou");
   const script = fileURLToPath(new URL("./client.ts", import.meta.url));

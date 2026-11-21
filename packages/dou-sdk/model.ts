@@ -1,38 +1,7 @@
-export type ToolCall = {
-  id: string;
-  type: string;
-  function: { name: string; arguments: string };
-};
-
-// A user message with images is a list of parts; the provider takes images as data: URLs.
-export type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-
-export type Message = {
-  role: "system" | "user" | "assistant" | "tool";
-  content?: string | Part[];
-  tool_calls?: ToolCall[];
-  tool_call_id?: string;
-  // DeepSeek's thinking and its web searches, passed back unchanged within the task as the provider requires.
-  reasoning_content?: string;
-  server_tool_calls?: unknown[];
-};
-
-// A web page the answer cites, from the provider's own search.
-export type Link = { url: string; title: string };
-
-// One step of the provider's search, as the conversation shows it.
-export type Search = { name: string; subject: string };
+import type { Link, Message, Step, Tool, ToolCall } from "./types.ts";
 
 type Action = { type?: string; queries?: string[]; url?: string; pattern?: string };
 type Source = { url?: string; title?: string | null };
-
-export type Tool = {
-  type: "function";
-  function: { name: string; description: string; parameters: object };
-};
-
-export const tool = (name: string, description: string, required: string[], properties: object): Tool =>
-  ({ type: "function", function: { name, description, parameters: { type: "object", required, additionalProperties: false, properties } } });
 
 type Chunk = {
   error?: unknown;
@@ -55,15 +24,11 @@ type Chunk = {
 
 const retryDelays = [1_000, 2_000, 4_000];
 
-const searchStep = ({ type, queries, url, pattern }: Action): Search | undefined =>
+const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =>
   type === "search" ? { name: "搜索", subject: (queries ?? []).join(" / ") }
   : type === "open_page" || type === "read_link" ? { name: "打开", subject: url ?? "" }
   : type === "find_in_page" ? { name: "查找", subject: pattern ?? "" }
   : undefined;
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export class Model {
   readonly #endpoint: string;
@@ -129,7 +94,7 @@ export class Model {
   // On DeepSeek the model also searches the web and opens pages itself, within the same request; it allows that next to the
   // program's tools only with thinking on (checked live, 2026-11-19). `searched` reports each of those steps.
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200,
-    searched: (step: Search) => void = () => {}) {
+    searched: (step: Step) => void = () => {}) {
     // A deep search can take a few minutes inside one request.
     const request = AbortSignal.any([signal, AbortSignal.timeout(this.#deepseek ? 300_000 : 90_000)]);
     const response = await this.#send(request, JSON.stringify({
@@ -188,7 +153,7 @@ export class Model {
       throw new Error("model returned an incomplete tool request");
     }
     // Each cited web page once, titled from the search result when the citation has none.
-    const links = [...new Set(cited.map(({ url }) => url).filter(url => /^https?:\/\//u.test(url ?? "") && URL.canParse(url!)))].map(url => ({
+    const links: Link[] = [...new Set(cited.map(({ url }) => url).filter(url => /^https?:\/\//u.test(url ?? "") && URL.canParse(url!)))].map(url => ({
       url: url!, title: [...cited, ...sources].find(source => source.url === url && source.title && source.title !== url)?.title ?? url!,
     }));
     return { content, calls, usage, reasoning, server, links };

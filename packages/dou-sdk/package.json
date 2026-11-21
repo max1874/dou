@@ -1,0 +1,11 @@
+{
+  "name": "@dou/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./model": "./model.ts",
+    "./loop": "./loop.ts"
+  }
+}

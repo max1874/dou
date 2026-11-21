@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
-import { errorMessage, tool } from "./model.ts";
+import { errorMessage, tool } from "./harness.ts";
 import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 

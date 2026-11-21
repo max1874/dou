@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { errorMessage } from "./model.ts";
+import { errorMessage } from "./harness.ts";
 import { openRelay } from "./relay.ts";
 import { StateError } from "./state.ts";
 

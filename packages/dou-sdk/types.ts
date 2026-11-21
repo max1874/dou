@@ -1,0 +1,87 @@
+// Standalone types for `@dou/sdk`. Structurally compatible with Dou's `Harness` contract with zero imports from `src/`.
+
+export type ToolCall = {
+  id: string;
+  type: string;
+  function: { name: string; arguments: string };
+};
+
+export type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
+export type Message = {
+  role: "system" | "user" | "assistant" | "tool";
+  content?: string | Part[];
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+  // DeepSeek's thinking and its web searches, passed back unchanged within the task as the provider requires.
+  reasoning_content?: string;
+  server_tool_calls?: unknown[];
+};
+
+export type Link = { url: string; title: string };
+
+export type Step = { name: string; subject: string };
+
+export type Tool = {
+  type: "function";
+  function: { name: string; description: string; parameters: object };
+};
+
+export const tool = (name: string, description: string, required: string[], properties: object): Tool =>
+  ({ type: "function", function: { name, description, parameters: { type: "object", required, additionalProperties: false, properties } } });
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export type ApprovalRequest = {
+  tool: string;
+  summary: string;
+  detail?: string;
+};
+
+export type ApprovalDecision = {
+  allow: boolean;
+  reason?: string;
+};
+
+export type SdkTurn = {
+  prompt: string | Part[];
+  reply: string;
+};
+
+export type SdkToolCall = {
+  name: string;
+  rawArgs: string;
+};
+
+export type SdkToolResult = {
+  output: string;
+  failed?: boolean;
+  ms: number;
+};
+
+export type SdkRequest = {
+  system: string;
+  history: SdkTurn[];
+  prompt: string | Part[];
+  tools: Tool[];
+  execute: (call: SdkToolCall, signal: AbortSignal) => Promise<SdkToolResult>;
+  maxSteps?: number;
+};
+
+export type SdkCallbacks = {
+  onStart?: (messages: unknown) => void;
+  onStepStart?: (step: number) => void;
+  onText?: (delta: string) => void;
+  onStep?: (step: Step) => void;
+  onLink?: (link: Link) => void;
+  onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; calls: unknown[]; links: Link[] }) => void;
+  onTool?: (event: { step: number; name: string; arguments: string; ms: number; result?: string; error?: string }) => void;
+  onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
+};
+
+export type SdkResult = {
+  text: string;
+  links: Link[];
+};

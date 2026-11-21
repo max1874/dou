@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tool } from "./model.ts";
+import { tool } from "./harness.ts";
 import { when } from "./schedule.ts";
 
 export type Said = { at: number; prompt: string; reply: string };
