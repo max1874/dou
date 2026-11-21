@@ -20,6 +20,7 @@ const hardBlockedPatterns: { pattern: RegExp; reason: string }[] = [
 
 // Clearly read-only single commands / subcommands (must contain no redirection, subshell mutation, or chaining with writes).
 const readOnlyPrefixes = [
+  /^cd(?:\s+[^;&|]+)?$/u,
   /^(?:ls|ll|pwd|whoami|uname|date|which|command\s+-v|type|echo|printf|cat|head|tail|wc|file|stat|du|df|env|printenv)\b/u,
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
@@ -35,6 +36,73 @@ const shellWriteOperators = /(?:>>?|\btee\b|\bchmod\b|\bchown\b|\brm\b|\bmv\b|\b
 
 const harmlessRedirects = /(?:^|\s)(?:2>&1|1>&2|2>\s*\/dev\/null)(?=\s|$|[;&|])/gu;
 
+// Splits a shell command on unquoted `&&`, `||`, `|`, `;` so quoted Markdown tables (`| col |`) or text stay intact.
+export function splitShellSegments(command: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (escaped) { current += ch; escaped = false; continue; }
+    if (quote === "'") {
+      current += ch;
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      current += ch;
+      if (ch === "\\") escaped = true;
+      else if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === "\\") { current += ch; escaped = true; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; current += ch; continue; }
+    const next = command[i + 1];
+    if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
+      if (current.trim()) segments.push(current.trim());
+      current = "";
+      i++;
+      continue;
+    }
+    if (ch === "|" || ch === ";") {
+      if (current.trim()) segments.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) segments.push(current.trim());
+  return segments;
+}
+
+// Replaces quoted string bodies with empty quotes so shell-operator checks inspect only shell syntax, not literal quote arguments.
+function stripQuotedText(command: string): string {
+  let out = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (escaped) { escaped = false; continue; }
+    if (quote === "'") {
+      if (ch === "'") { quote = null; out += "'"; }
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === "\\") { escaped = true; continue; }
+      if (ch === '"') { quote = null; out += '"'; continue; }
+      // Keep unescaped command substitution `$(` / `` ` `` inside double quotes visible to safety checks.
+      if (ch === "`") out += ch;
+      else if (ch === "$" && command[i + 1] === "(") { out += "$("; i++; }
+      continue;
+    }
+    if (ch === "\\") { escaped = true; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; out += ch; continue; }
+    out += ch;
+  }
+  return out;
+}
+
 /** Classifies a shell command into `blocked`, `readonly`, or `mutating`. */
 export function classifyCommand(command: string): ExecClassification {
   const trimmed = command.trim();
@@ -42,10 +110,10 @@ export function classifyCommand(command: string): ExecClassification {
   for (const { pattern, reason } of hardBlockedPatterns) {
     if (pattern.test(trimmed)) return { kind: "blocked", reason };
   }
-  const normalized = trimmed.replace(harmlessRedirects, " ").trim();
-  if (shellWriteOperators.test(normalized)) return { kind: "mutating" };
-  // Split pipelines / `&&` segments and consider readonly only if every segment matches a known read-only prefix.
-  const segments = normalized.split(/\s*(?:\|\||&&|\||;)\s*/u).filter(Boolean);
+  const syntaxOnly = stripQuotedText(trimmed).replace(harmlessRedirects, " ").trim();
+  if (shellWriteOperators.test(syntaxOnly) || /\$\(|`/u.test(syntaxOnly)) return { kind: "mutating" };
+  // Split pipelines / `&&` segments outside quotes and consider readonly only if every segment matches a known read-only prefix.
+  const segments = splitShellSegments(trimmed).map(seg => seg.replace(harmlessRedirects, " ").trim()).filter(Boolean);
   if (segments.length > 0 && segments.every(seg => readOnlyPrefixes.some(re => re.test(seg)))) {
     return { kind: "readonly" };
   }

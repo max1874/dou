@@ -3,25 +3,35 @@ import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { tool } from "./types.ts";
 import type { Tool } from "./types.ts";
 
-const pageSize = 4000;
+const defaultReadLines = 120;
+const maxReadChars = 8_000;
+const queryContext = 2;
 const readLimit = 4 << 20;
 const writeLimit = 256 << 10;
 const maxFound = 200;
 const maxMatches = 80;
+const maxScanMatches = 5_000;
 
 const pathProp = { type: "string", description: "Workspace-relative file path" };
 
 export const fsToolDefinitions: Tool[] = [
-  tool("read", "Read a file in the workspace. An optional literal query returns only matching lines with line numbers.", ["path"], {
-    path: pathProp,
-    query: { type: "string", description: "Optional short literal search term" },
-    offset: { type: "integer", minimum: 0, description: "Use the preceding result's next_offset with the same path and query" },
-  }),
+  tool(
+    "read",
+    "Read lines from a file in the workspace (1-based line numbers). Use negative start_line (e.g. -80) to read from the end of a file. An optional literal query returns matching lines with ±2 lines of context.",
+    ["path"],
+    {
+      path: pathProp,
+      start_line: { type: "integer", description: "1-based start line (default 1; negative counts back from end of file, e.g. -80)" },
+      end_line: { type: "integer", minimum: 1, description: "Optional 1-based inclusive end line" },
+      num_lines: { type: "integer", minimum: 1, description: `Optional line count from start_line (default ${defaultReadLines})` },
+      query: { type: "string", description: "Optional short literal search term; returns matching lines with surrounding context" },
+    },
+  ),
   // Not "find": DeepSeek reserves that name when its built-in web search is declared.
   tool("locate", `List files in the workspace whose path contains every given word, up to ${maxFound}.`, ["words"], {
     words: { type: "string", description: "Space-separated words that must all appear in the path; case does not matter" },
   }),
-  tool("grep", `Search text files in the workspace for a literal phrase; case does not matter. Returns up to ${maxMatches} lines as path:line: text.`, ["phrase"], {
+  tool("grep", `Search text files in the workspace for a literal phrase; case does not matter. Returns up to ${maxMatches} lines as path:line: text (when more match, keeps first 20 and newest 60).`, ["phrase"], {
     phrase: { type: "string" },
     under: { type: "string", description: "Optional directory or file to search instead of the whole workspace" },
   }),
@@ -119,23 +129,111 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
 
   if (name === "read") {
     if (typeof args.path !== "string") throw new Error("invalid read arguments");
+    const rawPath = args.path.trim();
     const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : undefined;
-    const offset = typeof args.offset === "number" ? args.offset : 0;
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("invalid read arguments");
-    const { full, rel } = (await resolveReadonlyExternal(args.path.trim(), ctx.readonlyRoots ?? []))
-      ?? (await resolveInside(rootReal, args.path, true));
+    const rawStart = typeof args.start_line === "number"
+      ? args.start_line
+      : typeof args.offset === "number"
+        ? (args.offset === 0 ? 1 : args.offset)
+        : undefined;
+    const endLineArg = typeof args.end_line === "number" ? args.end_line : undefined;
+    const numLinesArg = typeof args.num_lines === "number" ? args.num_lines : undefined;
+    if (rawStart !== undefined && (!Number.isSafeInteger(rawStart) || rawStart === 0)) throw new Error("start_line must be a non-zero integer");
+    if (endLineArg !== undefined && (!Number.isSafeInteger(endLineArg) || endLineArg < 1)) throw new Error("end_line must be a positive integer");
+    if (numLinesArg !== undefined && (!Number.isSafeInteger(numLinesArg) || numLinesArg < 1)) throw new Error("num_lines must be a positive integer");
+
+    let resolved: { full: string; rel: string };
+    try {
+      resolved = (await resolveReadonlyExternal(rawPath, ctx.readonlyRoots ?? []))
+        ?? (await resolveInside(rootReal, rawPath, true));
+    } catch (error) {
+      if (missing(error)) throw new Error(`file not found: ${rawPath}`);
+      throw error;
+    }
+    const { full, rel } = resolved;
     const info = await lstat(full);
     if (info.size > readLimit) throw new Error("file is too large to read");
     const raw = await readFile(full, "utf8");
     if (!isAbsolute(rel)) ctx.readPaths.add(rel);
-    let body = raw;
+    const lines = raw ? raw.split("\n") : [];
+    const totalLines = lines.length;
+
     if (query) {
-      body = raw.split("\n").flatMap((line, i) => (line.toLowerCase().includes(query) ? [`${i + 1}: ${line}\n`] : [])).join("") || "No matching lines.";
+      const hitIndices = lines.flatMap((line, i) => (line.toLowerCase().includes(query) ? [i] : []));
+      if (!hitIndices.length) {
+        return { path: rel, total_lines: totalLines, query, matches: 0, text: "No matching lines." };
+      }
+      const ranges: [number, number][] = [];
+      for (const idx of hitIndices) {
+        const from = Math.max(0, idx - queryContext);
+        const to = Math.min(totalLines - 1, idx + queryContext);
+        const prev = ranges.at(-1);
+        if (prev && from <= prev[1] + 1) prev[1] = Math.max(prev[1], to);
+        else ranges.push([from, to]);
+      }
+      const blocks = ranges.map(([from, to]) => {
+        const out: string[] = [];
+        for (let i = from; i <= to; i++) out.push(`${i + 1}: ${lines[i]}`);
+        return out.join("\n");
+      });
+      const joined = blocks.join("\n---\n");
+      if (joined.length <= maxReadChars) {
+        return { path: rel, total_lines: totalLines, query, matches: hitIndices.length, text: joined };
+      }
+      const headBudget = Math.floor(maxReadChars * 0.35);
+      const tailBudget = maxReadChars - headBudget;
+      const head = joined.slice(0, headBudget);
+      const tail = joined.slice(-tailBudget);
+      return {
+        path: rel,
+        total_lines: totalLines,
+        query,
+        matches: hitIndices.length,
+        truncated: true,
+        text: `${head}\n… (omitted middle matches; use start_line/end_line to inspect a specific range) …\n${tail}`,
+      };
     }
-    const runes = Array.from(body);
-    if (offset > runes.length) throw new Error("offset is past the end of the file");
-    const end = Math.min(offset + pageSize, runes.length);
-    return { path: rel, text: runes.slice(offset, end).join(""), ...(end < runes.length ? { next_offset: end } : {}) };
+
+    if (totalLines === 0) {
+      return { path: rel, total_lines: 0, start_line: 1, end_line: 0, text: "" };
+    }
+    const start = rawStart === undefined
+      ? 1
+      : rawStart < 0
+        ? Math.max(1, totalLines + 1 + rawStart)
+        : rawStart;
+    if (start > totalLines) {
+      throw new Error(`start_line ${start} is past end of file (${totalLines} lines)`);
+    }
+    const targetEnd = endLineArg !== undefined
+      ? Math.min(totalLines, Math.max(start, endLineArg))
+      : numLinesArg !== undefined
+        ? Math.min(totalLines, start + numLinesArg - 1)
+        : rawStart !== undefined && rawStart < 0
+          ? totalLines
+          : Math.min(totalLines, start + defaultReadLines - 1);
+
+    const out: string[] = [];
+    let chars = 0;
+    let actualEnd = start - 1;
+    for (let n = start; n <= targetEnd; n++) {
+      let formatted = `${n}: ${lines[n - 1]}`;
+      if (out.length === 0 && formatted.length > maxReadChars) {
+        formatted = formatted.slice(0, maxReadChars) + "… (line truncated)";
+      }
+      if (out.length > 0 && chars + formatted.length + 1 > maxReadChars) break;
+      out.push(formatted);
+      chars += formatted.length + 1;
+      actualEnd = n;
+    }
+    return {
+      path: rel,
+      total_lines: totalLines,
+      start_line: start,
+      end_line: actualEnd,
+      text: out.join("\n"),
+      ...(actualEnd < totalLines ? { next_line: actualEnd + 1 } : {}),
+    };
   }
 
   if (name === "locate") {
@@ -156,17 +254,33 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     const phrase = args.phrase.trim().toLowerCase();
     const under = typeof args.under === "string" ? args.under.replace(/\/+$/u, "") : undefined;
     if (!phrase) throw new Error("give a phrase to search for");
-    const matches: string[] = [];
-    for await (const rel of walkFiles(rootReal)) {
+    const allMatches: string[] = [];
+    let hitScanCap = false;
+    outer: for await (const rel of walkFiles(rootReal)) {
       if (under && rel !== under && !rel.startsWith(under + "/")) continue;
       const text = await readFile(join(rootReal, rel), "utf8").catch(() => "");
       for (const [index, line] of text.split("\n").entries()) {
         if (!line.toLowerCase().includes(phrase)) continue;
-        if (matches.length === maxMatches) return { matches, more: true };
-        matches.push(`${rel}:${index + 1}: ${line.trim().slice(0, 240)}`);
+        allMatches.push(`${rel}:${index + 1}: ${line.trim().slice(0, 240)}`);
+        if (allMatches.length >= maxScanMatches) {
+          hitScanCap = true;
+          break outer;
+        }
       }
     }
-    return { matches };
+    if (allMatches.length <= maxMatches) return { matches: allMatches };
+    const headCount = 20;
+    const tailCount = maxMatches - headCount;
+    const omitted = allMatches.length - maxMatches;
+    return {
+      matches: [
+        ...allMatches.slice(0, headCount),
+        `… (${omitted}${hitScanCap ? "+" : ""} middle matches omitted; showing first ${headCount} and newest ${tailCount})`,
+        ...allMatches.slice(-tailCount),
+      ],
+      total_matches: allMatches.length,
+      more: true,
+    };
   }
 
   if (name === "write") {

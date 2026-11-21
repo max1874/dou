@@ -34,8 +34,8 @@ export class Memory {
   recall(args: { words?: unknown; day?: unknown }) {
     const words = typeof args.words === "string" ? args.words.toLowerCase().split(/\s+/u).filter(Boolean) : [];
     const day = typeof args.day === "string" ? args.day.trim() : "";
-    if ((args.words !== undefined && typeof args.words !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day)) || (!words.length && !day)) {
-      throw new Error("invalid recall arguments: give words, a day as YYYY-MM-DD, or both");
+    if ((args.words !== undefined && typeof args.words !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day))) {
+      throw new Error("invalid recall arguments: give words, a day as YYYY-MM-DD, both, or neither for recent turns");
     }
     const found: object[] = [];
     const days = readdirSync(this.#directory).filter(name => /^\d{4}-\d\d-\d\d\.jsonl$/u.test(name) && (!day || name === day + ".jsonl"))

@@ -1,4 +1,4 @@
-import { classifyCommand, execToolDefinition, runExec } from "./exec.ts";
+import { classifyCommand, execToolDefinition, runExec, splitShellSegments } from "./exec.ts";
 import { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 import type { Model } from "./model.ts";
 import { formatSkillsPrompt, loadSkillFile, skillToolDefinition } from "./skills.ts";
@@ -40,8 +40,18 @@ function boundToolOutput(output: string): string {
   return `${output.slice(0, head)}\n…（工具输出过长，已省略 ${output.length - maxToolOutputChars} 字）…\n${output.slice(-tail)}`;
 }
 
-// `dou-tool` subcommands are quiet (`cite`/`schedule`) or emit their own semantic steps (`recall`/`stop`) from Dou Core.
-const isDouBridgeCommand = (command: string) => /^dou-tool(?:\s|$)/u.test(command.trim());
+// `dou-tool` subcommands (including `cd <dir> && dou-tool ...` or chained `dou-tool ... && dou-tool ...`) are quiet
+// (`cite`/`schedule`) or emit their own semantic steps (`recall`/`stop`/`delegate`) from Dou Core.
+export function isDouBridgeCommand(command: string): boolean {
+  const segments = splitShellSegments(command.trim());
+  let hasBridge = false;
+  for (const seg of segments) {
+    if (/^dou-tool(?:\s|$)/u.test(seg)) { hasBridge = true; continue; }
+    if (/^cd(?:\s|$)/u.test(seg)) continue;
+    return false;
+  }
+  return hasBridge;
+}
 
 // Generic multi-step agent loop for `@dou/sdk`: owns its own workspace file tools (`read`/`locate`/`grep`/`write`/`edit`),
 // `skill` loader, and policy-checked `exec` — completely self-contained and symmetric with external SDKs.
