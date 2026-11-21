@@ -9,6 +9,8 @@ import { Agent } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
+import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
+import { createCodexSdk } from "../packages/codex-sdk/index.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
@@ -101,6 +103,7 @@ export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
+  const preferred = (process.env.DOU_HARNESS ?? "dou-sdk").trim();
   const harnesses = new HarnessRegistry(createDouSdk({
     baseUrl: process.env.DOU_BASE_URL,
     model: process.env.DOU_MODEL,
@@ -112,6 +115,8 @@ export async function serve(location: Location) {
       join(location.workspace, ".agents/skills"),
     ],
   }));
+  harnesses.register(createClaudeSdk(), preferred === "claude-sdk");
+  harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
   const store = openState(location.state, location.workspace);
   const trace = new Trace(location.state);
@@ -128,7 +133,7 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
-  const agent: Agent = new Agent(workspace, harness, bridge, binDir, store, trace, images, memory, {
+  const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
       apps?.publish("text", { task: task.id, text });

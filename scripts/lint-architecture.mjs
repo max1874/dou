@@ -12,7 +12,7 @@ const groups = [
         "node:child_process", "node:fs", "node:fs/promises", "node:os", "node:path",
         "node:readline", "node:timers/promises", "node:url", "node:util"],
       "local.ts": ["node:crypto", "node:fs/promises", "node:os", "node:path", "node:net"],
-      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "../packages/dou-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts",
+      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "../packages/dou-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts",
         "node:fs/promises", "node:net", "node:events", "node:os", "node:path", "node:url"],
       "agent.ts": ["bridge.ts", "harness.ts", "workspace.ts", "state.ts", "trace.ts", "schedule.ts", "images.ts", "memory.ts"],
       "bridge.ts": ["harness.ts", "node:crypto", "node:events", "node:fs/promises", "node:net", "node:path"],
@@ -39,6 +39,20 @@ const groups = [
       "skills.ts": ["types.ts", "node:fs", "node:path"],
       "exec.ts": ["types.ts", "node:child_process"],
       "types.ts": [],
+    },
+  },
+  {
+    label: "packages/claude-sdk",
+    root: fileURLToPath(new URL("../packages/claude-sdk/", import.meta.url)),
+    allowedImports: {
+      "index.ts": ["node:child_process", "node:fs", "node:os", "node:path"],
+    },
+  },
+  {
+    label: "packages/codex-sdk",
+    root: fileURLToPath(new URL("../packages/codex-sdk/", import.meta.url)),
+    allowedImports: {
+      "index.ts": ["node:child_process", "node:fs", "node:os", "node:path"],
     },
   },
 ];

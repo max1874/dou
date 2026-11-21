@@ -64,4 +64,33 @@ export class Memory {
     }
     return { turns: found };
   }
+
+  // Returns a chronological digest of one Beijing day's conversation for consolidating unwritten decisions into ~/AI.
+  digest(rawDay?: unknown) {
+    const day = typeof rawDay === "string" && rawDay.trim() ? rawDay.trim() : dayOf(Date.now());
+    if (!/^\d{4}-\d\d-\d\d$/u.test(day)) throw new Error("invalid day: expected YYYY-MM-DD");
+    const file = join(this.#directory, `${day}.jsonl`);
+    if (!existsSync(file)) return { day, count: 0, turns: [] };
+    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    const turns: { time: string; user: string; dou: string }[] = [];
+    let chars = 0;
+    let truncated = false;
+    for (const line of lines) {
+      let said: Said;
+      try {
+        said = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const user = said.prompt.length > 800 ? said.prompt.slice(0, 800) + "…" : said.prompt;
+      const dou = said.reply.length > 1000 ? said.reply.slice(0, 1000) + "…" : said.reply;
+      if (chars + user.length + dou.length > 36_000) {
+        truncated = true;
+        break;
+      }
+      chars += user.length + dou.length;
+      turns.push({ time: when(said.at, 0), user, dou });
+    }
+    return { day, count: turns.length, ...(truncated ? { truncated: true } : {}), turns };
+  }
 }

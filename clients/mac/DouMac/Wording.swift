@@ -35,6 +35,7 @@ extension Step {
         case "recall": "回想"
         case "skill": "技能"
         case "exec": "运行"
+        case "delegate": "委派"
         case "stop": "停止"
         default: name
         }

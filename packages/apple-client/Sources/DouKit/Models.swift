@@ -74,12 +74,13 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 
     /// What the steps did, as "查了 2 处笔记 · 搜了 1 次网页 · 运行了 1 次命令".
     public var stepCounts: String {
-        let nonNote: Set<String> = ["搜索", "打开", "查找", "recall", "exec", "skill", "stop"]
+        let nonNote: Set<String> = ["搜索", "打开", "查找", "recall", "exec", "skill", "delegate", "stop"]
         let notes = steps.count { !nonNote.contains($0.name) }
         let searches = steps.count { $0.name == "搜索" }, pages = steps.count { $0.name == "打开" }, recalls = steps.count { $0.name == "recall" }
-        let skills = steps.count { $0.name == "skill" }, commands = steps.count { $0.name == "exec" }
+        let skills = steps.count { $0.name == "skill" }, commands = steps.count { $0.name == "exec" }, delegates = steps.count { $0.name == "delegate" }
         return [notes > 0 ? "查了 \(notes) 处笔记" : nil, recalls > 0 ? "回想了 \(recalls) 次" : nil,
                 skills > 0 ? "读了 \(skills) 个技能" : nil, commands > 0 ? "运行了 \(commands) 次命令" : nil,
+                delegates > 0 ? "委派了 \(delegates) 次" : nil,
                 searches > 0 ? "搜了 \(searches) 次网页" : nil, pages > 0 ? "看了 \(pages) 个网页" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -116,6 +117,7 @@ public struct Step: Codable, Hashable, Sendable {
         case "recall": "clock.arrow.circlepath"
         case "skill": "book.closed"
         case "exec": "terminal"
+        case "delegate": "arrow.triangle.branch"
         case "stop": "stop.circle"
         default: "sparkles"
         }

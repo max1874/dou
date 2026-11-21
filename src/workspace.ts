@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./harness.ts";
@@ -83,11 +83,42 @@ export class Workspace {
     return workspace;
   }
 
+  async *#walkNotes(dir = ""): AsyncGenerator<string> {
+    const entries = await readdir(join(this.#root, dir), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (hidden(entry.name)) continue;
+      const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) yield* this.#walkNotes(rel);
+      else if (entry.isFile() && isNote(entry.name)) yield rel;
+    }
+  }
+
   // The root files change under a running service (an editor's save, a git pull); a read that lands mid-change keeps the last good copy.
+  // Works seamlessly even on a brand-new empty folder or an unstructured Obsidian vault without AGENTS.md / INDEX.md.
   async context(): Promise<string> {
     try {
-      const [rules, index] = await Promise.all(roots.map(path => this.#read(path, 128 << 10)));
-      this.#context = "--- Workspace AGENTS.md ---\n" + rules!.text + "\n\n--- Workspace INDEX.md ---\n" + index!.text;
+      const readOptional = (path: string) => this.#read(path, 128 << 10).catch(error => {
+        if (missing(error)) return undefined;
+        throw error;
+      });
+      const [rules, index] = await Promise.all(roots.map(readOptional));
+      const sections: string[] = [];
+      if (rules) sections.push("--- Workspace AGENTS.md ---\n" + rules.text);
+      if (index) sections.push("--- Workspace INDEX.md ---\n" + index.text);
+      if (!rules || !index) {
+        const files: string[] = [];
+        for await (const rel of this.#walkNotes()) {
+          files.push(rel);
+          if (files.length >= 60) break;
+        }
+        sections.push(
+          "--- Workspace onboarding (no AGENTS.md / INDEX.md yet) ---\n" +
+          (files.length
+            ? `Existing notes (${files.length >= 60 ? "first 60" : files.length}):\n${files.map(f => `- ${f}`).join("\n")}\nYou can read/search them directly and offer to draft an INDEX.md when helpful.`
+            : "This personal memory folder is currently empty. When the user shares preferences, decisions, or asks you to remember something, create clean Markdown notes (e.g. 关于我.md, INDEX.md) so their knowledge base grows naturally."),
+        );
+      }
+      this.#context = sections.join("\n\n");
     } catch (error) {
       if (!this.#context) throw error;
     }

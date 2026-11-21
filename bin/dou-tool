@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Task-scoped CLI bridge to Dou Core (`cite`, `recall`, `stop`, `schedule`), usable identically by every peer harness
-// (`dou-sdk`, `claude-sdk`, `codex-sdk`) with zero MCP or in-process JS coupling.
+// Task-scoped CLI bridge to Dou Core (`cite`, `recall`, `stop`, `schedule`, `digest`, `delegate`),
+// usable identically by every peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) with zero MCP or in-process JS coupling.
 import { createConnection } from "node:net";
 
 const socketPath = process.env.DOU_BRIDGE_SOCK;
@@ -38,10 +38,12 @@ const [action, ...rest] = process.argv.slice(2);
 if (!action || action === "-h" || action === "--help") {
   console.log([
     "Usage:",
-    "  dou-tool cite <path> <quote>          Record a verified source citation from a workspace note",
-    "  dou-tool recall [--words W] [--day D] Search Dou's full conversation memory (YYYY-MM-DD)",
-    "  dou-tool stop <id>                    Stop a running background task by its numeric id",
-    "  dou-tool schedule                     Validate 定时任务.md and return each job's next run time",
+    "  dou-tool cite <path> <quote>                          Record a verified source citation from a workspace note",
+    "  dou-tool recall [--words W] [--day YYYY-MM-DD]        Search Dou's full conversation memory",
+    "  dou-tool digest [--day YYYY-MM-DD]                    Return a chronological digest of one day's turns for ~/AI consolidation",
+    "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
+    "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
+    "  dou-tool delegate --harness <id> --brief <B> [--cwd D] Dispatch an isolated worker on a peer harness (claude-sdk / codex-sdk / dou-sdk)",
   ].join("\n"));
   process.exit(0);
 }
@@ -57,11 +59,19 @@ if (action === "cite") {
     ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
     ...(flags.day !== undefined ? { day: flags.day } : {}),
   };
+} else if (action === "digest") {
+  args = { ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}) };
 } else if (action === "stop") {
   const rawId = flags.id ?? positionals[0];
   args = { id: Number(rawId) };
 } else if (action === "schedule") {
   args = {};
+} else if (action === "delegate") {
+  args = {
+    harness: flags.harness ?? positionals[0] ?? "",
+    brief: flags.brief ?? positionals.slice(1).join(" "),
+    ...(flags.cwd ? { cwd: flags.cwd } : {}),
+  };
 } else {
   fail(`unknown dou-tool command: ${action}`);
 }

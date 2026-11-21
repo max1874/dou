@@ -6,7 +6,7 @@ import type { Server } from "node:net";
 import { join } from "node:path";
 import { errorMessage } from "./harness.ts";
 
-export type BridgeAction = "cite" | "recall" | "stop" | "schedule";
+export type BridgeAction = "cite" | "recall" | "stop" | "schedule" | "digest" | "delegate";
 
 export type BridgeHandler = (action: BridgeAction, args: Record<string, unknown>) => Promise<unknown> | unknown;
 
@@ -52,7 +52,7 @@ export class Bridge {
             }
             const handler = handlers.get(parsed.token);
             if (!handler) throw new Error("invalid or expired task token");
-            if (!["cite", "recall", "stop", "schedule"].includes(parsed.action)) {
+            if (!["cite", "recall", "stop", "schedule", "digest", "delegate"].includes(parsed.action)) {
               throw new Error(`unknown action: ${parsed.action}`);
             }
             const args = parsed.args && typeof parsed.args === "object" ? parsed.args as Record<string, unknown> : {};
