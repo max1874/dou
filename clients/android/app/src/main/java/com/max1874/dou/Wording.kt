@@ -24,6 +24,8 @@ private val verbs = mapOf(
     "write" to "写",
     "edit" to "改",
     "recall" to "回想",
+    "skill" to "技能",
+    "exec" to "运行",
     "stop" to "停止",
 )
 
@@ -49,11 +51,14 @@ val Step.displaySubject: String
 val Step.label get() = displaySubject.let { if (it.isEmpty()) verb else "$verb $it" }
 
 private val web = setOf("搜索", "打开", "查找")
+private val nonNote = setOf("搜索", "打开", "查找", "recall", "skill", "exec", "stop")
 
-/** The folded steps line, e.g. "查了 2 处笔记 · 搜了 1 次网页 · 13.7 s": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找. */
+/** The folded steps line, e.g. "查了 2 处笔记 · 运行了 1 次命令 · 搜了 1 次网页 · 13.7 s". */
 val Item.stepsLine get() = listOfNotNull(
-    steps.count { it.name !in web && it.name != "recall" }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
+    steps.count { it.name !in nonNote }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
     steps.count { it.name == "recall" }.takeIf { it > 0 }?.let { "回想了 $it 次" },
+    steps.count { it.name == "skill" }.takeIf { it > 0 }?.let { "读了 $it 个技能" },
+    steps.count { it.name == "exec" }.takeIf { it > 0 }?.let { "运行了 $it 次命令" },
     steps.count { it.name == "搜索" }.takeIf { it > 0 }?.let { "搜了 $it 次网页" },
     steps.count { it.name == "打开" }.takeIf { it > 0 }?.let { "看了 $it 个网页" },
 ).joinToString(" · ") + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")

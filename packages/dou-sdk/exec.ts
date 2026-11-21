@@ -1,0 +1,198 @@
+import { spawn } from "node:child_process";
+import { tool } from "./types.ts";
+import type { ExecClassification, ExecMode, ExecResult, Tool } from "./types.ts";
+
+const defaultTimeoutMs = 60_000;
+const maxTimeoutMs = 300_000;
+const maxStreamBytes = 32 << 10;
+
+// Patterns that are unconditionally blocked regardless of ExecMode:
+// privilege escalation, destructive system/home wipes, remote pipe-to-shell, and reading Dou's own secret config files.
+const hardBlockedPatterns: { pattern: RegExp; reason: string }[] = [
+  { pattern: /(?:^|[;&|(\s])sudo(?:\s|$)/u, reason: "privilege escalation (sudo) is not permitted" },
+  { pattern: /\brm\s+-[^\n;|&]*r[^\n;|&]*f[^\n;|&]*\s+(?:\/|~|\$HOME)(?:\/?\s|$|["'])/u, reason: "destructive recursive delete on root or home is blocked" },
+  { pattern: /\brm\s+-[^\n;|&]*f[^\n;|&]*r[^\n;|&]*\s+(?:\/|~|\$HOME)(?:\/?\s|$|["'])/u, reason: "destructive recursive delete on root or home is blocked" },
+  { pattern: /\b(?:mkfs|diskutil\s+erase|shutdown|reboot|halt|poweroff)\b/u, reason: "system-level destructive command is blocked" },
+  { pattern: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sh|bash|zsh)\b/u, reason: "piping remote content directly into a shell is blocked" },
+  { pattern: /\.config\/dou\b|\.local\/state\/dou\b/u, reason: "reading Dou's private config or state files via exec is blocked" },
+  { pattern: /\/\.ssh\/id_|\/\.aws\/credentials\b/u, reason: "accessing SSH private keys or cloud credentials is blocked" },
+];
+
+// Clearly read-only single commands / subcommands (must contain no redirection, subshell mutation, or chaining with writes).
+const readOnlyPrefixes = [
+  /^(?:ls|ll|pwd|whoami|uname|date|which|command\s+-v|type|echo|printf|cat|head|tail|wc|file|stat|du|df|env|printenv)\b/u,
+  /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
+  /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
+  /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,
+  /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view)\b/u,
+  /^lark-cli\s+[a-z-]+\s+.*(?:--help|-h|--dry-run)\b/u,
+  /^gh\s+(?:status|pr\s+(?:list|view|status|checks|diff)|issue\s+(?:list|view|status)|repo\s+view|run\s+(?:list|view))\b/u,
+  /^(?:node|python3?|swift|rustc|cargo|go|npm|pnpm|bun)\s+(?:--version|-v|-V)\s*$/u,
+];
+
+const shellWriteOperators = /(?:>>?|\btee\b|\bchmod\b|\bchown\b|\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bln\b|\bkill\b|\bpkill\b)/u;
+
+/** Classifies a shell command into `blocked`, `readonly`, or `mutating`. */
+export function classifyCommand(command: string): ExecClassification {
+  const trimmed = command.trim();
+  if (!trimmed) return { kind: "blocked", reason: "empty command" };
+  for (const { pattern, reason } of hardBlockedPatterns) {
+    if (pattern.test(trimmed)) return { kind: "blocked", reason };
+  }
+  if (shellWriteOperators.test(trimmed)) return { kind: "mutating" };
+  // Split pipelines / `&&` segments and consider readonly only if every segment matches a known read-only prefix.
+  const segments = trimmed.split(/\s*(?:\|\||&&|\||;)\s*/u).filter(Boolean);
+  if (segments.length > 0 && segments.every(seg => readOnlyPrefixes.some(re => re.test(seg)))) {
+    return { kind: "readonly" };
+  }
+  return { kind: "mutating" };
+}
+
+// Removes Dou's own provider/Feishu/relay/signing credentials from child process environments.
+const secretEnvPattern = /^(?:DOU_|ASC_P8$|OPENAI_API_KEY$|ANTHROPIC_API_KEY$|DEEPSEEK_API_KEY$|GEMINI_API_KEY$|.*(?:_API_KEY|_APP_SECRET|_PRIVATE_KEY)$)/iu;
+
+export function sanitizedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (value === undefined) continue;
+    if (secretEnvPattern.test(key)) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
+function capOutput(chunks: Buffer[], totalBytes: number): { text: string; truncated: boolean } {
+  const combined = Buffer.concat(chunks);
+  if (totalBytes <= maxStreamBytes) return { text: combined.toString("utf8"), truncated: false };
+  const headSize = Math.floor(maxStreamBytes * 0.45);
+  const tailSize = maxStreamBytes - headSize;
+  const head = combined.subarray(0, headSize).toString("utf8");
+  const tail = combined.subarray(Math.max(0, combined.length - tailSize)).toString("utf8");
+  return {
+    text: `${head}\n…（中间省略 ${totalBytes - maxStreamBytes} 字节）…\n${tail}`,
+    truncated: true,
+  };
+}
+
+export type RunExecOptions = {
+  command: string;
+  cwd: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  env?: NodeJS.ProcessEnv;
+  shell?: string;
+};
+
+/**
+ * Runs a shell command in its own process group so timeouts and aborts terminate the entire subtree cleanly,
+ * with sanitized environment variables and bounded stdout/stderr capture.
+ */
+export function runExec(options: RunExecOptions): Promise<ExecResult> {
+  const timeoutMs = Math.min(Math.max(options.timeoutMs ?? defaultTimeoutMs, 1_000), maxTimeoutMs);
+  const shell = options.shell || (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh");
+  const started = performance.now();
+
+  return new Promise<ExecResult>((resolve, reject) => {
+    if (options.signal?.aborted) return reject(options.signal.reason ?? new Error("aborted"));
+
+    const child = spawn(shell, ["-lc", options.command], {
+      cwd: options.cwd,
+      env: options.env ?? sanitizedEnv(),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    const hardCaptureCap = maxStreamBytes * 4;
+
+    const collect = (target: Buffer[], chunk: Buffer, current: number) => {
+      const next = current + chunk.length;
+      if (current < hardCaptureCap) {
+        target.push(chunk);
+      } else if (target.length > 2) {
+        // Keep the head chunk and rolling tail chunks so errors at the end remain visible.
+        target.splice(1, 1);
+        target.push(chunk);
+      }
+      return next;
+    };
+
+    child.stdout.on("data", (chunk: Buffer) => { stdoutBytes = collect(stdoutChunks, chunk, stdoutBytes); });
+    child.stderr.on("data", (chunk: Buffer) => { stderrBytes = collect(stderrChunks, chunk, stderrBytes); });
+
+    let timedOut = false;
+    let settled = false;
+    let killEscalation: ReturnType<typeof setTimeout> | undefined;
+
+    const terminateGroup = () => {
+      if (!child.pid) return;
+      try { process.kill(-child.pid, "SIGTERM"); } catch {}
+      killEscalation = setTimeout(() => {
+        if (!child.pid) return;
+        try { process.kill(-child.pid, "SIGKILL"); } catch {}
+      }, 2_000);
+      killEscalation.unref?.();
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      terminateGroup();
+    }, timeoutMs);
+
+    const onAbort = () => terminateGroup();
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (killEscalation) clearTimeout(killEscalation);
+      options.signal?.removeEventListener("abort", onAbort);
+    };
+
+    child.on("error", error => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+
+    child.on("close", (exitCode, sig) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (options.signal?.aborted) return reject(options.signal.reason ?? new Error("aborted"));
+      const out = capOutput(stdoutChunks, stdoutBytes);
+      const err = capOutput(stderrChunks, stderrBytes);
+      resolve({
+        exitCode,
+        signal: sig,
+        stdout: out.text,
+        stderr: err.text,
+        timedOut,
+        truncated: out.truncated || err.truncated,
+        ms: Math.round(performance.now() - started),
+      });
+    });
+  });
+}
+
+export const execToolDefinition: Tool = tool(
+  "exec",
+  "Run a local CLI or shell command (such as lark-cli, gh, or read-only inspection commands). " +
+  "Do not use exec to read or edit workspace Markdown notes — use the dedicated note tools for that.",
+  ["command", "purpose"],
+  {
+    command: { type: "string", description: "Shell command to run" },
+    purpose: { type: "string", description: "Short human-readable summary of what this command does, in the user's language" },
+    timeout_ms: { type: "integer", minimum: 1000, maximum: maxTimeoutMs, description: "Optional timeout in milliseconds (default 60000)" },
+  },
+);
+
+export function parseExecMode(raw?: string): ExecMode {
+  const value = (raw ?? "").trim().toLowerCase();
+  if (value === "off" || value === "0" || value === "false") return "off";
+  if (value === "readonly" || value === "read-only" || value === "ro") return "readonly";
+  return "auto";
+}

@@ -2,6 +2,8 @@ import { lstat, unlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { Agent } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -99,6 +101,12 @@ export async function serve(location: Location) {
     baseUrl: process.env.DOU_BASE_URL,
     model: process.env.DOU_MODEL,
     apiKey: process.env.DOU_API_KEY,
+    cwd: location.workspace,
+    skillDirs: [
+      join(homedir(), ".agents/skills"),
+      join(homedir(), ".claude/skills"),
+      join(location.workspace, ".agents/skills"),
+    ],
   }));
   const harness = harnesses.default;
   const store = openState(location.state, location.workspace);

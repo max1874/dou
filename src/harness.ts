@@ -34,6 +34,16 @@ export type ApprovalDecision = {
   reason?: string;
 };
 
+export type SideEffect = {
+  tool: string;
+  summary: string;
+};
+
+export type HarnessCapabilities = {
+  exec: boolean;
+  skills: boolean;
+};
+
 export type HarnessTurn = {
   prompt: string | Part[];
   reply: string;
@@ -85,6 +95,7 @@ export type HarnessCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: HarnessModelEvent) => void;
   onTool?: (event: HarnessToolEvent) => void;
+  onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };
 
@@ -98,6 +109,8 @@ export interface Harness {
   readonly id: string;
   /** Display name of the underlying model/runtime shown to clients, e.g. "deepseek-flash". */
   readonly name: string;
+  /** Optional runtime capabilities advertised by this harness (used to shape system instructions). */
+  readonly capabilities?: HarnessCapabilities;
   /** Runs one conversation turn to completion, streaming progress through callbacks. */
   run(signal: AbortSignal, request: HarnessRequest, callbacks?: HarnessCallbacks): Promise<HarnessResult>;
 }

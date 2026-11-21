@@ -55,12 +55,15 @@ A `Harness` implements:
 
 `packages/dou-sdk` (`@dou/sdk`) is a self-contained TypeScript package with **zero imports from `src/`**:
 
+- `types.ts` — SDK-owned types (`Tool`, `Message`, `SkillMeta`, `ExecMode`, `ExecResult`, `SideEffect`, `ApprovalRequest`, `HarnessCapabilities`), structurally compatible with `src/harness.ts`.
 - `model.ts` — OpenAI-compatible SSE client, retries on 408/429/5xx/network errors, DeepSeek thinking + built-in web search extraction (`searchStep`, `links`).
-- `loop.ts` — generic multi-step tool loop (`runLoop`) emitting streaming text, search steps, tool calls, and trace metrics.
+- `skills.ts` — `SKILL.md` frontmatter discovery (`discoverSkills`), prompt index formatting (`formatSkillsPrompt`), and path-checked `skill` loader (`loadSkillFile`) supporting symlinks and nested reference files.
+- `exec.ts` — controlled CLI/shell execution (`runExec`) with detached process-group termination on timeout/abort, bounded head+tail stdout/stderr capture, credential-stripped child environments (`sanitizedEnv`), command classification (`classifyCommand`: `readonly` / `mutating` / `blocked`), and hard-blocked destructive/secret-path rules.
+- `loop.ts` — generic multi-step tool loop (`runLoop`) merging caller-provided tools with built-in `skill` and `exec`, enforcing `execMode` / `onApproval` / `onSideEffect` before execution, and bounding oversized tool outputs.
 - `index.ts` — `DouSdk` class implementing the `Harness` contract, plus `createDouSdk()` factory.
 
 ## Rollout phases
 
-1. **Phase 1 (this change)**: Extract `src/harness.ts` + `packages/dou-sdk/`, move `Agent` onto the `Harness` contract, enforce zero SDK leakage in `scripts/lint-architecture.mjs`, and verify with V15.
-2. **Phase 2**: Add controlled `exec` + `SKILL.md` discovery + structured `onApproval` / side-effect accounting in `packages/dou-sdk/` and Dou Core; accept with `lark-cli` end-to-end.
-3. **Phase 3**: Register `claude-sdk` and `codex-sdk` as peer harnesses (exposing Dou's `recall` / `cite` / `stop` / `~/AI` tools over local MCP), supporting both switching the active harness and dispatching isolated background workers.
+1. **Phase 1 (shipped)**: Extract `src/harness.ts` + `packages/dou-sdk/`, move `Agent` onto the `Harness` contract, enforce zero SDK leakage in `scripts/lint-architecture.mjs`, and verify with V15.
+2. **Phase 2 (shipped)**: Complete `@dou/sdk` with `SKILL.md` discovery/loading (`skills.ts`), controlled `exec` (`exec.ts`: process-group cleanup, env secret stripping, hard-blocked destructive/secret rules, `readonly`/`auto` modes, `onApproval` hook, and pre-execution `onSideEffect` accounting so crashed tasks with external side effects are never replayed), wired into Dou Core and client step wording, verified with V16.
+3. **Phase 3 (next)**: Register `claude-sdk` and `codex-sdk` as peer harnesses (exposing Dou's `recall` / `cite` / `stop` / `~/AI` tools over local MCP), plus interactive approval cards across the 3 apps and Feishu when `requireApprovalForWrites` is turned on.

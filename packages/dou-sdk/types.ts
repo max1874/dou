@@ -45,6 +45,42 @@ export type ApprovalDecision = {
   reason?: string;
 };
 
+export type SideEffect = {
+  tool: string;
+  summary: string;
+};
+
+export type HarnessCapabilities = {
+  exec: boolean;
+  skills: boolean;
+};
+
+export type SkillMeta = {
+  name: string;
+  description: string;
+  /** Absolute path to the SKILL.md file. */
+  path: string;
+  /** Absolute path to the skill directory containing SKILL.md. */
+  dir: string;
+};
+
+export type ExecMode = "off" | "readonly" | "auto";
+
+export type ExecClassification = {
+  kind: "readonly" | "mutating" | "blocked";
+  reason?: string;
+};
+
+export type ExecResult = {
+  exitCode: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  truncated: boolean;
+  ms: number;
+};
+
 export type SdkTurn = {
   prompt: string | Part[];
   reply: string;
@@ -78,6 +114,7 @@ export type SdkCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; calls: unknown[]; links: Link[] }) => void;
   onTool?: (event: { step: number; name: string; arguments: string; ms: number; result?: string; error?: string }) => void;
+  onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };
 
