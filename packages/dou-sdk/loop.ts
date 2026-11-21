@@ -1,4 +1,5 @@
 import { classifyCommand, execToolDefinition, runExec } from "./exec.ts";
+import { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 import type { Model } from "./model.ts";
 import { formatSkillsPrompt, loadSkillFile, skillToolDefinition } from "./skills.ts";
 import { errorMessage } from "./types.ts";
@@ -8,10 +9,10 @@ const defaultMaxSteps = 24;
 const defaultMaxTokens = 16_384;
 const maxToolOutputChars = 48_000;
 
-export type LoopBuiltins = {
-  cwd?: string;
+export type LoopConfig = {
   execMode?: ExecMode;
   skills?: readonly SkillMeta[];
+  protectedFiles?: readonly string[];
   requireApprovalForWrites?: boolean;
 };
 
@@ -38,25 +39,30 @@ function boundToolOutput(output: string): string {
   return `${output.slice(0, head)}\n…（工具输出过长，已省略 ${output.length - maxToolOutputChars} 字）…\n${output.slice(-tail)}`;
 }
 
-// Generic multi-step agent loop: merges caller tools with SDK built-in `skill` and `exec` tools,
-// streams text and search steps, enforces exec policy/approval/side-effect callbacks, and stops on plain-text answer.
+// `dou-tool` subcommands are quiet (`cite`/`schedule`) or emit their own semantic steps (`recall`/`stop`) from Dou Core.
+const isDouBridgeCommand = (command: string) => /^dou-tool(?:\s|$)/u.test(command.trim());
+
+// Generic multi-step agent loop for `@dou/sdk`: owns its own workspace file tools (`read`/`locate`/`grep`/`write`/`edit`),
+// `skill` loader, and policy-checked `exec` — completely self-contained and symmetric with external SDKs.
 export async function runLoop(
   model: Model,
   signal: AbortSignal,
   request: SdkRequest,
   callbacks: SdkCallbacks = {},
-  builtins: LoopBuiltins = {},
+  config: LoopConfig = {},
 ): Promise<SdkResult> {
   const maxSteps = request.maxSteps ?? defaultMaxSteps;
-  const skills = builtins.skills ?? [];
-  const execEnabled = (builtins.execMode ?? "off") !== "off" && Boolean(builtins.cwd);
+  const skills = config.skills ?? [];
+  const execEnabled = (config.execMode ?? "auto") !== "off";
   const skillsEnabled = skills.length > 0;
+  const protectedFiles = new Set((config.protectedFiles ?? []).map(name => name.toLowerCase()));
+  const readPaths = new Set<string>();
 
-  const declaredNames = new Set(request.tools.map(t => t.function.name));
-  const extraTools: Tool[] = [];
-  if (skillsEnabled && !declaredNames.has("skill")) extraTools.push(skillToolDefinition);
-  if (execEnabled && !declaredNames.has("exec")) extraTools.push(execToolDefinition);
-  const allTools = [...request.tools, ...extraTools];
+  const tools: Tool[] = [
+    ...fsToolDefinitions,
+    ...(skillsEnabled ? [skillToolDefinition] : []),
+    ...(execEnabled ? [execToolDefinition] : []),
+  ];
 
   const skillPrompt = skillsEnabled ? formatSkillsPrompt(skills) : "";
   const system = skillPrompt ? `${request.system}\n\n${skillPrompt}` : request.system;
@@ -72,7 +78,25 @@ export async function runLoop(
 
   callbacks.onStart?.(sanitizeForTrace(messages));
 
-  const runBuiltinSkill = async (rawArgs: string) => {
+  const runFs = async (name: string, rawArgs: string) => {
+    const started = performance.now();
+    const args = parseJson(rawArgs);
+    const subject = ["path", "words", "phrase", "query"].map(key => args[key]).filter(v => typeof v === "string").join(" ");
+    callbacks.onStep?.({ name, subject });
+    try {
+      const value = await executeFsTool(name, args, {
+        cwd: request.cwd,
+        readPaths,
+        protectedFiles,
+        onBeforeWrite: (toolName, relPath) => callbacks.onSideEffect?.({ tool: toolName, summary: relPath, path: relPath }),
+      });
+      return { output: JSON.stringify(value), ms: Math.round(performance.now() - started) };
+    } catch (error) {
+      return { output: errorMessage(error), failed: true, ms: Math.round(performance.now() - started) };
+    }
+  };
+
+  const runSkill = async (rawArgs: string) => {
     const started = performance.now();
     const args = parseJson(rawArgs);
     const name = typeof args.name === "string" ? args.name.trim() : "";
@@ -86,13 +110,13 @@ export async function runLoop(
     }
   };
 
-  const runBuiltinExec = async (rawArgs: string) => {
+  const runCommand = async (rawArgs: string) => {
     const started = performance.now();
     const args = parseJson(rawArgs);
     const command = typeof args.command === "string" ? args.command.trim() : "";
     const purpose = typeof args.purpose === "string" && args.purpose.trim() ? args.purpose.trim() : command.slice(0, 60);
     const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : undefined;
-    callbacks.onStep?.({ name: "exec", subject: purpose });
+    if (!isDouBridgeCommand(command)) callbacks.onStep?.({ name: "exec", subject: purpose });
 
     const classification = classifyCommand(command);
     if (classification.kind === "blocked") {
@@ -100,7 +124,7 @@ export async function runLoop(
     }
 
     if (classification.kind === "mutating") {
-      if (builtins.execMode === "readonly") {
+      if (config.execMode === "readonly") {
         return {
           output: "Command refused: exec is running in readonly mode and this command may have side effects.",
           failed: true,
@@ -116,19 +140,18 @@ export async function runLoop(
             ms: Math.round(performance.now() - started),
           };
         }
-      } else if (builtins.requireApprovalForWrites) {
+      } else if (config.requireApprovalForWrites) {
         return {
           output: "Command requires user approval before running a mutating command, and no approval channel is attached.",
           failed: true,
           ms: Math.round(performance.now() - started),
         };
       }
-      // Record the side effect BEFORE executing so a crash mid-command never triggers a blind replay.
       callbacks.onSideEffect?.({ tool: "exec", summary: `${purpose}: ${command.slice(0, 120)}` });
     }
 
     try {
-      const res = await runExec({ command, cwd: builtins.cwd!, timeoutMs, signal });
+      const res = await runExec({ command, cwd: request.cwd, timeoutMs, signal, extraEnv: request.env });
       const failed = res.timedOut || res.exitCode !== 0;
       return {
         output: JSON.stringify({
@@ -157,7 +180,7 @@ export async function runLoop(
     const { content, calls, usage, reasoning, server, links } = await model.complete(
       signal,
       messages,
-      allTools,
+      tools,
       text => { if (text) callbacks.onText?.(text); },
       defaultMaxTokens,
       search => callbacks.onStep?.(search),
@@ -190,11 +213,13 @@ export async function runLoop(
     for (const call of calls) {
       signal.throwIfAborted();
       const { name, arguments: rawArgs } = call.function;
-      const { output, failed, ms } = name === "skill" && skillsEnabled && !declaredNames.has("skill")
-        ? await runBuiltinSkill(rawArgs)
-        : name === "exec" && execEnabled && !declaredNames.has("exec")
-          ? await runBuiltinExec(rawArgs)
-          : await request.execute({ name, rawArgs }, signal);
+      const { output, failed, ms } = isFsTool(name)
+        ? await runFs(name, rawArgs)
+        : name === "skill" && skillsEnabled
+          ? await runSkill(rawArgs)
+          : name === "exec" && execEnabled
+            ? await runCommand(rawArgs)
+            : { output: `unknown tool: ${name}`, failed: true, ms: 0 };
       const bounded = boundToolOutput(output);
       callbacks.onTool?.({ step, name, arguments: rawArgs, ms, ...(failed ? { error: bounded } : { result: bounded }) });
       messages.push({ role: "tool", tool_call_id: call.id, content: bounded });

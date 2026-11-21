@@ -4,8 +4,10 @@ import type { Socket } from "node:net";
 import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
+import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
@@ -97,11 +99,13 @@ function late(ms: number) {
 
 export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
+  const bridge = await Bridge.open(location.state);
+  const binDir = fileURLToPath(new URL("../bin", import.meta.url));
   const harnesses = new HarnessRegistry(createDouSdk({
     baseUrl: process.env.DOU_BASE_URL,
     model: process.env.DOU_MODEL,
     apiKey: process.env.DOU_API_KEY,
-    cwd: location.workspace,
+    protectedFiles: ["agents.md", "claude.md"],
     skillDirs: [
       join(homedir(), ".agents/skills"),
       join(homedir(), ".claude/skills"),
@@ -124,7 +128,7 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
-  const agent: Agent = new Agent(workspace, harness, store, trace, images, memory, {
+  const agent: Agent = new Agent(workspace, harness, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
       apps?.publish("text", { task: task.id, text });
@@ -372,6 +376,7 @@ export async function serve(location: Location) {
     clearInterval(retry);
     feishu?.close();
     apps?.close();
+    bridge.close();
     stop();
   };
   try {

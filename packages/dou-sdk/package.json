@@ -6,6 +6,7 @@
   "exports": {
     ".": "./index.ts",
     "./model": "./model.ts",
+    "./fs": "./fs.ts",
     "./loop": "./loop.ts",
     "./skills": "./skills.ts",
     "./exec": "./exec.ts"

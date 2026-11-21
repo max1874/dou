@@ -1,4 +1,4 @@
-// Standalone types for `@dou/sdk`. Structurally compatible with Dou's `Harness` contract with zero imports from `src/`.
+// Standalone types for `@dou/sdk`. Structurally identical to Dou's `Harness` contract with zero imports from `src/`.
 
 export type ToolCall = {
   id: string;
@@ -48,6 +48,7 @@ export type ApprovalDecision = {
 export type SideEffect = {
   tool: string;
   summary: string;
+  path?: string;
 };
 
 export type HarnessCapabilities = {
@@ -86,23 +87,12 @@ export type SdkTurn = {
   reply: string;
 };
 
-export type SdkToolCall = {
-  name: string;
-  rawArgs: string;
-};
-
-export type SdkToolResult = {
-  output: string;
-  failed?: boolean;
-  ms: number;
-};
-
 export type SdkRequest = {
   system: string;
   history: SdkTurn[];
   prompt: string | Part[];
-  tools: Tool[];
-  execute: (call: SdkToolCall, signal: AbortSignal) => Promise<SdkToolResult>;
+  cwd: string;
+  env: Record<string, string>;
   maxSteps?: number;
 };
 

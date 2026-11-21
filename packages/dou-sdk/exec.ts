@@ -23,6 +23,7 @@ const readOnlyPrefixes = [
   /^(?:ls|ll|pwd|whoami|uname|date|which|command\s+-v|type|echo|printf|cat|head|tail|wc|file|stat|du|df|env|printenv)\b/u,
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
+  /^dou-tool\s+(?:cite|recall|schedule|--help|-h)\b/u,
   /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,
   /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view)\b/u,
   /^lark-cli\s+[a-z-]+\s+.*(?:--help|-h|--dry-run)\b/u,
@@ -48,15 +49,19 @@ export function classifyCommand(command: string): ExecClassification {
   return { kind: "mutating" };
 }
 
-// Removes Dou's own provider/Feishu/relay/signing credentials from child process environments.
+// Removes provider/Feishu/relay/signing credentials from inherited process environments.
 const secretEnvPattern = /^(?:DOU_|ASC_P8$|OPENAI_API_KEY$|ANTHROPIC_API_KEY$|DEEPSEEK_API_KEY$|GEMINI_API_KEY$|.*(?:_API_KEY|_APP_SECRET|_PRIVATE_KEY)$)/iu;
 
-export function sanitizedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function sanitizedEnv(base: NodeJS.ProcessEnv = process.env, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined) continue;
     if (secretEnvPattern.test(key)) continue;
     env[key] = value;
+  }
+  for (const [key, value] of Object.entries(extra)) {
+    if (key === "PATH" && env.PATH) env.PATH = `${value}:${env.PATH}`;
+    else env[key] = value;
   }
   return env;
 }
@@ -80,12 +85,13 @@ export type RunExecOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
+  extraEnv?: Record<string, string>;
   shell?: string;
 };
 
 /**
  * Runs a shell command in its own process group so timeouts and aborts terminate the entire subtree cleanly,
- * with sanitized environment variables and bounded stdout/stderr capture.
+ * with sanitized environment variables (plus explicit task-scoped `extraEnv`) and bounded stdout/stderr capture.
  */
 export function runExec(options: RunExecOptions): Promise<ExecResult> {
   const timeoutMs = Math.min(Math.max(options.timeoutMs ?? defaultTimeoutMs, 1_000), maxTimeoutMs);
@@ -97,7 +103,7 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
 
     const child = spawn(shell, ["-lc", options.command], {
       cwd: options.cwd,
-      env: options.env ?? sanitizedEnv(),
+      env: options.env ?? sanitizedEnv(process.env, options.extraEnv),
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -113,7 +119,6 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
       if (current < hardCaptureCap) {
         target.push(chunk);
       } else if (target.length > 2) {
-        // Keep the head chunk and rolling tail chunks so errors at the end remain visible.
         target.splice(1, 1);
         target.push(chunk);
       }
@@ -180,8 +185,8 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
 
 export const execToolDefinition: Tool = tool(
   "exec",
-  "Run a local CLI or shell command (such as lark-cli, gh, or read-only inspection commands). " +
-  "Do not use exec to read or edit workspace Markdown notes — use the dedicated note tools for that.",
+  "Run a local CLI or shell command (such as dou-tool, lark-cli, gh, or read-only inspection commands). " +
+  "Use the dedicated read/locate/grep/write/edit tools for workspace files instead of shell redirection.",
   ["command", "purpose"],
   {
     command: { type: "string", description: "Shell command to run" },

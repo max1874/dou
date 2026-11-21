@@ -36,30 +36,38 @@ This completes the second half deferred in [`super-agent.md`](super-agent.md) on
   - **Effect accounting**: any task that executed an external side effect is recorded before execution and never blindly replayed after a crash.
   - **`observe` mode**: future proactive/event-driven triggers start record-only before turning on autonomous actions.
 
-## The Harness contract (`src/harness.ts`)
+## The symmetric Harness contract (`src/harness.ts` + `src/bridge.ts` + `bin/dou-tool`)
 
-`src/agent.ts` depends **only** on `src/harness.ts` and is statically prevented by `scripts/lint-architecture.mjs` from importing any concrete SDK (`packages/dou-sdk`, `claude-sdk`, `codex-sdk`).
+`src/agent.ts` depends **only** on `src/harness.ts` (and `src/bridge.ts`), and is statically prevented by `scripts/lint-architecture.mjs` from importing any concrete SDK (`packages/dou-sdk`, `claude-sdk`, `codex-sdk`).
+
+**Zero in-process privilege (2026-11-21):** Dou Core never passes JS tool callbacks into a harness. Instead, every SDK owns its own general-purpose file/search/shell/skill tools and talks back to Dou Core's product capabilities (`cite`, `recall`, `stop`, `schedule`) through the **exact same CLI + private Unix socket bridge**:
+
+- `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints an ephemeral per-task token injected via `request.env` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`, `PATH`).
+- `bin/dou-tool` (`cite`, `recall`, `stop`, `schedule`) works identically inside `dou-sdk`, `claude-sdk`, and `codex-sdk` — zero MCP, zero hooks, zero asymmetry.
+- Post-turn workspace reconciliation (`workspace.reconcile()`) runs in Dou Core after **any** SDK finishes: it discovers all newly changed notes via `git status`, reverts any unauthorized edit to `AGENTS.md` / `CLAUDE.md` or unreadable `定时任务.md`, computes schedule events, and commits changed notes as one revertible commit.
 
 A `Harness` implements:
 
 - `readonly id: string` — stable identifier (`"dou-sdk"`, `"claude-sdk"`, `"codex-sdk"`).
 - `readonly name: string` — runtime/model label shown to clients (e.g. `"deepseek-flash"`).
+- `readonly capabilities?: { exec: boolean; skills: boolean }`
 - `run(signal, request, callbacks) -> Promise<HarnessResult>` — runs one turn to completion:
-  - **Input (`HarnessRequest`)**: `system`, `history` (canonical turns with text/images), `prompt` (text/images), `tools` (Dou-owned tools), `execute` (tool dispatcher owned by Dou Core), `maxSteps`.
-  - **Callbacks (`HarnessCallbacks`)**: `onStart`, `onStepStart`, `onText`, `onStep`, `onLink`, `onModel`, `onTool`, and reserved `onApproval`.
+  - **Input (`HarnessRequest`)**: `system`, `history` (canonical turns with text/images), `prompt` (text/images), `cwd`, `env` (task-scoped bridge env), `maxSteps`.
+  - **Callbacks (`HarnessCallbacks`)**: `onStart`, `onStepStart`, `onText`, `onStep`, `onLink`, `onModel`, `onTool`, `onSideEffect`, and reserved `onApproval`.
   - **Output (`HarnessResult`)**: `{ text, links }` (or throws on failure/abort/timeout).
 
 `HarnessRegistry` in `src/harness.ts` holds all registered peer harnesses and a default harness ID, wired at startup in `src/service.ts`.
 
 ## `packages/dou-sdk`
 
-`packages/dou-sdk` (`@dou/sdk`) is a self-contained TypeScript package with **zero imports from `src/`**:
+`packages/dou-sdk` (`@dou/sdk`) is a self-contained, general-purpose TypeScript Agent SDK with **zero imports from `src/`**:
 
 - `types.ts` — SDK-owned types (`Tool`, `Message`, `SkillMeta`, `ExecMode`, `ExecResult`, `SideEffect`, `ApprovalRequest`, `HarnessCapabilities`), structurally compatible with `src/harness.ts`.
 - `model.ts` — OpenAI-compatible SSE client, retries on 408/429/5xx/network errors, DeepSeek thinking + built-in web search extraction (`searchStep`, `links`).
+- `fs.ts` — general-purpose workspace file tools (`read`, `locate`, `grep`, `write`, `edit`) scoped strictly inside `request.cwd` with symlink/traversal checks, read-before-edit safety, and optional `protectedFiles`.
 - `skills.ts` — `SKILL.md` frontmatter discovery (`discoverSkills`), prompt index formatting (`formatSkillsPrompt`), and path-checked `skill` loader (`loadSkillFile`) supporting symlinks and nested reference files.
-- `exec.ts` — controlled CLI/shell execution (`runExec`) with detached process-group termination on timeout/abort, bounded head+tail stdout/stderr capture, credential-stripped child environments (`sanitizedEnv`), command classification (`classifyCommand`: `readonly` / `mutating` / `blocked`), and hard-blocked destructive/secret-path rules.
-- `loop.ts` — generic multi-step tool loop (`runLoop`) merging caller-provided tools with built-in `skill` and `exec`, enforcing `execMode` / `onApproval` / `onSideEffect` before execution, and bounding oversized tool outputs.
+- `exec.ts` — controlled CLI/shell execution (`runExec`) with detached process-group termination on timeout/abort, bounded head+tail stdout/stderr capture, credential-stripped child environments merged with explicit task-scoped `extraEnv` (`sanitizedEnv`), command classification (`classifyCommand`: `readonly` / `mutating` / `blocked`), and hard-blocked destructive/secret-path rules.
+- `loop.ts` — generic multi-step tool loop (`runLoop`) running `fs` + `skill` + `exec` tools, enforcing `execMode` / `onApproval` / `onSideEffect` before execution, and bounding oversized tool outputs.
 - `index.ts` — `DouSdk` class implementing the `Harness` contract, plus `createDouSdk()` factory.
 
 ## Rollout phases

@@ -5,6 +5,7 @@ import { discoverSkills } from "./skills.ts";
 import type { ExecMode, HarnessCapabilities, SdkCallbacks, SdkRequest, SdkResult, SkillMeta } from "./types.ts";
 
 export { classifyCommand, execToolDefinition, parseExecMode, runExec, sanitizedEnv } from "./exec.ts";
+export { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 export { runLoop } from "./loop.ts";
 export { Model } from "./model.ts";
 export { discoverSkills, formatSkillsPrompt, loadSkillFile, parseFrontmatter, skillToolDefinition } from "./skills.ts";
@@ -22,8 +23,6 @@ export type {
   SdkCallbacks,
   SdkRequest,
   SdkResult,
-  SdkToolCall,
-  SdkToolResult,
   SdkTurn,
   SideEffect,
   SkillMeta,
@@ -36,34 +35,34 @@ export type DouSdkOptions = {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
-  /** Working directory for `exec` commands. Required to enable `exec`. */
-  cwd?: string;
-  /** Execution policy for built-in `exec`: `"off"` | `"readonly"` | `"auto"` (default `"off"` unless `cwd` is given). */
+  /** Execution policy for built-in `exec`: `"off"` | `"readonly"` | `"auto"` (default from `DOU_EXEC` or `"auto"`). */
   execMode?: ExecMode;
   /** Directories scanned for `SKILL.md` skills (later directories override earlier ones on name collision). */
   skillDirs?: readonly string[];
+  /** Lowercase basenames protected from `write`/`edit` (e.g. `["agents.md", "claude.md"]`). */
+  protectedFiles?: readonly string[];
   /** When true, mutating `exec` commands refuse unless an `onApproval` callback explicitly approves them. */
   requireApprovalForWrites?: boolean;
 };
 
 /**
- * First-party lightweight execution harness (`dou-sdk`).
- * Equal peer to external harnesses (`claude-sdk`, `codex-sdk`) behind Dou's `Harness` protocol,
- * providing OpenAI/DeepSeek streaming, multi-step tool loop, `SKILL.md` discovery, and policy-checked `exec`.
+ * First-party standalone lightweight Agent SDK (`@dou/sdk`).
+ * Equal peer to external harnesses (`claude-sdk`, `codex-sdk`) behind Dou's symmetric `Harness` protocol:
+ * owns its own model loop, workspace file tools, `SKILL.md` discovery, and policy-checked `exec`.
  */
 export class DouSdk {
   readonly id = "dou-sdk";
   readonly #model: Model;
-  readonly #cwd?: string;
   readonly #execMode: ExecMode;
   readonly #skillDirs: readonly string[];
+  readonly #protectedFiles: readonly string[];
   readonly #requireApprovalForWrites: boolean;
 
   constructor(options: DouSdkOptions = {}) {
     this.#model = new Model(options.baseUrl, options.model, options.apiKey);
-    this.#cwd = options.cwd;
-    this.#execMode = options.execMode ?? (options.cwd ? parseExecMode(process.env.DOU_EXEC) : "off");
+    this.#execMode = options.execMode ?? parseExecMode(process.env.DOU_EXEC);
     this.#skillDirs = options.skillDirs ?? [];
+    this.#protectedFiles = options.protectedFiles ?? [];
     this.#requireApprovalForWrites = options.requireApprovalForWrites ?? false;
   }
 
@@ -73,7 +72,7 @@ export class DouSdk {
 
   get capabilities(): HarnessCapabilities {
     return {
-      exec: this.#execMode !== "off" && Boolean(this.#cwd),
+      exec: this.#execMode !== "off",
       skills: this.#skillDirs.length > 0,
     };
   }
@@ -86,9 +85,9 @@ export class DouSdk {
   run(signal: AbortSignal, request: SdkRequest, callbacks?: SdkCallbacks): Promise<SdkResult> {
     const skills = this.listSkills();
     return runLoop(this.#model, signal, request, callbacks, {
-      cwd: this.#cwd,
       execMode: this.#execMode,
       skills,
+      protectedFiles: this.#protectedFiles,
       requireApprovalForWrites: this.#requireApprovalForWrites,
     });
   }

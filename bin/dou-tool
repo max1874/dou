@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Task-scoped CLI bridge to Dou Core (`cite`, `recall`, `stop`, `schedule`), usable identically by every peer harness
+// (`dou-sdk`, `claude-sdk`, `codex-sdk`) with zero MCP or in-process JS coupling.
+import { createConnection } from "node:net";
+
+const socketPath = process.env.DOU_BRIDGE_SOCK;
+const token = process.env.DOU_TASK_TOKEN;
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function parseFlags(argv) {
+  const flags = {};
+  const positionals = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      if (eq > 2) {
+        flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+      } else {
+        const key = arg.slice(2);
+        const next = argv[i + 1];
+        if (next === undefined) fail(`missing value for --${key}`);
+        flags[key] = next;
+        i++;
+      }
+    } else {
+      positionals.push(arg);
+    }
+  }
+  return { flags, positionals };
+}
+
+const [action, ...rest] = process.argv.slice(2);
+if (!action || action === "-h" || action === "--help") {
+  console.log([
+    "Usage:",
+    "  dou-tool cite <path> <quote>          Record a verified source citation from a workspace note",
+    "  dou-tool recall [--words W] [--day D] Search Dou's full conversation memory (YYYY-MM-DD)",
+    "  dou-tool stop <id>                    Stop a running background task by its numeric id",
+    "  dou-tool schedule                     Validate 定时任务.md and return each job's next run time",
+  ].join("\n"));
+  process.exit(0);
+}
+
+if (!socketPath || !token) fail("dou-tool requires DOU_BRIDGE_SOCK and DOU_TASK_TOKEN (set inside a Dou task)");
+
+const { flags, positionals } = parseFlags(rest);
+let args = {};
+if (action === "cite") {
+  args = { path: flags.path ?? positionals[0] ?? "", quote: flags.quote ?? positionals.slice(1).join(" ") };
+} else if (action === "recall") {
+  args = {
+    ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
+    ...(flags.day !== undefined ? { day: flags.day } : {}),
+  };
+} else if (action === "stop") {
+  const rawId = flags.id ?? positionals[0];
+  args = { id: Number(rawId) };
+} else if (action === "schedule") {
+  args = {};
+} else {
+  fail(`unknown dou-tool command: ${action}`);
+}
+
+const socket = createConnection(socketPath);
+let response = "";
+socket.setEncoding("utf8");
+socket.on("connect", () => {
+  socket.write(JSON.stringify({ token, action, args }) + "\n");
+});
+socket.on("data", chunk => { response += chunk; });
+socket.on("end", () => {
+  try {
+    const parsed = JSON.parse(response.trim());
+    if (!parsed.ok) fail(parsed.error || "dou-tool error");
+    console.log(JSON.stringify(parsed.data));
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+});
+socket.on("error", error => fail(error.message));
