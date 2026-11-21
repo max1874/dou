@@ -89,8 +89,26 @@ export type FsToolContext = {
   cwd: string;
   readPaths: Set<string>;
   protectedFiles: ReadonlySet<string>;
+  /** Additional directories allowed for read-only inspection (e.g. discovered skill roots). */
+  readonlyRoots?: readonly string[];
   onBeforeWrite?: (toolName: string, relPath: string) => void;
 };
+
+async function resolveReadonlyExternal(rawPath: string, readonlyRoots: readonly string[]) {
+  if (!isAbsolute(rawPath) || !readonlyRoots.length) return undefined;
+  const realTarget = await realpath(rawPath);
+  const info = await lstat(realTarget);
+  if (!info.isFile()) throw new Error("path is not a regular file");
+  for (const root of readonlyRoots) {
+    const realRoot = await realpath(root).catch(() => undefined);
+    if (!realRoot) continue;
+    const rel = relative(realRoot, realTarget);
+    if (rel && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel)) {
+      return { full: realTarget, rel: realTarget };
+    }
+  }
+  throw new Error("path is outside workspace and skill directories");
+}
 
 export function isFsTool(name: string): boolean {
   return name === "read" || name === "locate" || name === "grep" || name === "write" || name === "edit";
@@ -104,11 +122,12 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : undefined;
     const offset = typeof args.offset === "number" ? args.offset : 0;
     if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("invalid read arguments");
-    const { full, rel } = await resolveInside(rootReal, args.path, true);
+    const { full, rel } = (await resolveReadonlyExternal(args.path.trim(), ctx.readonlyRoots ?? []))
+      ?? (await resolveInside(rootReal, args.path, true));
     const info = await lstat(full);
     if (info.size > readLimit) throw new Error("file is too large to read");
     const raw = await readFile(full, "utf8");
-    ctx.readPaths.add(rel);
+    if (!isAbsolute(rel)) ctx.readPaths.add(rel);
     let body = raw;
     if (query) {
       body = raw.split("\n").flatMap((line, i) => (line.toLowerCase().includes(query) ? [`${i + 1}: ${line}\n`] : [])).join("") || "No matching lines.";

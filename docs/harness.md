@@ -31,9 +31,9 @@ This completes the second half deferred in [`super-agent.md`](super-agent.md) on
 
 - **Resident Dou** stays close to `~/AI`, full memory, and Max's attention. Short everyday requests run directly on the default harness (`dou-sdk`) without router drift.
 - **Peer harnesses as isolated workers**: long, multi-step, CLI-heavy, or coding workloads can run in isolated background workers powered by `dou-sdk`, `claude-sdk`, or `codex-sdk`, streaming unified `step` events back to all clients while Dou remains the single voice talking to Max.
-- **Structured safety boundaries** (enabled when `exec` / external writes arrive):
-  - **Approval**: a harness requests structured user confirmation (`onApproval`) before external side effects (sending messages, editing calendars, mutating external repos).
-  - **Effect accounting**: any task that executed an external side effect is recorded before execution and never blindly replayed after a crash.
+- **Structured safety boundaries (settled 2026-11-21):**
+  - **No generic per-command approval popups:** Max rejected generic write-command popups ("99% 的审批都会被默认 yes" — approval fatigue / security theater).
+  - **Three structural layers instead:** (1) hard-blocked destructive & credential-exfiltration patterns in `exec.ts` plus stripped child env; (2) reversible & everyday actions run silently with transparent timeline steps, one-task git commit + undo for `~/AI`, and pre-execution `onSideEffect` accounting so crashed tasks never blindly replay; (3) for future productized users, irreversible outward actions (sending messages/emails to others, deleting remote data) are controlled by **one-time capability switches and draft-first defaults** (not repetitive per-command popups). `onApproval` stays reserved only for rare explicit gates if ever needed.
   - **`observe` mode**: future proactive/event-driven triggers start record-only before turning on autonomous actions.
 
 ## The symmetric Harness contract (`src/harness.ts` + `src/bridge.ts` + `bin/dou-tool`)
@@ -74,4 +74,4 @@ A `Harness` implements:
 
 1. **Phase 1 (shipped)**: Extract `src/harness.ts` + `packages/dou-sdk/`, move `Agent` onto the `Harness` contract, enforce zero SDK leakage in `scripts/lint-architecture.mjs`, and verify with V15.
 2. **Phase 2 (shipped)**: Complete `@dou/sdk` with `SKILL.md` discovery/loading (`skills.ts`), controlled `exec` (`exec.ts`: process-group cleanup, env secret stripping, hard-blocked destructive/secret rules, `readonly`/`auto` modes, `onApproval` hook, and pre-execution `onSideEffect` accounting so crashed tasks with external side effects are never replayed), wired into Dou Core and client step wording, verified with V16.
-3. **Phase 3 (next)**: Register `claude-sdk` and `codex-sdk` as peer harnesses (exposing Dou's `recall` / `cite` / `stop` / `~/AI` tools over local MCP), plus interactive approval cards across the 3 apps and Feishu when `requireApprovalForWrites` is turned on.
+3. **Phase 3 (next)**: Register `claude-sdk` and `codex-sdk` as peer harnesses through the exact same `Harness` contract + `dou-tool` CLI bridge (zero MCP, zero hooks), supporting both switching the active harness and dispatching isolated background workers.

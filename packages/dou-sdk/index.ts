@@ -87,6 +87,7 @@ export class DouSdk {
     return runLoop(this.#model, signal, request, callbacks, {
       execMode: this.#execMode,
       skills,
+      skillDirs: this.#skillDirs,
       protectedFiles: this.#protectedFiles,
       requireApprovalForWrites: this.#requireApprovalForWrites,
     });

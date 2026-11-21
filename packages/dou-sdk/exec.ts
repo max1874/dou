@@ -25,13 +25,15 @@ const readOnlyPrefixes = [
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
   /^dou-tool\s+(?:cite|recall|schedule|--help|-h)\b/u,
   /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,
-  /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view)\b/u,
+  /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view|agenda|status)\b/u,
   /^lark-cli\s+[a-z-]+\s+.*(?:--help|-h|--dry-run)\b/u,
   /^gh\s+(?:status|pr\s+(?:list|view|status|checks|diff)|issue\s+(?:list|view|status)|repo\s+view|run\s+(?:list|view))\b/u,
   /^(?:node|python3?|swift|rustc|cargo|go|npm|pnpm|bun)\s+(?:--version|-v|-V)\s*$/u,
 ];
 
 const shellWriteOperators = /(?:>>?|\btee\b|\bchmod\b|\bchown\b|\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bln\b|\bkill\b|\bpkill\b)/u;
+
+const harmlessRedirects = /(?:^|\s)(?:2>&1|1>&2|2>\s*\/dev\/null)(?=\s|$|[;&|])/gu;
 
 /** Classifies a shell command into `blocked`, `readonly`, or `mutating`. */
 export function classifyCommand(command: string): ExecClassification {
@@ -40,9 +42,10 @@ export function classifyCommand(command: string): ExecClassification {
   for (const { pattern, reason } of hardBlockedPatterns) {
     if (pattern.test(trimmed)) return { kind: "blocked", reason };
   }
-  if (shellWriteOperators.test(trimmed)) return { kind: "mutating" };
+  const normalized = trimmed.replace(harmlessRedirects, " ").trim();
+  if (shellWriteOperators.test(normalized)) return { kind: "mutating" };
   // Split pipelines / `&&` segments and consider readonly only if every segment matches a known read-only prefix.
-  const segments = trimmed.split(/\s*(?:\|\||&&|\||;)\s*/u).filter(Boolean);
+  const segments = normalized.split(/\s*(?:\|\||&&|\||;)\s*/u).filter(Boolean);
   if (segments.length > 0 && segments.every(seg => readOnlyPrefixes.some(re => re.test(seg)))) {
     return { kind: "readonly" };
   }

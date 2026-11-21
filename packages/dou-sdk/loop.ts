@@ -12,6 +12,7 @@ const maxToolOutputChars = 48_000;
 export type LoopConfig = {
   execMode?: ExecMode;
   skills?: readonly SkillMeta[];
+  skillDirs?: readonly string[];
   protectedFiles?: readonly string[];
   requireApprovalForWrites?: boolean;
 };
@@ -88,6 +89,7 @@ export async function runLoop(
         cwd: request.cwd,
         readPaths,
         protectedFiles,
+        readonlyRoots: config.skillDirs,
         onBeforeWrite: (toolName, relPath) => callbacks.onSideEffect?.({ tool: toolName, summary: relPath, path: relPath }),
       });
       return { output: JSON.stringify(value), ms: Math.round(performance.now() - started) };

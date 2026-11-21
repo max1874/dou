@@ -15,10 +15,21 @@ This follows the path of Max's public skills and the `open-` tools.
 
 ## Main risk: day one
 
-Dou is useful to Max because `~/AI` has a routing table (`AGENTS.md`) and an `INDEX.md`, built with agents over months. With an empty folder or an untidy Obsidian vault, Dou is a chatbot that searches files. So the product has to be useful on day one:
+Dou is useful to Max because `~/AI` has a routing table (`AGENTS.md`) and an `INDEX.md`, built with agents over months. With an empty folder or an untidy Obsidian vault, Dou is a chatbot that searches files. So the product has to be useful on day one (expanded 2026-11-21):
 
-1. **Import.** Dou reads the user's notes folder once and drafts `INDEX.md` and a routing table for the user to confirm.
-2. **Growth.** "Write this down" keeps adding to the notes. This is already the second outcome Dou must deliver.
+- **What `~/AI` is to a new user:** not a prerequisite the user prepares beforehand, but Dou's transparent local "Memory Folder" (plain Markdown + local git) that Dou initializes automatically with a minimal starter skeleton and grows naturally through everyday conversation — while still adopting an existing `~/AI` or Obsidian vault without failing when `AGENTS.md` / `INDEX.md` are absent.
+- **Import:** for an existing notes folder, Dou reads it once and drafts `INDEX.md` and a routing table for the user to confirm.
+- **Growth:** "Write this down" keeps adding to the notes. This is already the second outcome Dou must deliver.
+
+## Open question: phone-only users & hosting topologies (recorded 2026-11-21, deferred)
+
+Running Dou Core solely inside an iPhone app breaks background tasks, scheduled jobs, local CLIs, and multi-device unity. Instead, keep Dou Core portable (cross-platform Node + plain Markdown/git + HTTP/Relay) so the exact same clients and core can run on three hosts:
+
+1. **Embedded in the Mac app** (zero setup; runs while the Mac is awake).
+2. **Self-hosted 24/7** on a Mac mini or Linux VPS (current setup).
+3. **Future paid per-user Cloud Dou container** for phone-only users (always-on, real background/schedule/CLI, fully exportable via `git clone` back to self-hosting).
+
+Whether and when to build option 3 is deferred until after Max's own Dou and the second-user self-hosted test.
 
 ## Gaps before someone else can install it
 
