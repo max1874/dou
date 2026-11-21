@@ -96,6 +96,18 @@ public struct DouClient: Sendable {
         try await call("GET", "/v1/note", query: [URLQueryItem(name: "path", value: path)])
     }
 
+    /// One image attached to a message, decoded from its `data:` URL into JPEG bytes.
+    public func image(_ name: String) async throws -> Data {
+        struct ImageReply: Decodable { var url: String }
+        let reply: ImageReply = try await call("GET", "/v1/image", query: [URLQueryItem(name: "name", value: name)])
+        guard let comma = reply.url.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(reply.url[reply.url.index(after: comma)...]))
+        else {
+            throw DouError(message: "这张图打不开。")
+        }
+        return data
+    }
+
     /// Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events.
     public func send(_ text: String) async throws -> (task: Int?, reply: String?) {
         struct Sent: Decodable { var task: Int?; var reply: String? }

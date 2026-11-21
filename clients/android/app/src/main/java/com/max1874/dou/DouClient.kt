@@ -1,5 +1,6 @@
 package com.max1874.dou
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,14 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     /** A whole note, by its workspace-relative path. */
     suspend fun note(path: String): String =
         transport.call("GET", "/v1/note?path=" + URLEncoder.encode(path, "UTF-8")).getString("text")
+
+    /** One image attached to a message, decoded from its `data:` URL into JPEG bytes. */
+    suspend fun image(name: String): ByteArray {
+        val url = transport.call("GET", "/v1/image?name=" + URLEncoder.encode(name, "UTF-8")).getString("url")
+        val comma = url.indexOf(',')
+        if (comma < 0) throw DouError("这张图打不开。")
+        return Base64.decode(url.substring(comma + 1), Base64.DEFAULT)
+    }
 
     /** Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events. */
     suspend fun send(text: String): String? =

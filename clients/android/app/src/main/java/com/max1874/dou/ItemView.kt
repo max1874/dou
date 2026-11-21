@@ -1,5 +1,6 @@
 package com.max1874.dou
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,13 +19,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -34,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A note to show, at a line when one is cited. */
 data class NoteReference(val path: String, val line: Int? = null)
@@ -62,13 +74,13 @@ data class NoteReference(val path: String, val line: Int? = null)
  * job's message were not Max's, so they are centred event lines.
  */
 @Composable
-fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit) {
+fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit, loadImage: suspend (String) -> ByteArray? = { null }) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (item.kind == Item.Kind.NOTICE) {
             // A reminder the schedule sent, or a job an app paused, resumed or deleted, worded by the service.
             EventLine(if (item.entrance == Item.Entrance.SCHEDULE) "定时提醒 · ${item.text} · ${item.at.short()}" else item.text)
         } else {
-            if (item.entrance == Item.Entrance.SCHEDULE) EventLine("${item.prompt} · ${item.at.short()}") else Prompt(item)
+            if (item.entrance == Item.Entrance.SCHEDULE) EventLine("${item.prompt} · ${item.at.short()}") else Prompt(item, loadImage)
             Reply(item, open)
             for (event in item.events) EventLine(event)
             if (item.changes.isNotEmpty()) ChangeCard(item, { undo(item) }, open)
@@ -77,8 +89,8 @@ fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit) {
 }
 
 @Composable
-private fun Prompt(item: Item) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item.entrance.place?.let { place ->
             Text("$place · ${item.at.short()}", style = MaterialTheme.typography.labelSmall, color = Dou.colors.faint)
         }
@@ -86,17 +98,76 @@ private fun Prompt(item: Item) {
             Text(quote.line, style = MaterialTheme.typography.labelMedium, color = Dou.colors.sub, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.78f), textAlign = TextAlign.End)
         }
-        Box(Modifier.fillMaxWidth(0.78f), contentAlignment = Alignment.CenterEnd) {
-            SelectionContainer {
-                Text(
-                    item.prompt,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Dou.colors.userText,
-                    modifier = Modifier
-                        .background(Dou.colors.user, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                )
+        if (item.ownImages.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(0.78f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (name in item.ownImages) {
+                    MessageImageThumbnail(name, loadImage)
+                }
             }
+        }
+        if (item.prompt.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth(0.78f), contentAlignment = Alignment.CenterEnd) {
+                SelectionContainer {
+                    Text(
+                        item.prompt,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Dou.colors.userText,
+                        modifier = Modifier
+                            .background(Dou.colors.user, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> ByteArray?) {
+    var bitmap by remember(name) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(name) { mutableStateOf(false) }
+    LaunchedEffect(name) {
+        val bytes = loadImage(name)
+        val decoded = bytes?.let { data ->
+            withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
+            }
+        }
+        if (decoded != null) bitmap = decoded else failed = true
+    }
+    val shape = RoundedCornerShape(12.dp)
+    val loaded = bitmap
+    when {
+        loaded != null -> Image(
+            bitmap = loaded,
+            contentDescription = "图片",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .widthIn(max = 200.dp)
+                .heightIn(max = 160.dp)
+                .clip(shape)
+                .border(1.dp, Dou.colors.line, shape),
+        )
+        failed -> Text(
+            "图片不可用",
+            style = MaterialTheme.typography.bodySmall,
+            color = Dou.colors.sub,
+            modifier = Modifier
+                .background(Dou.colors.card, RoundedCornerShape(10.dp))
+                .border(1.dp, Dou.colors.line, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+        else -> Box(
+            Modifier.size(110.dp, 84.dp)
+                .background(Dou.colors.card, shape)
+                .border(1.dp, Dou.colors.line, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Dou.colors.sub)
         }
     }
 }

@@ -1,5 +1,6 @@
 import DouKit
 import SwiftUI
+import UIKit
 
 /// One entry of the conversation: Max's message in a bubble and Dou's reply beneath it without one, then what the reply
 /// changed; or a centred event line for what happened without Max asking.
@@ -31,7 +32,7 @@ private struct PromptBubble: View {
     let item: Item
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 6) {
             if let place = item.entrance.place {
                 Text("\(place) · \(item.at.short)")
                     .font(.dou(11))
@@ -44,16 +45,74 @@ private struct PromptBubble: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            Text(item.prompt)
-                .font(.dou(13))
-                .foregroundStyle(Color.onInk)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color.ink, in: .rect(cornerRadius: 18))
-                .textSelection(.enabled)
+            if !item.ownImages.isEmpty {
+                MessageImages(names: item.ownImages)
+            }
+            if !item.prompt.isEmpty {
+                Text(item.prompt)
+                    .font(.dou(13))
+                    .foregroundStyle(Color.onInk)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color.ink, in: .rect(cornerRadius: 18))
+                    .textSelection(.enabled)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 64)
+    }
+}
+
+private struct MessageImages: View {
+    let names: [String]
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(names, id: \.self) { name in
+                MessageImageThumbnail(name: name)
+            }
+        }
+    }
+}
+
+private struct MessageImageThumbnail: View {
+    @Environment(Conversation.self) private var conversation
+    let name: String
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 200, maxHeight: 160)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line) }
+            } else if failed {
+                Label("图片不可用", systemImage: "photo")
+                    .font(.dou(12))
+                    .foregroundStyle(Color.sub)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(Color.card, in: .rect(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
+            } else {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.card)
+                    .frame(width: 110, height: 84)
+                    .overlay { ProgressView() }
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line) }
+            }
+        }
+        .task(id: name) {
+            if let data = await conversation.imageData(name), let decoded = UIImage(data: data) {
+                image = decoded
+            } else {
+                failed = true
+            }
+        }
     }
 }
 
@@ -81,6 +140,11 @@ private struct ReplyView: View {
                     .lineSpacing(4)
                     .foregroundStyle(item.status == .unfinished ? Color.sub : .ink)
                     .textSelection(.enabled)
+                    .contextMenu {
+                        Button("复制回复", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = item.text
+                        }
+                    }
             }
             if !item.citations.isEmpty || !item.links.isEmpty {
                 FlowLayout(spacing: 6) {

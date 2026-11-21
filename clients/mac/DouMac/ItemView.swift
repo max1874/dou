@@ -1,3 +1,4 @@
+import AppKit
 import DouKit
 import SwiftUI
 
@@ -44,7 +45,7 @@ private struct Prompt: View {
     let item: Item
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 6) {
             if item.entrance != .app {
                 Text("\(item.entrance.label) · \(item.at.short)").font(.system(size: 11)).foregroundStyle(.faint)
             }
@@ -55,20 +56,80 @@ private struct Prompt: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            Text(item.prompt)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .foregroundStyle(.onInk)
-                .background(.ink, in: .rect(cornerRadius: 18))
+            if !item.ownImages.isEmpty {
+                MessageImages(names: item.ownImages)
+            }
+            if !item.prompt.isEmpty {
+                Text(item.prompt)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .foregroundStyle(.onInk)
+                    .background(.ink, in: .rect(cornerRadius: 18))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 130)
     }
 }
 
+private struct MessageImages: View {
+    let names: [String]
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(names, id: \.self) { name in
+                MessageImageThumbnail(name: name)
+            }
+        }
+    }
+}
+
+private struct MessageImageThumbnail: View {
+    @Environment(Model.self) private var model
+    let name: String
+    @State private var image: NSImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 240, maxHeight: 180)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.line))
+            } else if failed {
+                Label("图片不可用", systemImage: "photo")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.sub)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(.card, in: .rect(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
+            } else {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(.card)
+                    .frame(width: 120, height: 90)
+                    .overlay(ProgressView().controlSize(.small))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.line))
+            }
+        }
+        .task(id: name) {
+            if let data = await model.conversation.imageData(name), let decoded = NSImage(data: data) {
+                image = decoded
+            } else {
+                failed = true
+            }
+        }
+    }
+}
+
 private struct Reply: View {
     let item: Item
+    @State private var hovered = false
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -87,7 +148,54 @@ private struct Reply: View {
                 }
                 if item.status == .stopped { Text("已停止").font(.system(size: 12)).foregroundStyle(.faint).padding(.top, 6) }
             }
-            if !item.citations.isEmpty || !item.links.isEmpty { Citations(citations: item.citations, links: item.links).padding(.top, 10) }
+            if !item.citations.isEmpty || !item.links.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    Citations(citations: item.citations, links: item.links)
+                    Spacer(minLength: 0)
+                    if canCopy { copyButton }
+                }
+                .padding(.top, 10)
+            } else if canCopy {
+                copyButton
+                    .padding(.top, 6)
+            }
+        }
+        .onHover { hovered = $0 }
+        .contextMenu {
+            if !item.text.isEmpty {
+                Button("复制回复", systemImage: "doc.on.doc", action: copy)
+            }
+        }
+    }
+
+    private var canCopy: Bool {
+        item.status == .done && !item.text.isEmpty
+    }
+
+    private var copyButton: some View {
+        Button(action: copy) {
+            HStack(spacing: 3) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                if copied { Text("已复制") }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(copied ? .ok : .faint)
+            .padding(.vertical, 2)
+        }
+        .buttonStyle(.plain)
+        .opacity(hovered || copied ? 1 : 0)
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .help("复制回复")
+        .accessibilityLabel("复制回复")
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.text, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
         }
     }
 }

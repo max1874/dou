@@ -47,6 +47,7 @@ struct ConversationView: View {
                 }
                 .buttonStyle(.plain)
             }
+            Rectangle().fill(.line).frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(rows) { row in
@@ -58,7 +59,8 @@ struct ConversationView: View {
                 }
                 .frame(maxWidth: 680)
                 .padding(.horizontal, 28)
-                .padding(.vertical, 6)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: height, alignment: .bottom)
             }

@@ -44,6 +44,16 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     var client by mutableStateOf<DouClient?>(null)
         private set
     private var loop: Job? = null
+    private val imageCache = LinkedHashMap<String, ByteArray>(32, 0.75f, true)
+
+    /** Fetches an image attached to a message once and caches its bytes in memory. */
+    suspend fun imageBytes(name: String): ByteArray? {
+        imageCache[name]?.let { return it }
+        val bytes = runCatching { client?.image(name) }.getOrNull() ?: return null
+        if (imageCache.size >= 64) imageCache.remove(imageCache.keys.first())
+        imageCache[name] = bytes
+        return bytes
+    }
 
     /** The task Dou is working on in the conversation now. */
     val current get() = items.lastOrNull { it.isInConversation }

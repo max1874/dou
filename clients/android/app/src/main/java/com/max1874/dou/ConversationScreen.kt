@@ -24,6 +24,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +99,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            HorizontalDivider(thickness = 1.dp, color = colors.line)
             Box(Modifier.weight(1f)) {
                 Messages(conversation, { item -> feedback.run { conversation.undo(item) } }, open)
                 if (conversation.items.isEmpty()) {
@@ -131,7 +133,9 @@ private fun Messages(conversation: Conversation, undo: (Item) -> Unit, open: (No
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(conversation.items.asReversed(), key = { it.id }) { item -> ItemView(item, undo, open) }
+        items(conversation.items.asReversed(), key = { it.id }) { item ->
+            ItemView(item, undo, open) { conversation.imageBytes(it) }
+        }
     }
 }
 

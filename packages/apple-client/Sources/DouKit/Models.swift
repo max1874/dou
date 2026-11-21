@@ -36,6 +36,41 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var undoable: Bool
     /// How long the last attempt took, in milliseconds.
     public var took: Double?
+    /// Image filenames stored on the service; quoted images lead the array (docs/apps.md).
+    public var images: [String] = []
+
+    /// Images attached directly to this message (excluding images carried by a quoted Feishu message).
+    public var ownImages: [String] {
+        let quoted = min(quote?.images ?? 0, images.count)
+        return Array(images.dropFirst(quoted))
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, task, kind, entrance, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, took, images
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        task = try c.decodeIfPresent(Int.self, forKey: .task)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        entrance = try c.decode(Entrance.self, forKey: .entrance)
+        at = try c.decode(Date.self, forKey: .at)
+        prompt = try c.decode(String.self, forKey: .prompt)
+        status = try c.decode(Status.self, forKey: .status)
+        text = try c.decode(String.self, forKey: .text)
+        steps = try c.decodeIfPresent([Step].self, forKey: .steps) ?? []
+        citations = try c.decodeIfPresent([Citation].self, forKey: .citations) ?? []
+        links = try c.decodeIfPresent([WebLink].self, forKey: .links) ?? []
+        quote = try c.decodeIfPresent(Quote.self, forKey: .quote)
+        changes = try c.decodeIfPresent([String].self, forKey: .changes) ?? []
+        commit = try c.decodeIfPresent(String.self, forKey: .commit) ?? ""
+        background = try c.decodeIfPresent(Bool.self, forKey: .background) ?? false
+        events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
+        undoable = try c.decodeIfPresent(Bool.self, forKey: .undoable) ?? false
+        took = try c.decodeIfPresent(Double.self, forKey: .took)
+        images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+    }
 
     /// What the steps did, as "查了 2 处笔记 · 搜了 1 次网页": the model's own web steps (src/model.ts) are named 搜索, 打开 and 查找.
     public var stepCounts: String {
@@ -70,7 +105,7 @@ public struct Quote: Codable, Hashable, Sendable {
     public var images: Int
     /// One line above the message, the way Feishu shows a reply: "回复 Dou：…".
     public var line: String {
-        "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 ? "[\(images) 张图] " : "") + text.replacingOccurrences(of: "\n", with: " ")
+        "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 ? "[\(images) 张图] " : "") + Markdown.inlinePlain(text)
     }
 }
 

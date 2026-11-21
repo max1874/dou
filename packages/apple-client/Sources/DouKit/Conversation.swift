@@ -21,6 +21,8 @@ public final class Conversation {
     public private(set) var connection = Connection.connecting
     public private(set) var client: DouClient?
     private var loop: Task<Void, Never>?
+    private var imageCache: [String: Data] = [:]
+    private var imageTasks: [String: Task<Data?, Never>] = [:]
 
     public init() {}
 
@@ -63,7 +65,25 @@ public final class Conversation {
         loop?.cancel()
         loop = nil
         client = nil
+        for task in imageTasks.values { task.cancel() }
+        imageTasks.removeAll()
         connection = .connecting
+    }
+
+    /// Fetches an image attached to a message once and caches its bytes in memory.
+    public func imageData(_ name: String) async -> Data? {
+        if let cached = imageCache[name] { return cached }
+        if let existing = imageTasks[name] { return await existing.value }
+        guard let client else { return nil }
+        let task = Task<Data?, Never> { try? await client.image(name) }
+        imageTasks[name] = task
+        let data = await task.value
+        imageTasks[name] = nil
+        if let data {
+            if imageCache.count >= 64 { imageCache.removeAll(keepingCapacity: true) }
+            imageCache[name] = data
+        }
+        return data
     }
 
     private func apply(_ event: Event) {

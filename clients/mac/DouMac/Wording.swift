@@ -13,8 +13,8 @@ extension Item.Entrance {
 }
 
 extension Item {
-    /// The reply's first line, for Dou's row in the sidebar.
-    var summary: String { text.split(separator: "\n").first.map(String.init) ?? text }
+    /// The reply's first line in plain text, for Dou's row in the sidebar.
+    var summary: String { Markdown.plainSummary(text) }
 
     /// The fold above a reply: "查了 3 处笔记 · 13.7 s".
     var stepsLine: String {

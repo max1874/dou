@@ -35,12 +35,17 @@ data class Item(
     val undoable: Boolean,
     /** How long the last attempt took, in milliseconds. */
     val took: Double?,
+    /** Image filenames stored on the service; quoted images lead the list. */
+    val images: List<String> = emptyList(),
 ) {
     enum class Kind { TASK, NOTICE }
     enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE }
     enum class Status(val label: String) {
         QUEUED("排队中"), RUNNING("进行中"), DONE("已完成"), STOPPED("已停止"), UNFINISHED("未完成")
     }
+
+    /** Images attached directly to this message (excluding images carried by a quoted Feishu message). */
+    val ownImages: List<String> get() = images.drop((quote?.images ?: 0).coerceAtMost(images.size))
 
     /** The task Dou is working on in the conversation now; the composer can stop it or send it to the background. */
     val isInConversation get() = status == Status.RUNNING && !background
@@ -70,6 +75,7 @@ data class Item(
             events = json.getJSONArray("events").strings(),
             undoable = json.getBoolean("undoable"),
             took = if (json.isNull("took")) null else json.getDouble("took"),
+            images = json.optJSONArray("images")?.strings() ?: emptyList(),
         )
     }
 }
@@ -80,7 +86,7 @@ data class Citation(val path: String, val line: Int, val quote: String)
 
 data class Quote(val fromDou: Boolean, val text: String, val images: Int) {
     /** One line above the message, the way Feishu shows a reply: "回复 Dou：…". */
-    val line get() = "回复${if (fromDou) " Dou" else "自己"}：" + (if (images > 0) "[$images 张图] " else "") + text.replace('\n', ' ')
+    val line get() = "回复${if (fromDou) " Dou" else "自己"}：" + (if (images > 0) "[$images 张图] " else "") + stripInlineMarkdown(text)
 }
 
 data class WebLink(val url: String, val title: String) {
