@@ -593,6 +593,14 @@ export class Agent {
 
   #remember(task: Task) {
     const turn = this.#turn(task);
+    if (task.origin?.startsWith("s-") && task.status === "已完成" && /^NO_ALERT\b/u.test(task.result.trim())) {
+      if (turn) {
+        const idx = this.#store.value.history.indexOf(turn);
+        if (idx >= 0) this.#store.value.history.splice(idx, 1);
+        this.#store.save();
+      }
+      return;
+    }
     if (task.status === "未完成" && turn) delete turn.images;
     const reply = told(task);
     const history = this.#store.value.history;

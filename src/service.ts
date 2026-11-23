@@ -182,7 +182,8 @@ export async function serve(location: Location) {
       // Scheduled work answers no message: its result starts one. A task Max stopped sends nothing: he stopped it by a word
       // Dou answers, or by hand, and half a result after "stop" contradicts that answer.
       const key = "r-" + task.origin;
-      (task.status === "已停止" ? Promise.resolve()
+      const silent = task.origin.startsWith("s-") && task.status === "已完成" && /^NO_ALERT\b/u.test(task.result.trim());
+      (task.status === "已停止" || silent ? Promise.resolve()
         : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
         .then(() => {
           agent.deliver([task]);
