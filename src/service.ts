@@ -125,7 +125,7 @@ export async function serve(location: Location) {
   const trace = new Trace(location.state);
   // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
-  const images = new Images(location.state);
+  const images = new Images(location.state, join(homedir(), ".cache/dou/inbox"));
   const memory = new Memory(location.state);
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace);
   plugins.register(mailPlugin);
@@ -309,7 +309,7 @@ export async function serve(location: Location) {
     answerAll();
     void tick();
   }, 60_000);
-  const fromFeishu = async ({ id, text, images: pictures, quote, unread }: Message) => {
+  const fromFeishu = async ({ id, text, images: pictures, files = [], quote, unread }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => task.origin === id)) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -317,10 +317,14 @@ export async function serve(location: Location) {
       .then(() => { if (!agent.list().some(task => task.origin === id && !ended(task))) feishu?.done(id); })
       .catch(error => console.error("Dou could not reply on Feishu:", errorMessage(error)));
     if (unread) return reply(unread);
-    if (!text.trim() && !pictures.length) return reply("这条里没有文字或图片。");
+    if (!text.trim() && !pictures.length && !files.length) return reply("这条里没有文字、图片或文件。");
     feishu?.react(id);
     try {
-      command(text.trim(), reply, id, await Promise.all(pictures.map(bytes => images.save(bytes))), quote);
+      const savedPictures = await Promise.all(pictures.map(bytes => images.save(bytes)));
+      const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
+      const fileBlock = savedFiles.length ? images.formatAttachmentBlock(savedFiles) : "";
+      const combined = [text.trim(), fileBlock].filter(Boolean).join("\n\n");
+      command(combined, reply, id, savedPictures, quote);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));

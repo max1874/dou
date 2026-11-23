@@ -5,26 +5,36 @@ import { Readable } from "node:stream";
 const maxReply = 6000;
 const rateLimited = 99991400;
 
-// A message's text and images; `unread` says why an image or the message itself could not be taken.
+// A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
-export type Message = { id: string; text: string; images: Buffer[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string };
+export type Attachment = { name: string; data: Buffer };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string };
 
 type Element = { tag?: string; text?: string; image_key?: string };
+type FileRef = { key: string; name: string };
 
-// What a message holds: an image message is one image; a post is lines of elements, text and images among them.
-function parts(type: string, content: string) {
-  const parsed = JSON.parse(content) as { text?: string; image_key?: string; content?: Element[][] };
-  if (type === "text") return { text: String(parsed.text ?? ""), keys: [] };
-  if (type === "image") return { text: "", keys: parsed.image_key ? [parsed.image_key] : [] };
+// What a message holds: an image message is one image; a file message is one file; a post is lines of text and images.
+function parts(type: string, content: string): { text: string; keys: string[]; files: FileRef[] } {
+  const parsed = JSON.parse(content) as { text?: string; image_key?: string; file_key?: string; file_name?: string; content?: Element[][] };
+  if (type === "text") return { text: String(parsed.text ?? ""), keys: [], files: [] };
+  if (type === "image") return { text: "", keys: parsed.image_key ? [parsed.image_key] : [], files: [] };
+  if (type === "file") {
+    return {
+      text: "",
+      keys: [],
+      files: parsed.file_key ? [{ key: parsed.file_key, name: String(parsed.file_name || "file") }] : [],
+    };
+  }
   if (type === "post") {
     const lines = parsed.content ?? [];
     return {
       // Dou's own replies are posts of one md element; a quoted one comes back that way.
       text: lines.map(line => line.map(element => ["text", "a", "md"].includes(element.tag ?? "") ? element.text ?? "" : "").join("")).join("\n").trim(),
       keys: lines.flat().flatMap(element => element.tag === "img" && element.image_key ? [element.image_key] : []),
+      files: [],
     };
   }
-  throw new Error("这种消息 Dou 还看不懂，现在能看文字、图片和图文消息。");
+  throw new Error("这种消息 Dou 还看不懂，现在能看文字、图片、图文和文件消息。");
 }
 
 const maxImage = 32 << 20;
@@ -32,6 +42,7 @@ const maxImage = 32 << 20;
 const maxQuote = 2000;
 // As many images as the agent takes in one message; a post with more is refused before anything is downloaded.
 const maxImages = 9;
+const maxFiles = 4;
 const downloadTime = 60_000;
 
 // A refused download's body is a stream too; Feishu's code and message are in it (a missing im:resource permission, say).
@@ -91,33 +102,35 @@ export class Feishu {
       // sent after it arrive in that order. Feishu takes the event as received only when its handler resolves, here once the
       // message is a saved task: a restart before that gets it delivered again.
       let queue = Promise.resolve();
-      const download = async (message: string, key: string, signal: AbortSignal) => {
-        const resource = await client.im.v1.messageResource.get({ path: { message_id: message, file_key: key }, params: { type: "image" } })
-          .catch(async error => { throw new Error("图片没取到：" + await refusal(error)); });
+      const download = async (message: string, key: string, kind: "image" | "file", signal: AbortSignal) => {
+        const label = kind === "file" ? "文件" : "图片";
+        const resource = await client.im.v1.messageResource.get({ path: { message_id: message, file_key: key }, params: { type: kind } })
+          .catch(async error => { throw new Error(`${label}没取到：` + await refusal(error)); });
         const stream = resource.getReadableStream();
         signal.addEventListener("abort", () => stream.destroy(), { once: true });
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of stream) {
           size += chunk.length;
-          if (size > maxImage) throw new Error("图片太大了，要小于 32 MiB");
+          if (size > maxImage) throw new Error(`${label}太大了，要小于 32 MiB`);
           chunks.push(chunk);
         }
         return Buffer.concat(chunks);
       };
       // A download that stalls without failing must not hold every later message.
-      // The message a reply quotes, as words for the agent and its images: without it, "我问这个" means nothing.
+      // The message a reply quotes, as words for the agent and its images/files: without it, "我问这个" means nothing.
       const quoted = async (id: string) => {
         const { data } = await client.im.v1.message.get({ path: { message_id: id } })
           .catch(error => { throw new Error("引用的消息没取到：" + reason(error)); });
         const item = data?.items?.[0];
         if (!item?.body?.content || !item.msg_type) throw new Error("引用的消息已经不在了");
-        const { text, keys } = parts(item.msg_type, item.body.content);
+        const { text, keys, files } = parts(item.msg_type, item.body.content);
         const from = item.sender?.sender_type === "app" ? "dou" as const : "user" as const;
-        return { quote: { from, text: text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text, images: keys.length }, keys, id };
+        const summary = text || (files.length ? files.map(f => `[文件] ${f.name}`).join("、") : "");
+        return { quote: { from, text: summary.length > maxQuote ? summary.slice(0, maxQuote) + "…" : summary, images: keys.length }, keys, files, id };
       };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
-        signal.addEventListener("abort", () => reject(new Error("图片下载超时了，再发一次试试")), { once: true }))]);
+        signal.addEventListener("abort", () => reject(new Error("附件下载超时了，再发一次试试")), { once: true }))]);
       const dispatcher = new lark.EventDispatcher({}).register({
         "im.message.receive_v1": ({ sender, message }) => {
           if (message.chat_type !== "p2p" || sender.sender_type !== "user" || seen.has(message.message_id)) return;
@@ -131,11 +144,16 @@ export class Feishu {
             try {
               const own = parts(message.message_type, message.content);
               const quote = message.parent_id ? await quoted(message.parent_id) : undefined;
-              const sources = [...(quote?.keys.map(key => [quote.id, key]) ?? []), ...own.keys.map(key => [id, key])];
-              if (sources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
+              const imageSources = [...(quote?.keys.map(key => [quote.id, key] as const) ?? []), ...own.keys.map(key => [id, key] as const)];
+              const fileSources = [...(quote?.files.map(f => [quote.id, f] as const) ?? []), ...own.files.map(f => [id, f] as const)];
+              if (imageSources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
+              if (fileSources.length > maxFiles) throw new Error(`一次最多发 ${maxFiles} 个文件`);
               const signal = AbortSignal.timeout(downloadTime);
-              const images = await within(Promise.all(sources.map(([from, key]) => download(from!, key!, signal))), signal);
-              taken = { id, text: own.text, images, ...quote ? { quote: quote.quote } : {} };
+              const [images, files] = await within(Promise.all([
+                Promise.all(imageSources.map(([from, key]) => download(from, key, "image", signal))),
+                Promise.all(fileSources.map(async ([from, f]) => ({ name: f.name, data: await download(from, f.key, "file", signal) }))),
+              ]), signal);
+              taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...quote ? { quote: quote.quote } : {} };
             } catch (error) {
               taken = { id, text: "", images: [], unread: reason(error) };
             }
