@@ -30,7 +30,8 @@ struct LocalLine: Identifiable {
 /// The window's state around Dou's one conversation, its Topics, bottom utilities, inspector, and search.
 @Observable @MainActor
 final class Model {
-    private(set) var account = Account.local()
+    private(set) var account = Account.local() ?? Account.savedRemote()
+    private(set) var isLocalAccount = Account.local() != nil
     let conversation = Conversation()
     var section: Section = .dou
     private(set) var focus: Focus?
@@ -57,9 +58,34 @@ final class Model {
         return conversation.topics.first { $0.id == id }
     }
 
-    /// Looks for the service again, for the empty state's retry.
+    /// Looks for the local service or saved remote account again.
     func findAccount() {
-        account = Account.local()
+        let local = Account.local()
+        isLocalAccount = local != nil
+        account = local ?? Account.savedRemote()
+        connect()
+    }
+
+    /// Connects this Mac to another Mac's Dou using its `dou://pair?...` link (home LAN first, E2E relay fallback).
+    func pair(with rawLink: String) -> String? {
+        guard let parsed = Account(link: rawLink) else { return "配对链接格式不对，请粘贴完整的 dou://pair?... 链接。" }
+        do {
+            try parsed.saveRemote()
+            isLocalAccount = false
+            account = parsed
+            connect()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func disconnectRemote() {
+        Account.forgetRemote()
+        conversation.disconnect()
+        let local = Account.local()
+        isLocalAccount = local != nil
+        account = local
         connect()
     }
 

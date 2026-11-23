@@ -19,7 +19,12 @@ struct DouMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1428, height: 848)
         .commands {
-            CommandGroup(after: .appInfo) { PairButton() }
+            CommandGroup(after: .appInfo) {
+                PairButton()
+                if !model.isLocalAccount && model.account != nil {
+                    Button("断开远程连接…") { model.disconnectRemote() }
+                }
+            }
             CommandGroup(after: .sidebar) {
                 Button(model.showsInspector ? "隐藏检查器" : "显示检查器") { model.showsInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
@@ -45,15 +50,49 @@ private struct PairButton: View {
 
 struct NotRunningView: View {
     @Environment(Model.self) private var model
+    @State private var link = ""
+    @State private var error: String?
 
     var body: some View {
-        ContentUnavailableView {
-            Label("这台 Mac 上没有运行 Dou", systemImage: "bolt.horizontal.circle")
-        } description: {
-            Text("App 在 ~/.local/state/dou/ 下找 Dou 写的 app.json，没有找到。启动 Dou 之后再找一次。")
-        } actions: {
-            Button("再找一次") { model.findAccount() }
+        VStack(spacing: 18) {
+            Logo(size: 56)
+            VStack(spacing: 6) {
+                Text("连接到你的 Dou")
+                    .font(.system(size: 18, weight: .semibold))
+                Text("在这台 Mac 上粘贴配对链接，即可直连你的 Dou（在家局域网直连，出门自动走端到端加密中转）。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.sub)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 400)
+            }
+            HStack(spacing: 8) {
+                TextField("粘贴 dou://pair?... 配对链接", text: $link)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.field, in: .rect(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
+                    .onSubmit(connectRemote)
+                Button("连接", action: connectRemote)
+                    .buttonStyle(.primaryPill)
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .frame(maxWidth: 420)
+
+            if let error {
+                Text(error).font(.system(size: 12)).foregroundStyle(.red)
+            }
+
+            Button("重新检测本机 Dou") { model.findAccount() }
+                .buttonStyle(.pill)
         }
-        .frame(minWidth: 560, minHeight: 360)
+        .padding(36)
+        .frame(minWidth: 560, minHeight: 380)
+        .background(.surface)
+        .foregroundStyle(.ink)
+    }
+
+    private func connectRemote() {
+        error = model.pair(with: link)
     }
 }

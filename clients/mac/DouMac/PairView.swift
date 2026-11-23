@@ -6,7 +6,7 @@ import SwiftUI
 /// 连接手机…: the pairing link from `app.json` as a QR code for the phone to scan (docs/relay.md). It is read when the window
 /// opens, so a relay set after the app started shows.
 struct PairView: View {
-    @State private var link = Account.localPairing()
+    @State private var link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
 
     var body: some View {
         Group {
