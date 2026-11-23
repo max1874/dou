@@ -33,7 +33,7 @@ One note in `~/AI`, one job per list item, written so Max can read and edit it b
 - （停）每天 23:00 · 发：该读书了
 ```
 
-The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; and `YYYY-MM-DD 前 N、N… 天 HH:MM` for expiry countdowns. `（停）` in front pauses a job. Anything else is not a job and is rejected (below). Deliberately absent: intervals shorter than a day and anything that watches a value (humidity, prices every 5 minutes); those are monitors, not reminders, and the home ones move to Home Assistant or `home-bot`.
+The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below). Deliberately absent: intervals shorter than a day and anything that watches a value (humidity, prices every 5 minutes); those are monitors, not reminders, and the home ones move to Home Assistant or `home-bot`.
 
 Lunar dates come from a conversion table, not from Node's built-in Chinese calendar: on 2026-11-19 `Intl.DateTimeFormat("zh-CN-u-ca-chinese")` put the 2027 Lunar New Year on 7 February, while the Hong Kong Observatory's table and the 2027 public holidays put it on 6 February. The table is checked against the Observatory's published conversion for the years in use.
 

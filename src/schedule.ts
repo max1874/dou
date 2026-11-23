@@ -37,7 +37,13 @@ export type Job = {
   paused: boolean;
   minute: number;
   matches: (day: Day) => boolean;
+  render?: (day: Day) => string;
 };
+
+// Evaluates any dynamic day placeholders (`{天数}`, `{周年}`, `{剩余天数}`) for the firing day.
+export function jobText(job: Job, time: number): string {
+  return job.render ? job.render(dayAt(midnightOf(time))) : job.text;
+}
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 
@@ -87,37 +93,72 @@ function validDate(year: number, month: number, day: number) {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+type RuleResult = { matches: (day: Day) => boolean; render?: (text: string, day: Day) => string };
+
 // The day part of a job's time, without spaces. Returns how to recognise its days, or why it is not understood.
-function rule(when: string): ((day: Day) => boolean) | string {
+function rule(when: string): RuleResult | string {
   let match: RegExpExecArray | null;
-  if (when === "每天") return () => true;
+  if (when === "每天") return { matches: () => true };
   if ((match = /^每周([一二三四五六日天](?:[、,，][一二三四五六日天])*)$/u.exec(when))) {
     const days = new Set(match[1]!.split(/[、,，]/u).map(weekday));
-    return day => days.has(day.weekday);
+    return { matches: day => days.has(day.weekday) };
   }
   if ((match = /^每月(\d{1,2})日$/u.exec(when))) {
     const date = Number(match[1]);
     if (date < 1 || date > 31) return "没有这一天";
-    return day => day.day === date;
+    return { matches: day => day.day === date };
   }
   if ((match = /^每年(\d{1,2})月(\d{1,2})日$/u.exec(when))) {
     const [month, date] = [Number(match[1]), Number(match[2])];
     if (!validDate(2028, month, date)) return "没有这一天";
-    return day => day.month === month && day.day === date;
+    return { matches: day => day.month === month && day.day === date };
   }
   if ((match = /^每年(\d{1,2})月第([1-5一二三四五])个周([一二三四五六日天])$/u.exec(when))) {
     const [month, nth, target] = [Number(match[1]), chineseNumber(match[2]!), weekday(match[3]!)];
     if (month < 1 || month > 12) return "没有这个月";
-    return day => day.month === month && day.weekday === target && Math.ceil(day.day / 7) === nth;
+    return { matches: day => day.month === month && day.weekday === target && Math.ceil(day.day / 7) === nth };
   }
   if ((match = /^每年农历(正|冬|腊|十[一二]|[一二三四五六七八九十]|\d{1,2})月(初[一二三四五六七八九十]|十[一二三四五六七八九]?|二十|廿[一二三四五六七八九]|三十|\d{1,2})日?$/u.exec(when))) {
     const month = lunarMonths[match[1]!] ?? chineseNumber(match[1]!);
     const date = chineseNumber(match[2]!);
     if (!(month >= 1 && month <= 12) || !(date >= 1 && date <= 30)) return "没有这个农历日子";
     // A leap month repeats the month's name but is not that month; a 30th in a short month falls on its last day.
-    return day => {
-      const lunar = lunarOf(day.serial);
-      return Boolean(lunar && !lunar.leap && lunar.month === month && lunar.day === Math.min(date, lunar.length));
+    return {
+      matches: day => {
+        const lunar = lunarOf(day.serial);
+        return Boolean(lunar && !lunar.leap && lunar.month === month && lunar.day === Math.min(date, lunar.length));
+      },
+    };
+  }
+  if ((match = /^(\d{4})-(\d{2})-(\d{2})起每天(?:至(\d{4})-(\d{2})-(\d{2}))?$/u.exec(when))) {
+    const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    if (!validDate(year, month, date)) return "没有这一天";
+    const start = serialOf(year, month, date);
+    let end: number | undefined;
+    if (match[4]) {
+      const [ey, em, ed] = [Number(match[4]), Number(match[5]), Number(match[6])];
+      if (!validDate(ey, em, ed)) return "结束日期无效";
+      end = serialOf(ey, em, ed);
+      if (end < start) return "结束日期早于开始日期";
+    }
+    return { matches: day => day.serial >= start && (end === undefined || day.serial <= end) };
+  }
+  if ((match = /^(\d{4})-(\d{2})-(\d{2})起每(\d+)天$/u.exec(when))) {
+    const [year, month, date, step] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+    if (!validDate(year, month, date)) return "没有这一天";
+    if (step < 1) return "间隔天数必须大于 0";
+    const start = serialOf(year, month, date);
+    return {
+      matches: day => day.serial > start && (day.serial - start) % step === 0,
+      render: (text, day) => text.replace(/\{天数\}/gu, String(day.serial - start)),
+    };
+  }
+  if ((match = /^(\d{4})-(\d{2})-(\d{2})起每年$/u.exec(when))) {
+    const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    if (!validDate(year, month, date)) return "没有这一天";
+    return {
+      matches: day => day.year > year && day.month === month && day.day === date,
+      render: (text, day) => text.replace(/\{周年\}/gu, String(day.year - year)),
     };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})(?:前(\d+(?:[、,，]\d+)*)天)?$/u.exec(when))) {
@@ -125,7 +166,10 @@ function rule(when: string): ((day: Day) => boolean) | string {
     if (!validDate(year, month, date)) return "没有这一天";
     const target = serialOf(year, month, date);
     const before = new Set((match[4] ?? "0").split(/[、,，]/u).map(Number));
-    return day => before.has(target - day.serial);
+    return {
+      matches: day => before.has(target - day.serial),
+      render: (text, day) => text.replace(/\{剩余天数\}/gu, String(target - day.serial)),
+    };
   }
   return "看不懂这个时间";
 }
@@ -151,13 +195,22 @@ export function parseSchedule(text: string) {
       continue;
     }
     const when = rawWhen!.replace(/\s+/gu, "");
-    const matches = rule(time[1]!.replace(/\s+/gu, ""));
-    if (typeof matches === "string") {
-      fail(matches);
+    const parsedRule = rule(time[1]!.replace(/\s+/gu, ""));
+    if (typeof parsedRule === "string") {
+      fail(parsedRule);
       continue;
     }
-    jobs.push({ key: digest(`${when}·${action}：${body}`), line: index + 1, when: rawWhen!.trim(), action: action as Job["action"],
-      text: body!, paused: Boolean(paused), minute: hour * 60 + minute, matches });
+    jobs.push({
+      key: digest(`${when}·${action}：${body}`),
+      line: index + 1,
+      when: rawWhen!.trim(),
+      action: action as Job["action"],
+      text: body!,
+      paused: Boolean(paused),
+      minute: hour * 60 + minute,
+      matches: parsedRule.matches,
+      ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
+    });
   }
   return { jobs, errors };
 }

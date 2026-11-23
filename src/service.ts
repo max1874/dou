@@ -15,7 +15,7 @@ import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
-import { digest, latest, next, scheduleNote } from "./schedule.ts";
+import { digest, jobText, latest, next, scheduleNote } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
@@ -234,16 +234,17 @@ export async function serve(location: Location) {
   // A test run from an app goes out the same way, marked, at once.
   const fire = (job: Job, due: number, now: number, test = false) => {
     const key = digest(job.key + due + (test ? "test" : "")), lateness = test ? "（试跑）" : late(now - due);
+    const body = jobText(job, due);
     const record = store.value.schedule[job.key] ??= { checked: now };
     record.runs = [...record.runs ?? [], { at: now, due, ...test ? { test } : {} }].slice(-10);
     if (job.action === "做") {
       const origin = "s-" + key;
       if (!agent.list().some(task => task.origin === origin)) {
-        agent.send(`定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : lateness}）：${job.text}`, origin);
+        agent.send(`定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : lateness}）：${body}`, origin);
       }
     } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
-      notify("o-" + key, job.text + lateness);
-      agent.record(`（定时任务${test ? "试跑" : "到点"}：${job.when}）`, job.text + lateness);
+      notify("o-" + key, body + lateness);
+      agent.record(`（定时任务${test ? "试跑" : "到点"}：${job.when}）`, body + lateness);
     }
   };
   // Once a minute, on the Dou that is on Feishu, after bringing in the notes: each job sends what fell due since it was last
