@@ -109,10 +109,41 @@ public struct DouClient: Sendable {
     }
 
     /// Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events.
-    public func send(_ text: String) async throws -> (task: Int?, reply: String?) {
+    public func send(_ text: String, topic: String? = nil) async throws -> (task: Int?, reply: String?) {
         struct Sent: Decodable { var task: Int?; var reply: String? }
-        let sent: Sent = try await call("POST", "/v1/messages", body: ["text": text])
+        var body = ["text": text]
+        if let topic, !topic.isEmpty { body["topic"] = topic }
+        let sent: Sent = try await call("POST", "/v1/messages", body: body)
         return (sent.task, sent.reply)
+    }
+
+    public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {
+        struct Reply: Decodable { var topic: Topic }
+        let reply: Reply = try await call("POST", "/v1/topics", body: ["name": name, "icon": icon, "instructions": instructions])
+        return reply.topic
+    }
+
+    public func updateTopic(id: String, name: String, icon: String, instructions: String) async throws -> Topic {
+        struct Reply: Decodable { var topic: Topic }
+        let reply: Reply = try await call("PATCH", "/v1/topics/\(id)", body: ["name": name, "icon": icon, "instructions": instructions])
+        return reply.topic
+    }
+
+    public func deleteTopic(id: String) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("DELETE", "/v1/topics/\(id)")
+    }
+
+    public func plugins() async throws -> [PluginInfo] {
+        struct Reply: Decodable { var plugins: [PluginInfo] }
+        let reply: Reply = try await call("GET", "/v1/plugins")
+        return reply.plugins
+    }
+
+    public func mailAccounts() async throws -> [MailAccountInfo] {
+        struct Reply: Decodable { var accounts: [MailAccountInfo] }
+        let reply: Reply = try await call("GET", "/v1/plugins/mail/accounts")
+        return reply.accounts
     }
 
     public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
@@ -141,6 +172,9 @@ public struct DouClient: Sendable {
                         switch type {
                         case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
                         case "schedule": continuation.yield(.schedule(try Self.decoder.decode(Schedule.self, from: data)))
+                        case "topics":
+                            struct Payload: Decodable { var topics: [Topic] }
+                            continuation.yield(.topics(try Self.decoder.decode(Payload.self, from: data).topics))
                         case "text":
                             struct Piece: Decodable { var task: Int; var text: String }
                             let piece = try Self.decoder.decode(Piece.self, from: data)

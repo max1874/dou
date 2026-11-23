@@ -11,3 +11,11 @@ The macOS app's direction, as Max settled it. Mockups and references: `~/AI/Arti
 ## Dark mode (Max, 2026-11-19)
 
 Max asked whether dark mode should avoid a pure black background. Apple's Dark Mode page does not ban black outright; it says to prefer the system background colours, which are dim greys rather than inversions of the light palette, to use semantic colours (`windowBackgroundColor`, label colours) instead of hard-coded values, and to keep text contrast at 4.5:1 or better, 7:1 for small text. So the app uses the system's semantic backgrounds and sidebar material, never a fixed near-black; the mockup's dark window was lifted from #161618 to about #1E1E1E to match (`07-深色-改前改后.png`).
+
+## Sidebar & Topics (Max, 2026-11-23)
+
+Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a noisy wall of truncated lines ("现在这样 ui 好丑啊"). Max approved the v3 layout (`~/AI/Artifacts/Dou/UI/v3-topics/01-侧栏改前改后对比.png`, `02-Mail与定时任务视图.png`):
+
+- **Persistent Topics, still one Dou**: top-right `+` in the sidebar creates a fixed Topic (like Grok Bot's `+`, starting with `Mail`). Topics are dedicated views/channels on the same single Dou (same `~/AI` and long-term memory, per-topic conversation feed and sliding context window, optional focus instructions), never throwaway chats or separate agents.
+- **Calm sidebar**: the main area holds only `Dou` and user-created Topics (plus a transient "正在跑" strip only while tasks are active), leaving breathing room like Grok Bot.
+- **Bottom utilities**: `定时任务` (with count) and `插件` (with count) live pinned above the connection status line. Selecting `定时任务` opens a dedicated scannable manager in the center pane (filterable by 全部 / 启用 / 已暂停 + search, clicking any job opens the existing `JobInspector`); selecting `插件` shows installed plugins and connected accounts (e.g., `Mail`'s connected mailboxes).

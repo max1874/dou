@@ -68,6 +68,17 @@ private struct CaptureModifier: ViewModifier {
         if kind == .main {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
+            if let section = environment["DOU_CAPTURE_SECTION"] {
+                switch section {
+                case "dou": model.select(.dou)
+                case "schedule": model.select(.schedule)
+                case "plugins": model.select(.plugins)
+                default: model.select(.topic(section))
+                }
+            }
+            if environment["DOU_CAPTURE_TOPIC_INSPECTOR"] != nil, let topicId = model.activeTopicId {
+                model.inspect(.topic(topicId))
+            }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.inspect(.job(job.id))
             }

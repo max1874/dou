@@ -2,30 +2,42 @@ import DouKit
 import Foundation
 import Observation
 
+/// What occupies the main center pane: Dou's main thread, a Topic thread, or a bottom utility manager.
+enum Section: Hashable {
+    case dou
+    case topic(String)
+    case schedule
+    case plugins
+}
+
 /// What the inspector shows.
 enum Focus: Hashable {
     case note(path: String, line: Int?)
     case job(Schedule.Job.ID)
+    case topic(Topic.ID)
 }
 
 /// A `/command`'s reply or a failed send: shown in this window only, never kept by Dou.
 struct LocalLine: Identifiable {
     let id = UUID()
     let at = Date.now
+    var topic: String?
     var command: String?
     var text: String
     var isError = false
 }
 
-/// The window's state around Dou's one conversation: what the inspector shows, the search, and local lines.
+/// The window's state around Dou's one conversation, its Topics, bottom utilities, inspector, and search.
 @Observable @MainActor
 final class Model {
     private(set) var account = Account.local()
     let conversation = Conversation()
+    var section: Section = .dou
     private(set) var focus: Focus?
     /// What the inspector showed before, for its back button.
     private(set) var previous: Focus?
     var showsInspector = false
+    var showingNewTopic = false
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
@@ -33,6 +45,17 @@ final class Model {
     var search = ""
 
     init() { connect() }
+
+    /// The selected topic id when viewing a Topic thread, or nil for main Dou / utilities.
+    var activeTopicId: String? {
+        if case .topic(let id) = section { return id }
+        return nil
+    }
+
+    var activeTopic: Topic? {
+        guard let id = activeTopicId else { return nil }
+        return conversation.topics.first { $0.id == id }
+    }
 
     /// Looks for the service again, for the empty state's retry.
     func findAccount() {
@@ -42,6 +65,16 @@ final class Model {
 
     private func connect() {
         if let account { conversation.connect(account) }
+    }
+
+    func select(_ next: Section) {
+        section = next
+        if case .plugins = next {
+            Task { await conversation.refreshPlugins() }
+        }
+        if case .topic(let id) = next, case .topic = focus {
+            focus = .topic(id)
+        }
     }
 
     func inspect(_ focus: Focus) {
@@ -58,23 +91,59 @@ final class Model {
         inspection += 1
     }
 
-    /// Sends what Max typed; returns false when it did not reach Dou, so the composer keeps the text.
+    /// Sends what Max typed to the active thread (main Dou or active Topic); returns false on failure so composer keeps text.
     func send(_ text: String) async -> Bool {
+        let topic = activeTopicId
         do {
-            if let reply = try await conversation.send(text) { lines.append(LocalLine(command: text, text: reply)) }
+            if let reply = try await conversation.send(text, topic: topic) {
+                lines.append(LocalLine(topic: topic, command: text, text: reply))
+            }
             return true
         } catch {
-            fail(error)
+            fail(error, topic: topic)
             return false
         }
     }
 
+    func createTopic(name: String, icon: String, instructions: String) async -> String? {
+        do {
+            let topic = try await conversation.createTopic(name: name, icon: icon, instructions: instructions)
+            section = .topic(topic.id)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func updateTopic(id: String, name: String, icon: String, instructions: String) async -> String? {
+        do {
+            _ = try await conversation.updateTopic(id: id, name: name, icon: icon, instructions: instructions)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func deleteTopic(id: String) async -> String? {
+        do {
+            try await conversation.deleteTopic(id: id)
+            if section == .topic(id) { section = .dou }
+            if focus == .topic(id) {
+                focus = nil
+                showsInspector = false
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     func stop(_ item: Item) async {
-        do { try await conversation.stop(item) } catch { fail(error) }
+        do { try await conversation.stop(item) } catch { fail(error, topic: item.topic) }
     }
 
     func undo(_ item: Item) async {
-        do { try await conversation.undo(item) } catch { fail(error) }
+        do { try await conversation.undo(item) } catch { fail(error, topic: item.topic) }
     }
 
     /// Returns why the job panel's action failed, for the panel to show; the schedule event shows a success.
@@ -91,7 +160,7 @@ final class Model {
         }
     }
 
-    private func fail(_ error: Error) {
-        lines.append(LocalLine(text: error.localizedDescription, isError: true))
+    private func fail(_ error: Error, topic: String? = nil) {
+        lines.append(LocalLine(topic: topic, text: error.localizedDescription, isError: true))
     }
 }

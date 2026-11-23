@@ -6,7 +6,7 @@ import type { Memory } from "./memory.ts";
 import type { PluginHost } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
-import type { Store } from "./state.ts";
+import type { Store, Topic } from "./state.ts";
 import { StateError } from "./state.ts";
 import type { Trace } from "./trace.ts";
 import { isWorkspaceNotePath, roots } from "./workspace.ts";
@@ -58,7 +58,7 @@ Local CLIs, skills, and peer workers: you can run installed CLIs (such as lark-c
 
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
-export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; task?: number; running?: string };
+export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; task?: number; running?: string; topic?: string };
 
 // The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
 // task's images.
@@ -102,6 +102,8 @@ export type Task = {
   delivered: boolean;
   // The Feishu message the task answers; a task without one was asked in a terminal.
   origin?: string;
+  // Persistent topic id (e.g. "mail"); absent means the main Dou thread.
+  topic?: string;
   result: string;
   // The tool steps of the current attempt, as the conversation shows them.
   steps: Step[];
@@ -197,20 +199,63 @@ export class Agent {
 
   list(): readonly Task[] { return this.#tasks.slice(); }
 
+  topics(): readonly Topic[] { return this.#store.value.topics.slice(); }
+
+  createTopic(input: { name: string; icon?: string; instructions?: string }): Topic {
+    const name = input.name.trim();
+    if (!name || name.length > 40) throw new Error("Topic 名称不能为空且不超过 40 字");
+    const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "") || "topic";
+    let id = slugBase;
+    for (let n = 2; this.#store.value.topics.some(t => t.id === id); n++) id = `${slugBase}-${n}`;
+    const icon = (input.icon?.trim() || "folder").slice(0, 64);
+    const instructions = (input.instructions ?? "").trim().slice(0, 4000);
+    const topic: Topic = { id, name, icon, instructions, createdAt: Date.now() };
+    this.#store.value.topics.push(topic);
+    this.#store.save();
+    return topic;
+  }
+
+  updateTopic(id: string, patch: { name?: string; icon?: string; instructions?: string }): Topic {
+    const topic = this.#store.value.topics.find(t => t.id === id);
+    if (!topic) throw new Error(`找不到 Topic：${id}`);
+    if (patch.name !== undefined) {
+      const name = patch.name.trim();
+      if (!name || name.length > 40) throw new Error("Topic 名称不能为空且不超过 40 字");
+      topic.name = name;
+    }
+    if (patch.icon !== undefined && patch.icon.trim()) topic.icon = patch.icon.trim().slice(0, 64);
+    if (patch.instructions !== undefined) topic.instructions = patch.instructions.trim().slice(0, 4000);
+    this.#store.save();
+    return topic;
+  }
+
+  deleteTopic(id: string): boolean {
+    const idx = this.#store.value.topics.findIndex(t => t.id === id);
+    if (idx < 0) return false;
+    this.#store.value.topics.splice(idx, 1);
+    this.#store.save();
+    return true;
+  }
+
   get current() { return this.#foreground; }
 
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
-  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote) {
+  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string) {
     prompt = prompt.trim() || (images.length ? `（发了 ${images.length} 张图）` : "");
     if (!prompt || Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("请发送一条不超过 12 KiB 的非空消息");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
     if (this.#closing) throw new Error("Dou is closing");
-    const ended = this.#tasks.findIndex(task => task.status !== "排队中" && task.status !== "进行中");
-    const evicted = this.#tasks.length >= maxRecent && ended >= 0 && this.#tasks.splice(ended, 1)[0];
+    const cleanTopic = topic?.trim() || undefined;
+    if (cleanTopic && !this.#store.value.topics.some(t => t.id === cleanTopic)) {
+      throw new Error(`找不到 Topic：${cleanTopic}`);
+    }
+    const bucket = this.#tasks.filter(task => (task.topic ?? "") === (cleanTopic ?? ""));
+    const ended = this.#tasks.findIndex(task => (task.topic ?? "") === (cleanTopic ?? "") && task.status !== "排队中" && task.status !== "进行中");
+    const evicted = bucket.length >= maxRecent && ended >= 0 && this.#tasks.splice(ended, 1)[0];
     const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
-      ...origin ? { origin } : {}, ...images.length ? { images } : {}, ...quote ? { quote } : {} };
+      ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     if (evicted) this.#pruneImages();
     this.#store.save();
@@ -225,7 +270,7 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.images?.length ? { images: task.images } : {} });
+    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.images?.length ? { images: task.images } : {} });
     this.#events.started(task);
     this.#launch(task);
   }
@@ -432,7 +477,8 @@ export class Agent {
       JSON.stringify(others.map(({ id, prompt, at }) => ({ id, request: prompt, since: when(at) }))) + "）\n" : "";
     const own = this.#turn(task);
     if (own && running) own.running = running;
-    const historyTurns = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply);
+    const topicKey = task.topic ?? "";
+    const historyTurns = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply && (turn.topic ?? "") === topicKey);
     const shown = new Map<string, Turn>();
     for (const turn of historyTurns.toReversed()) {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
@@ -441,7 +487,13 @@ export class Agent {
     const activeHarness = this.#harnesses.default;
     const peers = this.#harnesses.list().map(h => `${h.id} (${h.name})`).join(", ");
     const pluginGuide = this.#plugins?.promptSection() ?? "";
-    const system = `${instructions}\nRegistered peer harnesses: ${peers}.${pluginGuide ? "\n" + pluginGuide : ""}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
+    const activeTopic = task.topic ? this.#store.value.topics.find(t => t.id === task.topic) : undefined;
+    const topicGuide = activeTopic
+      ? `\nCurrent topic channel: ${activeTopic.name} (${activeTopic.id}).` +
+        (activeTopic.instructions ? ` Topic instructions: ${activeTopic.instructions}` : "") +
+        ` Keep this thread focused on this topic while still remembering everything in ~/AI and cross-topic memory (via dou-tool recall).`
+      : "";
+    const system = `${instructions}\nRegistered peer harnesses: ${peers}.${pluginGuide ? "\n" + pluginGuide : ""}${topicGuide}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
       `answer about times from these, not from earlier replies.\n\n${await this.#workspace.context()}`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
       prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt), (turn.images ?? []).filter(name => shown.get(name) === turn)),
@@ -637,9 +689,9 @@ export class Agent {
       // and archive one clean full-prompt turn in long-term memory (since `moving` was never archived).
       const at = Date.now();
       this.#memory.keep({ at, prompt: turn.prompt, reply });
-      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at });
+      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at, ...task.topic ? { topic: task.topic } : {} });
     } else {
-      this.#history({ prompt: asked(task), reply, at: task.at, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {} });
+      this.#history({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {} });
     }
   }
 
@@ -649,7 +701,7 @@ export class Agent {
 
   #pushHistory(turn: Omit<Turn, "size">) {
     this.#store.value.history.push({ ...turn, size: Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply) });
-    this.#trim();
+    this.#trim(turn.topic ?? "");
   }
 
   #history(turn: Omit<Turn, "size">) {
@@ -660,20 +712,32 @@ export class Agent {
   #markMoving(turn: Turn) {
     turn.reply = moving;
     turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(moving);
-    this.#trim();
+    this.#trim(turn.topic ?? "");
   }
 
   #answer(turn: Turn, reply: string) {
     turn.reply = reply;
     turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
     this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply });
-    this.#trim();
+    this.#trim(turn.topic ?? "");
   }
 
-  #trim() {
+  #trim(topicKey = "") {
     const history = this.#store.value.history;
-    let bytes = history.reduce((total, turn) => total + turn.size, 0);
-    while (history.length > 20 || bytes > maxHistoryBytes) bytes -= history.shift()!.size;
+    const indices: number[] = [];
+    let bytes = 0;
+    for (let i = 0; i < history.length; i++) {
+      if ((history[i]!.topic ?? "") === topicKey) {
+        indices.push(i);
+        bytes += history[i]!.size;
+      }
+    }
+    let dropped = 0;
+    while (indices.length > 20 || bytes > maxHistoryBytes) {
+      const idx = indices.shift()! - dropped;
+      bytes -= history.splice(idx, 1)[0]!.size;
+      dropped++;
+    }
     this.#store.save();
   }
 

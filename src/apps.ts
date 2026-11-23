@@ -12,13 +12,19 @@ import { StateError } from "./state.ts";
 // to show.
 export type Routes = {
   snapshot(): unknown;
-  message(text: string, images: Buffer[]): Promise<unknown>;
+  message(text: string, images: Buffer[], topic?: string): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
   note(path: string): Promise<unknown>;
+  topics?: {
+    list(): unknown;
+    create(input: { name: string; icon?: string; instructions?: string }): unknown;
+    update(id: string, patch: { name?: string; icon?: string; instructions?: string }): unknown;
+    remove(id: string): unknown;
+  };
   plugins?: {
     list(): unknown;
     handle(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>): Promise<{ found: true; data: unknown } | { found: false }>;
@@ -29,7 +35,7 @@ export type Routes = {
 export type Listener = (type: string, data: unknown) => void;
 
 // A request as the relay carries it (docs/relay.md), answered like the same request over HTTP.
-export type Call = { method: string; path: string; token?: string; body?: { text?: unknown; images?: unknown } };
+export type Call = { method: string; path: string; token?: string; body?: Record<string, unknown> };
 
 // A message may carry photos, base64 in the body, and must fit in one relay frame (16 MiB, docs/relay.md) with its envelope.
 const maxBody = 12 << 20;
@@ -57,8 +63,28 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const route = `${method} ${pathname}`;
   const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo)$/u.exec(route);
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
+  const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
   if (route === "GET /v1/schedule") return routes.schedule();
+  if (route === "GET /v1/topics" && routes.topics) return { topics: routes.topics.list() };
+  if (route === "POST /v1/topics" && routes.topics) {
+    const raw = await body() ?? {};
+    if (typeof raw.name !== "string") throw new Error("send { name, icon?, instructions? }");
+    return { topic: routes.topics.create({
+      name: raw.name,
+      icon: typeof raw.icon === "string" ? raw.icon : undefined,
+      instructions: typeof raw.instructions === "string" ? raw.instructions : undefined,
+    }) };
+  }
+  if (topicRoute && routes.topics) {
+    if (topicRoute[1] === "DELETE") return { ok: routes.topics.remove(topicRoute[2]!) };
+    const raw = await body() ?? {};
+    return { topic: routes.topics.update(topicRoute[2]!, {
+      name: typeof raw.name === "string" ? raw.name : undefined,
+      icon: typeof raw.icon === "string" ? raw.icon : undefined,
+      instructions: typeof raw.instructions === "string" ? raw.instructions : undefined,
+    }) };
+  }
   if (route === "GET /v1/plugins" && routes.plugins) return { plugins: routes.plugins.list() };
   if (pathname.startsWith("/v1/plugins/") && routes.plugins) {
     const handled = await routes.plugins.handle(method, pathname, searchParams, body);
@@ -71,11 +97,12 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
-    const { text = "", images = [] } = await body() ?? {};
-    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string" || !base64.test(image))) {
-      throw new Error("send { text, images? }");
+    const { text = "", images = [], topic } = await body() ?? {};
+    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string" || !base64.test(image)) ||
+      (topic !== undefined && typeof topic !== "string")) {
+      throw new Error("send { text, images?, topic? }");
     }
-    return routes.message(text, images.map(image => Buffer.from(image, "base64")));
+    return routes.message(text, images.map(image => Buffer.from(image, "base64")), topic);
   }
   if (task) return routes[task[2] as "stop" | "undo"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
@@ -151,7 +178,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {
-    publish(type: "item" | "text" | "schedule", data: unknown) {
+    publish(type: "item" | "text" | "schedule" | "topics", data: unknown) {
       for (const listener of listeners) listener(type, data);
     },
     close() {

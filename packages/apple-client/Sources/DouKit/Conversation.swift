@@ -12,6 +12,11 @@ public final class Conversation {
     }
 
     public private(set) var items: [Item] = []
+    /// Persistent topic channels (e.g. Mail), kept current by the stream.
+    public private(set) var topics: [Topic] = []
+    /// Installed plugins and connected mail accounts, loaded on connect and refreshed on demand.
+    public private(set) var plugins: [PluginInfo] = []
+    public private(set) var mailAccounts: [MailAccountInfo] = []
     /// The scheduled jobs, read on connecting and kept current by the stream.
     public private(set) var schedule: Schedule?
     /// Whether Dou's Feishu entrance is on, as of the last snapshot.
@@ -29,6 +34,11 @@ public final class Conversation {
     /// The task Dou is working on in the conversation now.
     public var current: Item? { items.last(where: \.isInConversation) }
 
+    /// The task Dou is working on in a specific topic (or main Dou when nil).
+    public func current(in topic: String?) -> Item? {
+        items.last { $0.isInConversation && $0.topic == topic }
+    }
+
     public func connect(_ account: Account) {
         loop?.cancel()
         client = nil
@@ -41,9 +51,14 @@ public final class Conversation {
                     let (client, events) = try await DouClient.connect(account)
                     let snapshot = try await client.snapshot()
                     let schedule = try await client.schedule()
+                    let plugins = (try? await client.plugins()) ?? []
+                    let accounts = (try? await client.mailAccounts()) ?? []
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
                     self.items = snapshot.items
+                    self.topics = snapshot.topics
+                    self.plugins = plugins
+                    self.mailAccounts = accounts
                     self.schedule = schedule
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
@@ -94,14 +109,42 @@ public final class Conversation {
             if let index = items.lastIndex(where: { $0.task == task }) { items[index].text += text }
         case .schedule(let schedule):
             self.schedule = schedule
+        case .topics(let topics):
+            self.topics = topics
         }
     }
 
     /// Sends a message; returns a command's reply, or nil when the message became a task.
     @discardableResult
-    public func send(_ text: String) async throws -> String? {
+    public func send(_ text: String, topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        return try await client.send(text).reply
+        return try await client.send(text, topic: topic).reply
+    }
+
+    public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        let topic = try await client.createTopic(name: name, icon: icon, instructions: instructions)
+        if !topics.contains(where: { $0.id == topic.id }) { topics.append(topic) }
+        return topic
+    }
+
+    public func updateTopic(id: String, name: String, icon: String, instructions: String) async throws -> Topic {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        let topic = try await client.updateTopic(id: id, name: name, icon: icon, instructions: instructions)
+        if let idx = topics.firstIndex(where: { $0.id == topic.id }) { topics[idx] = topic }
+        return topic
+    }
+
+    public func deleteTopic(id: String) async throws {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        try await client.deleteTopic(id: id)
+        topics.removeAll { $0.id == id }
+    }
+
+    public func refreshPlugins() async {
+        guard let client else { return }
+        if let list = try? await client.plugins() { plugins = list }
+        if let accounts = try? await client.mailAccounts() { mailAccounts = accounts }
     }
 
     public func stop(_ item: Item) async throws {

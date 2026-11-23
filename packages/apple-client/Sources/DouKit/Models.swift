@@ -13,6 +13,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var task: Int?
     public var kind: Kind
     public var entrance: Entrance
+    /// Persistent topic id (e.g. "mail"); nil means the main Dou thread.
+    public var topic: String?
     public var at: Date
     /// What was asked; empty for a notice.
     public var prompt: String
@@ -46,7 +48,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, took, images
+        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, took, images
     }
 
     public init(from decoder: any Decoder) throws {
@@ -55,6 +57,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         task = try c.decodeIfPresent(Int.self, forKey: .task)
         kind = try c.decode(Kind.self, forKey: .kind)
         entrance = try c.decode(Entrance.self, forKey: .entrance)
+        topic = try c.decodeIfPresent(String.self, forKey: .topic)
         at = try c.decode(Date.self, forKey: .at)
         prompt = try c.decode(String.self, forKey: .prompt)
         status = try c.decode(Status.self, forKey: .status)
@@ -153,11 +156,67 @@ public struct WebLink: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A persistent topic channel on Dou (e.g. Mail), sharing Dou's memory and workspace with its own conversation feed.
+public struct Topic: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var icon: String
+    public var instructions: String
+    public var createdAt: Date?
+
+    public init(id: String, name: String, icon: String = "folder", instructions: String = "", createdAt: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.instructions = instructions
+        self.createdAt = createdAt
+    }
+}
+
+/// Summary of an installed Dou plugin from `GET /v1/plugins`.
+public struct PluginInfo: Codable, Hashable, Identifiable, Sendable {
+    public struct Action: Codable, Hashable, Identifiable, Sendable {
+        public var name: String
+        public var usage: String
+        public var description: String
+        public var readonly: Bool
+        public var id: String { name }
+    }
+
+    public var name: String
+    public var description: String
+    public var enabled: Bool
+    public var status: String
+    public var error: String?
+    public var actions: [Action]
+    public var id: String { name }
+}
+
+/// One mailbox configured in the `mail` plugin (`GET /v1/plugins/mail/accounts`).
+public struct MailAccountInfo: Codable, Hashable, Identifiable, Sendable {
+    public var alias: String
+    public var email: String
+    public var provider: String
+    public var authorized: Bool
+    public var id: String { alias }
+}
+
 public struct Snapshot: Codable, Sendable {
     public var feishu: Bool
     /// The model's name as the provider knows it, e.g. "deepseek-flash".
     public var model: String
+    public var topics: [Topic]
     public var items: [Item]
+
+    enum CodingKeys: String, CodingKey { case feishu, model, topics, items }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        feishu = try c.decode(Bool.self, forKey: .feishu)
+        model = try c.decode(String.self, forKey: .model)
+        topics = try c.decodeIfPresent([Topic].self, forKey: .topics) ?? []
+        items = try c.decode([Item].self, forKey: .items)
+    }
 }
 
 public struct Schedule: Codable, Sendable {
@@ -206,6 +265,8 @@ public enum Event: Sendable {
     case text(task: Int, text: String)
     /// The scheduled jobs, whole, whenever they may have changed.
     case schedule(Schedule)
+    /// The topic list, whole, whenever a topic was created, edited or removed.
+    case topics([Topic])
 }
 
 /// What an app can do to one scheduled job. Its time and text change by asking Dou in the conversation.

@@ -69,12 +69,13 @@ const linked = (task: Task, markdown = false) => {
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
+  topic: task.topic ?? null,
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
   links: task.links ?? [], quote: task.quote ?? null,
 });
-const noticeItem = ({ key, at, text, entrance = "schedule" }: State["notices"][number]) => ({
-  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance,
+const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
+  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance, topic: topic ?? null,
   steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
   links: [], quote: null,
 });
@@ -419,11 +420,12 @@ export async function serve(location: Location) {
       snapshot: () => ({
         feishu: Boolean(feishu),
         model: harness.name,
+        topics: agent.topics(),
         items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       // A message answers with the task it became, whose progress follows as events.
-      message: async (text, pictures) => {
-        return { task: agent.send(text.trim(), app, await Promise.all(pictures.map(bytes => images.save(bytes)))).id };
+      message: async (text, pictures, topic) => {
+        return { task: agent.send(text.trim(), app, await Promise.all(pictures.map(bytes => images.save(bytes))), undefined, topic).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
@@ -454,6 +456,24 @@ export async function serve(location: Location) {
       },
       schedule: scheduleData,
       note: path => workspace.note(path),
+      topics: {
+        list: () => agent.topics(),
+        create: input => {
+          const topic = agent.createTopic(input);
+          apps?.publish("topics", { topics: agent.topics() });
+          return topic;
+        },
+        update: (id, patch) => {
+          const topic = agent.updateTopic(id, patch);
+          apps?.publish("topics", { topics: agent.topics() });
+          return topic;
+        },
+        remove: id => {
+          const ok = agent.deleteTopic(id);
+          if (ok) apps?.publish("topics", { topics: agent.topics() });
+          return ok;
+        },
+      },
       plugins: {
         list: () => plugins.list(),
         handle: (method, pathname, query, body) => plugins.handleRoute(method, pathname, query, body),

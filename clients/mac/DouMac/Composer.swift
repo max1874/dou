@@ -7,10 +7,14 @@ struct Composer: View {
     @State private var text = ""
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var placeholder: String {
+        if let topic = model.activeTopic { return "在 \(topic.name) 里问 Dou" }
+        return "问 Dou"
+    }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            if let current = model.conversation.current {
+            if let current = model.conversation.current(in: model.activeTopicId) {
                 HStack(spacing: 8) {
                     Button { Task { await model.stop(current) } } label: {
                         Label("停止", systemImage: "stop.fill").labelStyle(StopLabel())
@@ -29,7 +33,7 @@ struct Composer: View {
                 MessageField(text: $text, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
-                            Text("问 Dou").font(.system(size: 15)).foregroundStyle(.faint).allowsHitTesting(false)
+                            Text(placeholder).font(.system(size: 15)).foregroundStyle(.faint).allowsHitTesting(false)
                         }
                     }
                     .padding(.vertical, 6)

@@ -28,6 +28,8 @@ struct Inspector: View {
         switch model.focus {
         case .note(let path, _): (path as NSString).lastPathComponent
         case .job: "定时任务"
+        case .topic(let id):
+            model.conversation.topics.first(where: { $0.id == id }).map { "\($0.name) 频道设置" } ?? "频道设置"
         case nil: ""
         }
     }
@@ -42,9 +44,15 @@ struct Inspector: View {
             } else {
                 ContentUnavailableView("这个定时任务已经没有了", systemImage: "clock.badge.questionmark")
             }
+        case .topic(let id):
+            if let topic = model.conversation.topics.first(where: { $0.id == id }) {
+                TopicInspector(topic: topic).id(topic.id)
+            } else {
+                ContentUnavailableView("这个 Topic 已经没有了", systemImage: "folder.badge.questionmark")
+            }
         case nil:
             ContentUnavailableView("没有选中的内容", systemImage: "sidebar.trailing",
-                                   description: Text("点侧栏里的定时任务、回答下的引用或改动的查看，在这里看。"))
+                                   description: Text("点定时任务、频道设置、回答下的引用或改动的查看，在这里看。"))
         }
     }
 }

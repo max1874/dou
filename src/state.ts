@@ -4,19 +4,29 @@ import type { Task, Turn } from "./agent.ts";
 
 export class StateError extends Error {}
 
+export type Topic = {
+  id: string;
+  name: string;
+  icon: string;
+  instructions: string;
+  createdAt: number;
+};
+
 export type State = {
   version: 1;
   workspace: string;
   history: Turn[];
   nextID: number;
   tasks: Task[];
+  // Persistent topic channels on the same Dou (e.g. "mail"); absent/undefined means the main Dou thread.
+  topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
   // marked) for the apps' run history.
   schedule: Record<string, { checked: number; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
   // Scheduled messages recorded before they are sent, until Feishu has taken them.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
-  notices: { key: string; at: number; text: string; entrance?: "app" }[];
+  notices: { key: string; at: number; text: string; entrance?: "app"; topic?: string }[];
 };
 
 export function openState(directory: string, workspace: string) {
@@ -26,11 +36,12 @@ export function openState(directory: string, workspace: string) {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], schedule: {}, outbox: [], notices: [] };
+    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], topics: [], schedule: {}, outbox: [], notices: [] };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
   // Set by a "/new" that started the conversation over; Dou no longer has one.
   delete (state as State & { afterID?: number }).afterID;
+  state.topics ??= [];
   state.schedule ??= {};
   state.outbox ??= [];
   state.notices ??= [];

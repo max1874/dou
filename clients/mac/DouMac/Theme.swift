@@ -75,6 +75,21 @@ struct Logo: View {
     }
 }
 
+/// A monochrome circular SF Symbol badge for a Topic (e.g. Mail), matching Dou's quiet ink palette in both light and dark.
+struct TopicBadge: View {
+    var icon: String
+    var size: CGFloat
+
+    var body: some View {
+        Image(systemName: icon.isEmpty ? "folder" : icon)
+            .font(.system(size: size * 0.44, weight: .medium))
+            .foregroundStyle(.onInk)
+            .frame(width: size, height: size)
+            .background(.ink, in: .circle)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The mockup's small capsule buttons: outlined, or filled with ink for the one to press.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
