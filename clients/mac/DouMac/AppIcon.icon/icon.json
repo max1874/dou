@@ -1,0 +1,34 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.98431,0.98431,0.98039,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "dou.png",
+          "name": "dou",
+          "glass": false,
+          "position": {
+            "scale": 0.94,
+            "translation-in-points": [
+              0,
+              22
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
