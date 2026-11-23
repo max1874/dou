@@ -4,20 +4,19 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defaultPluginRoot, PluginHost } from "../src/plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
-import type { MailAccountEntry, MailPluginConfig } from "../plugins/mail/index.ts";
 import { GmailDriver, startGmailLoopbackAuth } from "../plugins/mail/gmail.ts";
 import { ImapDriver } from "../plugins/mail/imap.ts";
 
-function fail(message: string): never {
+function fail(message) {
   console.error(message);
   process.exit(1);
 }
 
-function parseFlags(argv: string[]) {
-  const flags: Record<string, string | boolean> = {};
-  const positionals: string[] = [];
+function parseFlags(argv) {
+  const flags = {};
+  const positionals = [];
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
+    const arg = argv[i];
     if (arg.startsWith("--") && arg.length > 2) {
       const eq = arg.indexOf("=");
       if (eq > 2) {
@@ -35,28 +34,26 @@ function parseFlags(argv: string[]) {
   return { flags, positionals };
 }
 
-async function readSecretFromStdin(promptText: string): Promise<string> {
+async function readSecretFromStdin(promptText) {
   if (process.stdin.isTTY) process.stderr.write(promptText);
-  const chunks: Buffer[] = [];
+  const chunks = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
   const value = Buffer.concat(chunks).toString("utf8").trim();
   if (!value) fail("empty secret received from stdin");
   return value;
 }
 
-type StoredFile = { plugins: Record<string, { enabled?: boolean; config?: Record<string, unknown> }> };
-
-async function loadStored(configFile: string): Promise<StoredFile> {
+async function loadStored(configFile) {
   try {
-    const parsed = JSON.parse(await readFile(configFile, "utf8")) as StoredFile;
+    const parsed = JSON.parse(await readFile(configFile, "utf8"));
     return { plugins: parsed?.plugins && typeof parsed.plugins === "object" ? parsed.plugins : {} };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { plugins: {} };
+    if (error && error.code === "ENOENT") return { plugins: {} };
     throw error;
   }
 }
 
-async function saveStored(configFile: string, data: StoredFile): Promise<void> {
+async function saveStored(configFile, data) {
   await mkdir(dirname(configFile), { recursive: true, mode: 0o700 });
   const tmp = `${configFile}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
@@ -64,8 +61,8 @@ async function saveStored(configFile: string, data: StoredFile): Promise<void> {
   await rename(tmp, configFile);
 }
 
-function getMailConfig(stored: StoredFile): MailPluginConfig {
-  const cfg = (stored.plugins.mail?.config ?? {}) as Partial<MailPluginConfig>;
+function getMailConfig(stored) {
+  const cfg = stored.plugins.mail?.config ?? {};
   return {
     gmailClientId: typeof cfg.gmailClientId === "string" ? cfg.gmailClientId : "",
     gmailClientSecret: typeof cfg.gmailClientSecret === "string" ? cfg.gmailClientSecret : "",
@@ -73,7 +70,7 @@ function getMailConfig(stored: StoredFile): MailPluginConfig {
   };
 }
 
-function upsertAccount(accounts: MailAccountEntry[], entry: MailAccountEntry): MailAccountEntry[] {
+function upsertAccount(accounts, entry) {
   const alias = entry.alias.toLowerCase();
   const filtered = accounts.filter(a => a.alias.toLowerCase() !== alias);
   filtered.push({ ...entry, alias });
@@ -163,7 +160,7 @@ if (sub === "add-imap") {
   const smtpPort = typeof flags["smtp-port"] === "string" ? Number(flags["smtp-port"]) : 465;
   const password = await readSecretFromStdin(`Paste IMAP/SMTP authorization code for ${email} (Ctrl-D to finish): `);
   await mkdir(mailDataDir, { recursive: true, mode: 0o700 });
-  const entry: MailAccountEntry = { alias, email, provider: "imap", host, port, smtpHost, smtpPort };
+  const entry = { alias, email, provider: "imap", host, port, smtpHost, smtpPort };
   const driver = new ImapDriver(entry, mailDataDir);
   await driver.savePassword(password);
   const status = await driver.check();
