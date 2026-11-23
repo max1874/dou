@@ -25,6 +25,8 @@ Dou must keep chatting while background tasks run and return answers with their 
 
 Max's one Dou runs on the Mac mini (Max, 2026-11-19: "1. ok … 3. 是的 4. 是的"): one conversation shared by every entrance, each answer going back where it was asked. Nothing of Dou runs on Max's Mac for now ("这台 mac 上不会有 dou 的（暂时）"); the macOS app runs on the Mac mini. The terminal Dou that once ran on the Mac was a second Dou, from reading "分开吧先" (keep the conversations apart for now) as two Dous; it was deleted on 2026-11-19 ("删"). Feishu serves only Max's private chat with the bot.
 
+**Productization shape** (Max, 2026-11-23): no user-facing "Host" concept ("感觉如果后面产品化的话，「host」这个概念不太好"). Ship Dou as an **all-in-one desktop app** (`Dou.app` embeds the background core daemon with menu-bar persistence and login autostart, like DSH Desktop / Ollama); other devices (phone or a second Mac) connect from Settings via pairing when needed. Do not design for phone-only (no-desktop) users for now ("2 吧；然后我们暂时就先不考虑只考虑用手机用户了，应该也没有只用手机的"). Official brand domain: `yourdou.com` (registered on Spaceship, DNS on Cloudflare).
+
 Keep the terminal separate from the agent. The agent owns chat history, the queue and tasks. The program gives it the workspace's AGENTS.md and root INDEX.md on every task, so it knows Max and what `~/AI` holds. Record the paths actually read and the paths changed, and trace every model and tool call. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
 
 Keep the macOS host in Swift and the agent in TypeScript. Use local IPC and private per-workspace state. Keep provider credentials out of state and logs.
