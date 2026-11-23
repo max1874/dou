@@ -12,10 +12,11 @@ const groups = [
         "node:child_process", "node:fs", "node:fs/promises", "node:os", "node:path",
         "node:readline", "node:timers/promises", "node:url", "node:util"],
       "local.ts": ["node:crypto", "node:fs/promises", "node:os", "node:path", "node:net"],
-      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "../packages/dou-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts",
+      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "plugins.ts", "../plugins/mail/index.ts", "../packages/dou-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts",
         "node:fs/promises", "node:net", "node:events", "node:os", "node:path", "node:url"],
-      "agent.ts": ["bridge.ts", "harness.ts", "workspace.ts", "state.ts", "trace.ts", "schedule.ts", "images.ts", "memory.ts"],
+      "agent.ts": ["bridge.ts", "harness.ts", "plugins.ts", "workspace.ts", "state.ts", "trace.ts", "schedule.ts", "images.ts", "memory.ts"],
       "bridge.ts": ["harness.ts", "node:crypto", "node:events", "node:fs/promises", "node:net", "node:path"],
+      "plugins.ts": ["harness.ts", "node:fs/promises", "node:os", "node:path"],
       "harness.ts": [],
       "memory.ts": ["schedule.ts", "node:fs", "node:path"],
       "schedule.ts": ["node:crypto"],
@@ -53,6 +54,16 @@ const groups = [
     root: fileURLToPath(new URL("../packages/codex-sdk/", import.meta.url)),
     allowedImports: {
       "index.ts": ["node:child_process", "node:fs", "node:os", "node:path"],
+    },
+  },
+  {
+    label: "plugins/mail",
+    root: fileURLToPath(new URL("../plugins/mail/", import.meta.url)),
+    allowedImports: {
+      "index.ts": ["../../src/plugins.ts", "gmail.ts", "imap.ts"],
+      "gmail.ts": ["sanitize.ts", "node:crypto", "node:events", "node:fs/promises", "node:http", "node:path"],
+      "imap.ts": ["gmail.ts", "sanitize.ts", "node:crypto", "node:fs/promises", "node:net", "node:path", "node:tls"],
+      "sanitize.ts": [],
     },
   },
 ];

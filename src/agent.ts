@@ -3,6 +3,7 @@ import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import type { Images } from "./images.ts";
 import type { Memory } from "./memory.ts";
+import type { PluginHost } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { Store } from "./state.ts";
@@ -152,6 +153,7 @@ export class Agent {
   readonly #memory: Memory;
   readonly #events: Events;
   readonly #fatal: (error: unknown) => void;
+  readonly #plugins?: PluginHost;
   readonly #running = new Map<number, Running>();
   #foreground: Task | undefined;
   #overdue: Task | undefined;
@@ -168,6 +170,7 @@ export class Agent {
     memory: Memory,
     events: Events,
     fatal: (error: unknown) => void,
+    plugins?: PluginHost,
   ) {
     this.#workspace = workspace;
     this.#harnesses = harness instanceof HarnessRegistry ? harness : new HarnessRegistry(harness);
@@ -179,6 +182,7 @@ export class Agent {
     this.#memory = memory;
     this.#events = events;
     this.#fatal = fatal;
+    this.#plugins = plugins;
     const ended = this.#tasks.filter(task => task.status !== "排队中" && task.status !== "进行中");
     const history = store.value.history;
     for (const turn of history) turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
@@ -436,7 +440,8 @@ export class Agent {
 
     const activeHarness = this.#harnesses.default;
     const peers = this.#harnesses.list().map(h => `${h.id} (${h.name})`).join(", ");
-    const system = `${instructions}\nRegistered peer harnesses: ${peers}.\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
+    const pluginGuide = this.#plugins?.promptSection() ?? "";
+    const system = `${instructions}\nRegistered peer harnesses: ${peers}.${pluginGuide ? "\n" + pluginGuide : ""}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
       `answer about times from these, not from earlier replies.\n\n${await this.#workspace.context()}`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
       prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt), (turn.images ?? []).filter(name => shown.get(name) === turn)),
@@ -516,6 +521,27 @@ export class Agent {
             },
           });
           result = { harness: worker.id, text: workerResult.text, links: workerResult.links };
+        } else if (action === "plugin") {
+          if (!this.#plugins) throw new Error("plugin host is not enabled");
+          const pluginName = typeof args.plugin === "string" ? args.plugin.trim() : "";
+          const subAction = typeof args.action === "string" ? args.action.trim() : "";
+          const subArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args)
+            ? args.args as Record<string, unknown> : {};
+          if (!pluginName || !subAction) throw new Error("plugin call requires plugin and action");
+          const subject = [subArgs.account, subArgs.query, subArgs.id ?? subArgs["draft-id"]]
+            .filter(v => typeof v === "string" && v).join(" ").slice(0, 80);
+          const step: Step = { name: `${pluginName}.${subAction}`, subject };
+          task.steps.push(step);
+          this.#events.step(task, step);
+          this.#events.changed(task);
+          result = await this.#plugins.invoke(pluginName, subAction, subArgs, {
+            taskId: task.id,
+            signal,
+            recordSideEffect: summary => {
+              (task.effects ??= []).push(summary);
+              this.#store.save();
+            },
+          });
         } else {
           throw new Error(`unknown bridge action: ${action}`);
         }

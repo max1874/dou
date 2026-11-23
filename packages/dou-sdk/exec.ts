@@ -25,6 +25,7 @@ const readOnlyPrefixes = [
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
   /^dou-tool\s+(?:cite|recall|schedule|digest|--help|-h)\b/u,
+  /^dou-tool\s+[a-z][a-z0-9-]*\s+(?:accounts|list|search|read|get|status|show|info|fetch|check|help|--help|-h)\b/u,
   /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,
   /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view|agenda|status)\b/u,
   /^lark-cli\s+[a-z-]+\s+.*(?:--help|-h|--dry-run)\b/u,

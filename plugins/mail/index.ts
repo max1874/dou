@@ -1,0 +1,323 @@
+import type { DouPlugin } from "../../src/plugins.ts";
+import { GmailDriver, startGmailLoopbackAuth } from "./gmail.ts";
+import type { GmailAccountConfig, GmailOAuthClient, MailSummary } from "./gmail.ts";
+import { ImapDriver } from "./imap.ts";
+import type { ImapAccountConfig } from "./imap.ts";
+
+export type MailAccountEntry = GmailAccountConfig | ImapAccountConfig;
+
+export type MailPluginConfig = {
+  gmailClientId: string;
+  gmailClientSecret: string;
+  accounts: MailAccountEntry[];
+};
+
+type AnyDriver = GmailDriver | ImapDriver;
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function num(value: unknown, fallback: number): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === "true" || value === "1";
+}
+
+export const mailPlugin: DouPlugin<MailPluginConfig> = {
+  name: "mail",
+  description: "Multi-account email reader, drafter, and guarded sender (Gmail API OAuth2 + IMAP/SMTP)",
+  defaultEnabled: true,
+  configSchema: {
+    type: "object",
+    properties: {
+      gmailClientId: { type: "string", default: "", description: "Google OAuth Desktop Client ID (shared across Gmail accounts)" },
+      gmailClientSecret: { type: "string", default: "", secret: true, description: "Google OAuth Desktop Client Secret" },
+      accounts: {
+        type: "array",
+        default: [],
+        description: "Configured email accounts (Gmail OAuth2 or IMAP/SMTP)",
+        items: {
+          type: "object",
+          properties: {
+            alias: { type: "string", required: true, description: "Short unique account alias (e.g. gmail, qq)" },
+            email: { type: "string", required: true, description: "Email address" },
+            provider: { type: "string", required: true, description: "gmail or imap" },
+            host: { type: "string", description: "IMAP host (imap provider only, e.g. imap.qq.com)" },
+            port: { type: "number", description: "IMAP port (default 993)" },
+            smtpHost: { type: "string", description: "SMTP host (imap provider only, e.g. smtp.qq.com)" },
+            smtpPort: { type: "number", description: "SMTP port (default 465)" },
+            username: { type: "string", description: "IMAP/SMTP username if different from email" },
+            tls: { type: "boolean", description: "Use TLS (default true; false allowed on localhost only)" },
+            apiBase: { type: "string", description: "Optional Gmail API base URL override" },
+            tokenUrl: { type: "string", description: "Optional OAuth token URL override" },
+          },
+        },
+      },
+    },
+  },
+
+  apply(ctx, config) {
+    const client: GmailOAuthClient = {
+      clientId: config.gmailClientId,
+      clientSecret: config.gmailClientSecret,
+    };
+    const drivers = new Map<string, AnyDriver>();
+    for (const acc of config.accounts ?? []) {
+      const alias = acc.alias.trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{0,31}$/u.test(alias)) {
+        throw new Error(`invalid mail account alias: ${acc.alias}`);
+      }
+      if (drivers.has(alias)) throw new Error(`duplicate mail account alias: ${alias}`);
+      if (acc.provider === "gmail") {
+        drivers.set(alias, new GmailDriver({ ...acc, alias }, client, ctx.dataDir));
+      } else if (acc.provider === "imap") {
+        if (!acc.host || !acc.smtpHost) {
+          throw new Error(`IMAP account "${alias}" requires host and smtpHost`);
+        }
+        drivers.set(alias, new ImapDriver({ ...acc, alias }, ctx.dataDir));
+      } else {
+        throw new Error(`unsupported mail provider for "${alias}": ${String((acc as { provider?: unknown }).provider)}`);
+      }
+    }
+
+    // Structural prompt-injection & send guard enforced in Dou Core across every peer harness:
+    // a task that read external email OR created/updated a draft can NEVER send in the same task.
+    const readTasks = new Set<number>();
+    const draftTasks = new Map<string, number>();
+    const activeAuthSessions = new Set<() => void>();
+
+    function trackRead(taskId: number) {
+      readTasks.add(taskId);
+      if (readTasks.size > 200) {
+        const oldest = readTasks.values().next().value;
+        if (oldest !== undefined) readTasks.delete(oldest);
+      }
+    }
+
+    function trackDraft(account: string, draftId: string, taskId: number) {
+      draftTasks.set(`${account}:${draftId}`, taskId);
+      if (draftTasks.size > 200) {
+        const oldest = draftTasks.keys().next().value;
+        if (oldest !== undefined) draftTasks.delete(oldest);
+      }
+    }
+
+    ctx.effect(() => {
+      for (const close of activeAuthSessions) close();
+      activeAuthSessions.clear();
+      readTasks.clear();
+      draftTasks.clear();
+    });
+
+    function resolveAccount(raw: unknown): AnyDriver {
+      const name = str(raw).toLowerCase();
+      if (!name) {
+        if (drivers.size === 1) return drivers.values().next().value!;
+        throw new Error(`--account is required (configured: ${[...drivers.keys()].join(", ") || "none"})`);
+      }
+      const exact = drivers.get(name);
+      if (exact) return exact;
+      // Also allow matching by full email address.
+      for (const d of drivers.values()) {
+        if (d.account.email.toLowerCase() === name) return d;
+      }
+      throw new Error(`unknown mail account "${name}" (configured: ${[...drivers.keys()].join(", ") || "none"})`);
+    }
+
+    function selectTargets(rawAccount: unknown): AnyDriver[] {
+      if (str(rawAccount)) return [resolveAccount(rawAccount)];
+      if (!drivers.size) throw new Error("no mail accounts configured yet");
+      return [...drivers.values()];
+    }
+
+    ctx.action("accounts", {
+      description: "List all configured email accounts and whether each is authorized",
+      usage: "dou-tool mail accounts",
+      readonly: true,
+      async execute() {
+        const accounts = await Promise.all([...drivers.values()].map(async d => ({
+          alias: d.account.alias,
+          email: d.account.email,
+          provider: d.account.provider,
+          authorized: d instanceof GmailDriver ? await d.hasToken() : await d.hasSecret(),
+        })));
+        return { accounts };
+      },
+    });
+
+    ctx.action("list", {
+      description: "List recent emails across all accounts or one --account",
+      usage: "dou-tool mail list [--account <alias>] [--limit 20] [--unread]",
+      readonly: true,
+      async execute(args, callCtx) {
+        const targets = selectTargets(args.account);
+        const limit = num(args.limit, 15);
+        const unreadOnly = bool(args.unread);
+        const settled = await Promise.allSettled(targets.map(d =>
+          d instanceof GmailDriver ? d.list(limit, unreadOnly, callCtx.signal) : d.list(limit, unreadOnly),
+        ));
+        const messages: MailSummary[] = [];
+        const errors: { account: string; error: string }[] = [];
+        settled.forEach((res, i) => {
+          const alias = targets[i]!.account.alias;
+          if (res.status === "fulfilled") messages.push(...res.value);
+          else errors.push({ account: alias, error: res.reason instanceof Error ? res.reason.message : String(res.reason) });
+        });
+        messages.sort((a, b) => b.timestamp - a.timestamp);
+        return { messages: messages.slice(0, limit * Math.min(targets.length, 3)), ...(errors.length ? { errors } : {}) };
+      },
+    });
+
+    ctx.action("search", {
+      description: "Search emails across all accounts or one --account",
+      usage: 'dou-tool mail search --query "<keywords>" [--account <alias>] [--limit 15]',
+      readonly: true,
+      async execute(args, callCtx) {
+        const query = str(args.query) || str(args._);
+        if (!query) throw new Error("search requires --query <keywords>");
+        const targets = selectTargets(args.account);
+        const limit = num(args.limit, 15);
+        const settled = await Promise.allSettled(targets.map(d =>
+          d instanceof GmailDriver ? d.search(query, limit, callCtx.signal) : d.search(query, limit),
+        ));
+        const messages: MailSummary[] = [];
+        const errors: { account: string; error: string }[] = [];
+        settled.forEach((res, i) => {
+          const alias = targets[i]!.account.alias;
+          if (res.status === "fulfilled") messages.push(...res.value);
+          else errors.push({ account: alias, error: res.reason instanceof Error ? res.reason.message : String(res.reason) });
+        });
+        messages.sort((a, b) => b.timestamp - a.timestamp);
+        return { query, messages: messages.slice(0, limit * Math.min(targets.length, 3)), ...(errors.length ? { errors } : {}) };
+      },
+    });
+
+    ctx.action("read", {
+      description: "Read one email safely (hidden HTML stripped, wrapped in <untrusted_email>)",
+      usage: "dou-tool mail read --account <alias> --id <messageId> [--max-chars 12000]",
+      readonly: true,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const id = str(args.id) || str(args._);
+        if (!id) throw new Error("read requires --id <messageId>");
+        const maxChars = num(args["max-chars"] ?? args.maxChars, 12_000);
+        trackRead(callCtx.taskId);
+        return driver instanceof GmailDriver
+          ? await driver.read(id, maxChars, callCtx.signal)
+          : await driver.read(id, maxChars);
+      },
+    });
+
+    ctx.action("draft-reply", {
+      description: "Create a threaded reply draft (never sends; show the draft to the user for confirmation)",
+      usage: 'dou-tool mail draft-reply --account <alias> --id <messageId> --body "<reply text>" [--cc <addr>]',
+      readonly: false,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const replyToId = str(args.id) || str(args["reply-to"]);
+        const body = str(args.body);
+        if (!replyToId || !body) throw new Error("draft-reply requires --id <messageId> and --body <text>");
+        const draft = driver instanceof GmailDriver
+          ? await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
+          : await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
+        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
+        return { ...draft, note: "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit confirmation before send-draft." };
+      },
+    });
+
+    ctx.action("draft-new", {
+      description: "Create a new email draft (never sends; show the draft to the user for confirmation)",
+      usage: 'dou-tool mail draft-new --account <alias> --to <addr> --subject "<subject>" --body "<body>" [--cc <addr>]',
+      readonly: false,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const to = str(args.to);
+        const subject = str(args.subject);
+        const body = str(args.body);
+        if (!to || !subject || !body) throw new Error("draft-new requires --to, --subject, and --body");
+        const draft = driver instanceof GmailDriver
+          ? await driver.createDraft({ to, cc: str(args.cc), subject, body }, callCtx.signal)
+          : await driver.createDraft({ to, cc: str(args.cc), subject, body });
+        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
+        return { ...draft, note: "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit confirmation before send-draft." };
+      },
+    });
+
+    ctx.action("update-draft", {
+      description: "Update an existing draft before sending",
+      usage: 'dou-tool mail update-draft --account <alias> --draft-id <draftId> --body "<new body>" [--to <addr>] [--subject "<subject>"]',
+      readonly: false,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const draftId = str(args["draft-id"] ?? args.draftId ?? args.id);
+        const body = str(args.body);
+        if (!draftId || !body) throw new Error("update-draft requires --draft-id and --body");
+        const draft = driver instanceof GmailDriver
+          ? await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
+          : await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
+        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
+        return draft;
+      },
+    });
+
+    ctx.action("send-draft", {
+      description: "Send an already-confirmed draft (blocked in any task that read external email or just created/updated the draft)",
+      usage: "dou-tool mail send-draft --account <alias> --draft-id <draftId>",
+      readonly: false,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const draftId = str(args["draft-id"] ?? args.draftId ?? args.id);
+        if (!draftId) throw new Error("send-draft requires --account and --draft-id");
+        if (readTasks.has(callCtx.taskId)) {
+          throw new Error(
+            "Blocked by mail security guard: cannot send email in the same task that read external email. " +
+            "Show the draft to the user and ask for explicit confirmation in their next message.",
+          );
+        }
+        const key = `${driver.account.alias}:${draftId}`;
+        if (draftTasks.get(key) === callCtx.taskId) {
+          throw new Error(
+            "Blocked by mail security guard: cannot create/edit and send a draft in the same task. " +
+            "Show the draft to the user and wait for explicit confirmation in their next message.",
+          );
+        }
+        callCtx.recordSideEffect(`mail.send-draft ${driver.account.alias} ${draftId}`);
+        return driver instanceof GmailDriver
+          ? await driver.sendDraft(draftId, callCtx.signal)
+          : await driver.sendDraft(draftId);
+      },
+    });
+
+    // App HTTP routes under /v1/plugins/mail/*
+    ctx.route("GET", "/accounts", async () => {
+      const accounts = await Promise.all([...drivers.values()].map(async d => ({
+        alias: d.account.alias,
+        email: d.account.email,
+        provider: d.account.provider,
+        authorized: d instanceof GmailDriver ? await d.hasToken() : await d.hasSecret(),
+      })));
+      return { accounts };
+    });
+
+    ctx.route("POST", "/oauth/start", async req => {
+      const payload = (await req.body()) as { alias?: unknown; loginHint?: unknown } | null;
+      const alias = str(payload?.alias).toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{0,31}$/u.test(alias)) {
+        throw new Error("send { alias, loginHint? } with a valid lowercase alias");
+      }
+      const session = await startGmailLoopbackAuth({
+        client,
+        alias,
+        dataDir: ctx.dataDir,
+        loginHint: str(payload?.loginHint) || undefined,
+      });
+      activeAuthSessions.add(session.close);
+      session.waitForResult().finally(() => activeAuthSessions.delete(session.close)).catch(() => {});
+      return { alias, authUrl: session.authUrl };
+    });
+  },
+};

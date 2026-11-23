@@ -19,6 +19,10 @@ export type Routes = {
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
   note(path: string): Promise<unknown>;
+  plugins?: {
+    list(): unknown;
+    handle(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>): Promise<{ found: true; data: unknown } | { found: false }>;
+  };
 };
 
 // One event of the stream, to whoever listens: an HTTP stream, or a phone through the relay.
@@ -55,6 +59,11 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
   if (route === "GET /v1/schedule") return routes.schedule();
+  if (route === "GET /v1/plugins" && routes.plugins) return { plugins: routes.plugins.list() };
+  if (pathname.startsWith("/v1/plugins/") && routes.plugins) {
+    const handled = await routes.plugins.handle(method, pathname, searchParams, body);
+    if (handled.found) return handled.data;
+  }
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";

@@ -25,6 +25,8 @@ import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images } from "./images.ts";
 import { Memory } from "./memory.ts";
+import { defaultPluginRoot, PluginHost } from "./plugins.ts";
+import { mailPlugin } from "../plugins/mail/index.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -124,6 +126,9 @@ export async function serve(location: Location) {
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state);
   const memory = new Memory(location.state);
+  const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace);
+  plugins.register(mailPlugin);
+  await plugins.start();
   const clients = new Set<Socket>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
@@ -158,7 +163,7 @@ export async function serve(location: Location) {
       else if (clients.size) agent.deliver([task]);
       idle();
     },
-  }, fail);
+  }, fail, plugins);
 
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
@@ -384,6 +389,7 @@ export async function serve(location: Location) {
     feishu?.close();
     apps?.close();
     bridge.close();
+    void plugins.close();
     stop();
   };
   try {
@@ -448,6 +454,10 @@ export async function serve(location: Location) {
       },
       schedule: scheduleData,
       note: path => workspace.note(path),
+      plugins: {
+        list: () => plugins.list(),
+        handle: (method, pathname, query, body) => plugins.handleRoute(method, pathname, query, body),
+      },
     }, fail);
     await agent.resume();
     await openFeishu();

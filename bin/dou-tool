@@ -16,16 +16,19 @@ function parseFlags(argv) {
   const positionals = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg.startsWith("--")) {
+    if (arg.startsWith("--") && arg.length > 2) {
       const eq = arg.indexOf("=");
       if (eq > 2) {
         flags[arg.slice(2, eq)] = arg.slice(eq + 1);
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (next === undefined) fail(`missing value for --${key}`);
-        flags[key] = next;
-        i++;
+        if (next === undefined || next.startsWith("--")) {
+          flags[key] = true;
+        } else {
+          flags[key] = next;
+          i++;
+        }
       }
     } else {
       positionals.push(arg);
@@ -44,43 +47,56 @@ if (!action || action === "-h" || action === "--help") {
     "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
     "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
     "  dou-tool delegate --harness <id> --brief <B> [--cwd D] Dispatch an isolated worker on a peer harness (claude-sdk / codex-sdk / dou-sdk)",
+    "  dou-tool <plugin> <action> [--flag value ...]         Invoke a registered Dou plugin action (e.g. dou-tool mail search --query ...)",
   ].join("\n"));
   process.exit(0);
 }
 
 if (!socketPath || !token) fail("dou-tool requires DOU_BRIDGE_SOCK and DOU_TASK_TOKEN (set inside a Dou task)");
 
-const { flags, positionals } = parseFlags(rest);
+const coreActions = new Set(["cite", "recall", "digest", "stop", "schedule", "delegate"]);
+let bridgeAction = action;
 let args = {};
-if (action === "cite") {
-  args = { path: flags.path ?? positionals[0] ?? "", quote: flags.quote ?? positionals.slice(1).join(" ") };
-} else if (action === "recall") {
-  args = {
-    ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
-    ...(flags.day !== undefined ? { day: flags.day } : {}),
-  };
-} else if (action === "digest") {
-  args = { ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}) };
-} else if (action === "stop") {
-  const rawId = flags.id ?? positionals[0];
-  args = { id: Number(rawId) };
-} else if (action === "schedule") {
-  args = {};
-} else if (action === "delegate") {
-  args = {
-    harness: flags.harness ?? positionals[0] ?? "",
-    brief: flags.brief ?? positionals.slice(1).join(" "),
-    ...(flags.cwd ? { cwd: flags.cwd } : {}),
-  };
+if (coreActions.has(action)) {
+  const { flags, positionals } = parseFlags(rest);
+  if (action === "cite") {
+    args = { path: flags.path ?? positionals[0] ?? "", quote: flags.quote ?? positionals.slice(1).join(" ") };
+  } else if (action === "recall") {
+    args = {
+      ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
+      ...(flags.day !== undefined ? { day: flags.day } : {}),
+    };
+  } else if (action === "digest") {
+    args = { ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}) };
+  } else if (action === "stop") {
+    const rawId = flags.id ?? positionals[0];
+    args = { id: Number(rawId) };
+  } else if (action === "schedule") {
+    args = {};
+  } else if (action === "delegate") {
+    args = {
+      harness: flags.harness ?? positionals[0] ?? "",
+      brief: flags.brief ?? positionals.slice(1).join(" "),
+      ...(flags.cwd ? { cwd: flags.cwd } : {}),
+    };
+  }
 } else {
-  fail(`unknown dou-tool command: ${action}`);
+  const [subAction, ...subRest] = rest;
+  if (!subAction) fail(`usage: dou-tool ${action} <action> [--flag value ...]`);
+  const { flags, positionals } = parseFlags(subRest);
+  bridgeAction = "plugin";
+  args = {
+    plugin: action,
+    action: subAction,
+    args: { ...flags, ...(positionals.length ? { _: positionals.join(" ") } : {}) },
+  };
 }
 
 const socket = createConnection(socketPath);
 let response = "";
 socket.setEncoding("utf8");
 socket.on("connect", () => {
-  socket.write(JSON.stringify({ token, action, args }) + "\n");
+  socket.write(JSON.stringify({ token, action: bridgeAction, args }) + "\n");
 });
 socket.on("data", chunk => { response += chunk; });
 socket.on("end", () => {
