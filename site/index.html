@@ -3,21 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dou — One person. One Dou.</title>
-  <meta name="description" content="Dou is a local-first personal agent that runs on your primary Mac, works directly with your notes, mail, and routines, and syncs to your other devices over end-to-end encryption.">
+  <title>Dou</title>
+  <meta name="description" content="Dou is a personal assistant that lives on your Mac. It answers from your Markdown notes and shows the line it came from; say “write this down” and it does.">
   <link rel="canonical" href="https://yourdou.com/">
   <link rel="alternate" hreflang="en" href="https://yourdou.com/">
   <link rel="alternate" hreflang="zh-Hans" href="https://yourdou.com/zh/">
   <link rel="icon" type="image/png" href="/assets/logo.png">
-  <link rel="stylesheet" href="/style.css?v=4">
+  <link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
   <header>
     <div class="wrap nav">
-      <a class="brand" href="/">
-        <img src="/assets/logo.png" alt="Dou" width="26" height="26">
-        <span>Dou</span>
-      </a>
       <nav class="links" aria-label="Primary">
         <a class="nav-link" href="/privacy">Privacy</a>
         <a class="nav-link" href="https://github.com/max1874/dou-agent" rel="noopener">GitHub</a>
@@ -28,84 +24,33 @@
 
   <main class="wrap">
     <div class="hero">
-      <div class="eyebrow"><span class="dot" aria-hidden="true"></span>Local-first personal agent · macOS 26+</div>
-      <h1>One person. One Dou.</h1>
-      <p class="lead">Dou lives on your primary Mac as a single, continuous personal agent—not a stack of disposable chat threads. It reads and updates your plain-text notes with verified citations, handles multi-account mail with a draft-before-send guard, runs your routines, and reaches your other devices over end-to-end encryption.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/max1874/dou-agent" rel="noopener">View on GitHub</a>
-        <a class="btn btn-outline" href="/privacy">Privacy Policy</a>
-      </div>
+      <img class="portrait" src="/assets/logo.png" alt="" width="96" height="96">
+      <h1>Dou</h1>
+      <p class="lead">A personal assistant that lives on your Mac. <br>It answers from your notes and shows you the line.</p>
+      <a class="btn btn-primary" href="https://github.com/max1874/dou-agent" rel="noopener">View on GitHub</a>
+
+      <figure class="exchange" aria-label="An example exchange">
+        <p class="me">What was my shortcut for sleeping the displays?</p>
+        <p class="reply"><b>⌃⇧⌘Q</b>. It’s Raycast’s built-in Sleep Displays; you set it on November 3.</p>
+        <blockquote>“Sleep all displays　⌃⇧⌘Q　Set (2026-11-03 Max)”<cite>From your notes · Mac shortcuts · line 30</cite></blockquote>
+      </figure>
     </div>
 
-    <section>
-      <h2>One agent, not another chat inbox</h2>
-      <div class="grid-3">
-        <div class="feat">
-          <div class="feat-num">01 · Git</div>
-          <h3>Grounded in your files</h3>
-          <p>Answers cite exact file paths and line numbers from your local Markdown workspace. Note updates are committed to Git automatically so every change is one-click undoable.</p>
-        </div>
-        <div class="feat">
-          <div class="feat-num">02 · Mail</div>
-          <h3>Topics &amp; plugins</h3>
-          <p>Organize ongoing areas like Mail into dedicated Topics on the same Dou. Built-in plugins keep credentials in local mode-600 storage and require explicit confirmation before sending external email.</p>
-        </div>
-        <div class="feat">
-          <div class="feat-num">03 · E2E</div>
-          <h3>Local-first, reachable anywhere</h3>
-          <p>Your primary Mac runs Dou, its plugins, and scheduled routines. Your second Mac or iPhone connects directly over your home network and automatically falls back to an end-to-end encrypted relay away from home.</p>
-        </div>
-      </div>
-
-      <div class="topo" aria-label="Dou architecture">
-        <div class="topo-row">
-          <div>
-            <div class="topo-label">Primary Mac · Your One Dou</div>
-            <div class="topo-sub">Local notes, full archived memory, routines, Mail &amp; channel plugins</div>
-          </div>
-          <span class="topo-code">mode 600</span>
-        </div>
-        <div class="topo-row">
-          <div>
-            <div class="topo-label">Home network</div>
-            <div class="topo-sub">Direct LAN link to your second Mac or iPhone</div>
-          </div>
-          <span class="topo-code">Direct LAN</span>
-        </div>
-        <div class="topo-row">
-          <div>
-            <div class="topo-label">Away from home</div>
-            <div class="topo-sub">X25519 + ChaCha20-Poly1305 opaque frame pipe; stores nothing</div>
-          </div>
-          <span class="topo-code">wss://relay.yourdou.com</span>
-        </div>
-      </div>
+    <section class="points">
+      <div><h2>Answers with sources.</h2><p>Dou looks through your Markdown notes and quotes the line it used, so you can always check.</p></div>
+      <div><h2>Say “write this down”, and it’s written.</h2><p>What you settle goes into the note it belongs in. Every change is a git commit you can undo.</p></div>
+      <div><h2>Always there.</h2><p>Reminders, watching your mail, long-running work: it all keeps going on your Mac, even with the window closed.</p></div>
+      <div><h2>Your things stay on your computer.</h2><p>Notes, conversations and mail authorizations live only on your Mac. When your phone connects from outside, the relay only passes along encrypted bytes it can neither read nor keep.</p></div>
     </section>
 
     <section>
-      <h2>Technical profile</h2>
       <table class="specs">
         <tbody>
-          <tr>
-            <th>Platforms</th>
-            <td>macOS 26+ native desktop app (SwiftUI) and iOS / Android companions; local core in TypeScript.</td>
-          </tr>
-          <tr>
-            <th>Data location</th>
-            <td>Notes stay in your local Git-backed folder. Conversation state and OAuth tokens stay on your primary Mac (mode <code>600</code>).</td>
-          </tr>
-          <tr>
-            <th>Email access</th>
-            <td>Optional Mail plugin supporting Gmail API OAuth2 (PKCE, <code>gmail.readonly</code> &amp; <code>gmail.compose</code>) and IMAP/SMTP. Structural cross-turn guard prevents sending a draft in the same turn it was created or read.</td>
-          </tr>
-          <tr>
-            <th>Relay server</th>
-            <td><code>wss://relay.yourdou.com</code> (Singapore). Zero-knowledge encrypted pipe—cannot read, modify, or store messages.</td>
-          </tr>
-          <tr>
-            <th>Status</th>
-            <td>Active personal use and open-source development at <a href="https://github.com/max1874/dou-agent" rel="noopener">max1874/dou-agent</a>.</td>
-          </tr>
+          <tr><th>Platforms</th><td>Native macOS 26+ app (SwiftUI), plus iOS and Android clients; the core is written in TypeScript.</td></tr>
+          <tr><th>Data</th><td>Notes live in your local git folder. Conversations and OAuth tokens stay on your primary Mac (mode <code>600</code>).</td></tr>
+          <tr><th>Mail</th><td>Optional Mail plugin for Gmail (OAuth2 PKCE, <code>gmail.readonly</code> &amp; <code>gmail.compose</code>) and IMAP/SMTP. A draft can never be sent in the same turn it was written or read: you always see it first.</td></tr>
+          <tr><th>Relay</th><td><code>wss://relay.yourdou.com</code> (Singapore), end-to-end encrypted (X25519 + ChaCha20-Poly1305). It forwards ciphertext and stores nothing.</td></tr>
+          <tr><th>Status</th><td>Used daily by its author, developed in the open at <a href="https://github.com/max1874/dou-agent" rel="noopener">max1874/dou-agent</a>.</td></tr>
         </tbody>
       </table>
     </section>
