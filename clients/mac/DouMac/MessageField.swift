@@ -5,10 +5,12 @@ import SwiftUI
 /// `insertNewline` command arrives after the input method has committed, so Return that confirms pinyin never sends.
 struct MessageField: NSViewRepresentable {
     @Binding var text: String
+    var fontSize: CGFloat = 15.5
     var onSubmit: () -> Void
 
-    private static let font = NSFont.systemFont(ofSize: 15)
-    private static let maxHeight: CGFloat = 160
+    private static let maxHeight: CGFloat = 168
+
+    private var nsFont: NSFont { NSFont.systemFont(ofSize: fontSize) }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -18,7 +20,7 @@ struct MessageField: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         let textView = scrollView.documentView as! NSTextView
         textView.delegate = context.coordinator
-        textView.font = Self.font
+        textView.font = nsFont
         textView.isRichText = false
         textView.allowsUndo = true
         textView.drawsBackground = false
@@ -31,12 +33,13 @@ struct MessageField: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         let textView = scrollView.documentView as! NSTextView
+        if textView.font?.pointSize != fontSize { textView.font = nsFont }
         if textView.string != text { textView.string = text }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         let width = proposal.width ?? 400
-        let measured = NSAttributedString(string: text.isEmpty ? " " : text + (text.hasSuffix("\n") ? " " : ""), attributes: [.font: Self.font])
+        let measured = NSAttributedString(string: text.isEmpty ? " " : text + (text.hasSuffix("\n") ? " " : ""), attributes: [.font: nsFont])
             .boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
         return CGSize(width: width, height: min(ceil(measured.height), Self.maxHeight))
     }

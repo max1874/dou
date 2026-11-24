@@ -5,12 +5,13 @@ import SwiftUI
 /// Dou's reply as Markdown: ChatGPT-style crisp desktop typography, indented lists with generous item spacing,
 /// tightly bound headings, and clean full-width editorial tables.
 struct ReplyText: View {
+    @Environment(\.douScale) private var scale
     let text: String
 
     var body: some View {
-        MarkdownBlocksView(blocks: Markdown.parse(text))
-            .font(.system(size: 15))
-            .lineSpacing(5)
+        MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale)
+            .font(.system(size: round(15.5 * scale * 2) / 2))
+            .lineSpacing(round(5.5 * scale * 2) / 2)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -18,6 +19,7 @@ struct ReplyText: View {
 
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
+    var scale: CGFloat = 1.0
     var compact = false
 
     var body: some View {
@@ -56,11 +58,11 @@ private struct MarkdownBlocksView: View {
     private func blockView(_ block: MarkdownBlock) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(Self.inline(text))
+            Text(Self.inline(text, scale: scale))
                 .fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
-            Text(Self.inline(text))
-                .font(.system(size: headingSize(level), weight: level <= 2 ? .bold : .semibold))
+            Text(Self.inline(text, scale: scale))
+                .font(.system(size: round(headingSize(level) * scale * 2) / 2, weight: level <= 2 ? .bold : .semibold))
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let items):
@@ -70,35 +72,35 @@ private struct MarkdownBlocksView: View {
                     HStack(alignment: .top, spacing: 11) {
                         if let checked = item.checked {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 13))
+                                .font(.system(size: round(13.5 * scale * 2) / 2))
                                 .foregroundStyle(checked ? .ink : .sub)
                                 .padding(.top, 3)
                         } else if isOrdered {
                             Text(item.marker)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: round(15.5 * scale * 2) / 2, weight: .semibold))
                                 .foregroundStyle(.ink)
                                 .monospacedDigit()
                         } else if item.depth == 0 {
                             Circle()
                                 .fill(.ink)
                                 .frame(width: 3.5, height: 3.5)
-                                .padding(.top, 9.5)
+                                .padding(.top, 10)
                         } else {
                             Circle()
                                 .strokeBorder(.ink, lineWidth: 1)
                                 .frame(width: 4, height: 4)
-                                .padding(.top, 9.5)
+                                .padding(.top, 10)
                         }
-                        Text(Self.inline(item.text))
+                        Text(Self.inline(item.text, scale: scale))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, 10 + CGFloat(item.depth) * 18)
                 }
             }
         case .table(let table):
-            TableBlockView(table: table)
+            TableBlockView(table: table, scale: scale)
         case .blockquote(let inner):
-            MarkdownBlocksView(blocks: inner, compact: true)
+            MarkdownBlocksView(blocks: inner, scale: scale, compact: true)
                 .foregroundStyle(.sub)
                 .padding(.leading, 14)
                 .padding(.vertical, 3)
@@ -119,23 +121,24 @@ private struct MarkdownBlocksView: View {
 
     private func headingSize(_ level: Int) -> CGFloat {
         switch level {
-        case 1: 21
-        case 2: 18
-        case 3: 16
-        default: 15
+        case 1: 22
+        case 2: 19
+        case 3: 17
+        default: 15.5
         }
     }
 
-    static func inline(_ text: String) -> AttributedString {
+    static func inline(_ text: String, scale: CGFloat = 1.0) -> AttributedString {
         guard var attributed = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) else {
             return AttributedString(text)
         }
+        let codeSize = round(14 * scale * 2) / 2
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
-                attributed[run.range].font = .system(size: 13.5, design: .monospaced)
+                attributed[run.range].font = .system(size: codeSize, design: .monospaced)
                 attributed[run.range].backgroundColor = Color.bubble
             }
             if run.link != nil {
@@ -150,6 +153,7 @@ private struct MarkdownBlocksView: View {
 /// Editorial borderless table: spans full width for up to 4 columns on desktop; scrolls horizontally when wider.
 private struct TableBlockView: View {
     let table: MarkdownTable
+    var scale: CGFloat = 1.0
 
     private var fillsWidth: Bool { table.headers.count <= 4 }
 
@@ -199,8 +203,8 @@ private struct TableBlockView: View {
         let alignment = column < table.alignments.count ? table.alignments[column] : .leading
         let isFirst = column == 0
         let isLast = column == table.headers.count - 1
-        return Text(MarkdownBlocksView.inline(text))
-            .font(.system(size: isHeader ? 13 : 14.5, weight: isHeader ? .semibold : .regular))
+        return Text(MarkdownBlocksView.inline(text, scale: scale))
+            .font(.system(size: round((isHeader ? 13.5 : 15) * scale * 2) / 2, weight: isHeader ? .semibold : .regular))
             .foregroundStyle(isHeader ? .sub : .ink)
             .lineSpacing(3)
             .multilineTextAlignment(textAlignment(alignment))
@@ -277,7 +281,7 @@ private struct CodeBlockView: View {
 
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(code)
-                    .font(.system(size: 13.5, design: .monospaced))
+                    .douFont(14, design: .monospaced)
                     .lineSpacing(4.5)
                     .fixedSize(horizontal: true, vertical: true)
                     .padding(14)

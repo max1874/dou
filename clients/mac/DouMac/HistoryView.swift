@@ -47,10 +47,10 @@ struct HistoryView: View {
         @Bindable var model = model
         VStack(spacing: 0) {
             Bar {
-                Text("聊天记录").font(.system(size: 14, weight: .semibold))
+                Text("聊天记录").douFont(15, weight: .semibold)
                 if activeTotal > 0 {
                     Text("\(activeTotal) 条 · \(activeDays.count) 天")
-                        .font(.system(size: 12))
+                        .douFont(12.5)
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                 }
@@ -130,10 +130,10 @@ struct HistoryView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text(formatDayHeader(group.day))
-                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .douFont(14, weight: .semibold)
                                         .foregroundStyle(.ink)
                                     Text("\(group.items.count) 条")
-                                        .font(.system(size: 11.5))
+                                        .douFont(12.5)
                                         .foregroundStyle(.faint)
                                         .monospacedDigit()
                                     Spacer()
@@ -189,7 +189,7 @@ struct HistoryView: View {
             selectedDay = day
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: active ? .medium : .regular))
+                .douFont(12.5, weight: active ? .medium : .regular)
                 .foregroundStyle(active ? .onInk : .sub)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4.5)
@@ -269,10 +269,10 @@ private struct HistoryEntryRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(metaLine)
-                    .font(.system(size: 11.5))
+                    .douFont(12)
                     .foregroundStyle(.faint)
                     .monospacedDigit()
                 Spacer()
@@ -287,7 +287,7 @@ private struct HistoryEntryRow: View {
                         }
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundStyle(copied ? .okFg : .faint)
                     }
                     .buttonStyle(.coss(.ghost, size: .icon))
@@ -297,9 +297,9 @@ private struct HistoryEntryRow: View {
 
             if item.kind == .task, item.entrance != .schedule, !item.prompt.isEmpty {
                 Text(item.prompt)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .douFont(15, weight: .medium)
                     .foregroundStyle(.ink)
-                    .lineSpacing(3)
+                    .lineSpacing(3.5)
                     .textSelection(.enabled)
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) {
@@ -312,9 +312,9 @@ private struct HistoryEntryRow: View {
                     ReplyText(text: item.text)
                 } else {
                     Text(Markdown.inlinePlain(item.text))
-                        .font(.system(size: 13.5))
+                        .douFont(14.5)
                         .foregroundStyle(.sub)
-                        .lineSpacing(3.5)
+                        .lineSpacing(4)
                         .lineLimit(3)
                         .textSelection(.enabled)
                 }
@@ -323,7 +323,7 @@ private struct HistoryEntryRow: View {
                         withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .douFont(12.5, weight: .medium)
                     .foregroundStyle(.sub)
                     .padding(.top, 1)
                 }

@@ -10,7 +10,7 @@ struct MainView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             Sidebar()
-                .frame(width: 268)
+                .frame(width: 276)
             Rectangle().fill(.sidebarLine).frame(width: 1)
             switch model.section {
             case .dou, .topic:
@@ -25,11 +25,12 @@ struct MainView: View {
             if model.showsInspector {
                 CossSeparator(axis: .vertical)
                 Inspector()
-                    .frame(width: 364)
+                    .frame(width: 372)
             }
         }
+        .environment(\.douScale, model.textScale)
         .foregroundStyle(.ink)
-        .font(.system(size: 13))
+        .douFont(14)
         .background(.surface)
         .ignoresSafeArea()
         .frame(minWidth: 1000, minHeight: 560)

@@ -135,3 +135,34 @@ struct Bar<Content: View>: View {
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
     }
 }
+
+// MARK: - Window Text Scale (`⌘+` / `⌘-` / `⌘0`)
+
+private struct DouScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1.0
+}
+
+extension EnvironmentValues {
+    var douScale: CGFloat {
+        get { self[DouScaleKey.self] }
+        set { self[DouScaleKey.self] = newValue }
+    }
+}
+
+private struct DouFontModifier: ViewModifier {
+    @Environment(\.douScale) private var scale
+    let size: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: round(size * scale * 2) / 2, weight: weight, design: design))
+    }
+}
+
+extension View {
+    /// Applies a font size scaled by the user's `⌘+` / `⌘-` preference.
+    func douFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(DouFontModifier(size: size, weight: weight, design: design))
+    }
+}

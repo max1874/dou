@@ -80,7 +80,7 @@ private struct ScheduleMeta: View {
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
         }
-        .font(.system(size: 11.5))
+        .douFont(12)
         .foregroundStyle(.faint)
         .contentShape(.rect)
     }
@@ -105,14 +105,14 @@ private struct Prompt: View {
         VStack(alignment: .trailing, spacing: 6) {
             if item.entrance != .app {
                 Text("\(item.entrance.label) · \(item.at.short)")
-                    .font(.system(size: 11.5))
+                    .douFont(12)
                     .foregroundStyle(.faint)
                     .monospacedDigit()
                     .padding(.trailing, 4)
             }
             if let quote = item.quote {
                 Text(quote.line)
-                    .font(.system(size: 12))
+                    .douFont(12.5)
                     .foregroundStyle(.sub)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -123,13 +123,13 @@ private struct Prompt: View {
             }
             if !item.prompt.isEmpty {
                 Text(item.prompt)
-                    .font(.system(size: 14.5))
-                    .lineSpacing(3.5)
+                    .douFont(15.5)
+                    .lineSpacing(4)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 9.5)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     .foregroundStyle(.ink)
-                    .background(.bubble, in: .rect(cornerRadius: 18, style: .continuous))
+                    .background(.bubble, in: .rect(cornerRadius: 19, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -297,7 +297,7 @@ private struct Thinking: View {
                 StepTimeline(steps: item.steps)
             }
         }
-        .font(.system(size: 13))
+        .douFont(13.5)
         .foregroundStyle(.sub)
     }
 }
@@ -312,7 +312,7 @@ private struct StepsFold: View {
                 HStack(spacing: 4) {
                     Text(item.stepsLine).monospacedDigit()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .contentShape(.rect)
@@ -322,7 +322,7 @@ private struct StepsFold: View {
                 StepTimeline(steps: item.steps)
             }
         }
-        .font(.system(size: 13))
+        .douFont(13.5)
         .foregroundStyle(.sub)
         .padding(.bottom, 2)
     }
@@ -480,11 +480,11 @@ private struct ChangeCard: View {
                 .foregroundStyle(.sub)
             VStack(alignment: .leading, spacing: 2.5) {
                 Text(item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .douFont(14, weight: .semibold)
                     .foregroundStyle(.ink)
                 if !item.commit.isEmpty {
                     Text(item.commit)
-                        .font(.system(size: 12))
+                        .douFont(12.5)
                         .foregroundStyle(.sub)
                 }
             }

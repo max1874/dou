@@ -121,7 +121,7 @@ private struct GroupTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .douFont(12, weight: .semibold)
             .foregroundStyle(.faint)
             .padding(.horizontal, 10)
             .padding(.top, 14)
@@ -139,17 +139,17 @@ private struct DouRow: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button { model.select(.dou) } label: {
             HStack(spacing: 10) {
-                Logo(size: 32, online: model.conversation.connection == .online)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Dou").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink)
+                Logo(size: 34, online: model.conversation.connection == .online)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text("Dou").douFont(14, weight: .semibold).foregroundStyle(.ink)
                     if let last {
-                        Text(last.summary).font(.system(size: 12)).foregroundStyle(.sub).lineLimit(1)
+                        Text(last.summary).douFont(12.5).foregroundStyle(.sub).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 if let last {
                     Text(last.at.clock)
-                        .font(.system(size: 11))
+                        .douFont(12)
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -180,18 +180,18 @@ private struct TopicRow: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button { model.select(.topic(topic.id)) } label: {
             HStack(spacing: 10) {
-                TopicBadge(icon: topic.icon, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(topic.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
+                TopicBadge(icon: topic.icon, size: 34)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(topic.name).douFont(14, weight: .semibold).foregroundStyle(.ink).lineLimit(1)
                     Text(last?.summary ?? fallbackSubtitle)
-                        .font(.system(size: 12))
+                        .douFont(12.5)
                         .foregroundStyle(.sub)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if let last {
                     Text(last.at.clock)
-                        .font(.system(size: 11))
+                        .douFont(12)
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -221,18 +221,18 @@ private struct UtilityRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 8.5) {
+            HStack(spacing: 9) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(isSelected ? .ink : .sub)
-                    .frame(width: 16)
+                    .frame(width: 17)
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .douFont(13.5, weight: isSelected ? .medium : .regular)
                     .foregroundStyle(isSelected ? .ink : .sub)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !trailing.isEmpty {
                     Text(trailing)
-                        .font(.system(size: 11.5))
+                        .douFont(12)
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                 }
@@ -307,7 +307,7 @@ private struct ConnectionLine: View {
             .help("连接手机…")
             .accessibilityLabel("连接手机")
         }
-        .font(.system(size: 11.5))
+        .douFont(12)
         .foregroundStyle(.sub)
         .help(text)
         .padding(.horizontal, 8)

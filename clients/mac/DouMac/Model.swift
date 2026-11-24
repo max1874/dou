@@ -47,8 +47,23 @@ final class Model {
     var search = ""
     /// Pre-filled query when jumping into the full-archive History view.
     var historyQuery = ""
+    /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
+    var textScale: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: "dou.textScale")
+        return saved > 0 ? min(max(CGFloat(saved), 0.85), 1.35) : 1.0
+    }()
 
     init() { connect() }
+
+    func zoomIn() { setTextScale(textScale + 0.08) }
+    func zoomOut() { setTextScale(textScale - 0.08) }
+    func resetZoom() { setTextScale(1.0) }
+
+    private func setTextScale(_ value: CGFloat) {
+        let clamped = min(max((value * 100).rounded() / 100, 0.85), 1.35)
+        textScale = clamped
+        UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
+    }
 
     func openHistory(query: String = "") {
         if !query.isEmpty { historyQuery = query }

@@ -35,9 +35,9 @@ struct ScheduleView: View {
         @Bindable var model = model
         VStack(spacing: 0) {
             Bar {
-                Text("定时任务").font(.system(size: 14, weight: .semibold))
+                Text("定时任务").douFont(15, weight: .semibold)
                 Text("共 \(jobs.count) 条 · \(activeCount) 启用 · \(pausedCount) 暂停")
-                    .font(.system(size: 12))
+                    .douFont(12.5)
                     .foregroundStyle(.faint)
                     .monospacedDigit()
                 Spacer()
@@ -119,13 +119,13 @@ private struct ScheduleRow: View {
                     .foregroundStyle(job.paused ? .faint : .sub)
                     .frame(width: 16)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     Text(job.text)
-                        .font(.system(size: 13, weight: .medium))
+                        .douFont(14, weight: .medium)
                         .foregroundStyle(job.paused ? .faint : .ink)
                         .lineLimit(1)
                     Text("\(job.when) · \(job.action == "做" ? "问 Dou" : "发提醒")")
-                        .font(.system(size: 11.5))
+                        .douFont(12.5)
                         .foregroundStyle(job.paused ? .faint : .sub)
                         .lineLimit(1)
                 }
@@ -134,7 +134,7 @@ private struct ScheduleRow: View {
                 CossBadge(text: job.action == "做" ? "Dou" : "飞书", variant: .secondary)
 
                 Text(job.paused ? "已暂停" : (job.next?.monthDay ?? "—"))
-                    .font(.system(size: 12))
+                    .douFont(12.5)
                     .foregroundStyle(job.paused ? .faint : .sub)
                     .monospacedDigit()
                     .frame(minWidth: 46, alignment: .trailing)

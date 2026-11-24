@@ -13,8 +13,8 @@ struct PluginsView: View {
 
         VStack(spacing: 0) {
             Bar {
-                Text("插件").font(.system(size: 14, weight: .semibold))
-                Text("共 \(plugins.count) 个").font(.system(size: 12)).foregroundStyle(.faint)
+                Text("插件").douFont(15, weight: .semibold)
+                Text("共 \(plugins.count) 个").douFont(12.5).foregroundStyle(.faint)
                 Spacer()
                 Button {
                     refreshing = true
@@ -99,10 +99,10 @@ private struct PluginCard: View {
                 TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug", size: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(plugin.name.capitalized).font(.system(size: 14.5, weight: .semibold))
+                        Text(plugin.name.capitalized).douFont(15.5, weight: .semibold)
                         CossBadge(text: statusLabel, dot: statusDot, variant: statusVariant)
                     }
-                    Text(plugin.description).font(.system(size: 12.5)).foregroundStyle(.sub)
+                    Text(plugin.description).douFont(13).foregroundStyle(.sub)
                 }
                 Spacer()
             }
@@ -117,7 +117,7 @@ private struct PluginCard: View {
                 CossSeparator()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("已连接邮箱（\(mailAccounts.count)）")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .douFont(12.5, weight: .medium)
                         .foregroundStyle(.sub)
                     VStack(spacing: 0) {
                         ForEach(Array(mailAccounts.enumerated()), id: \.element.id) { index, account in
@@ -125,13 +125,13 @@ private struct PluginCard: View {
                                 Circle()
                                     .fill(account.authorized ? .ok : .warning)
                                     .frame(width: 6.5, height: 6.5)
-                                Text(account.email).font(.system(size: 13))
+                                Text(account.email).douFont(13.5)
                                 Text(account.provider.uppercased())
-                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .douFont(11.5, weight: .medium, design: .monospaced)
                                     .foregroundStyle(.faint)
                                 Spacer()
                                 Text(account.authorized ? "已授权" : "未授权")
-                                    .font(.system(size: 11.5))
+                                    .douFont(12.5)
                                     .foregroundStyle(account.authorized ? .okFg : .warningFg)
                             }
                             .padding(.vertical, 8)

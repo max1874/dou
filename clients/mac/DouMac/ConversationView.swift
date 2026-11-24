@@ -60,14 +60,14 @@ struct ConversationView: View {
             Bar {
                 if let topic {
                     TopicBadge(icon: topic.icon, size: 24)
-                    Text(topic.name).font(.system(size: 14, weight: .semibold))
+                    Text(topic.name).douFont(15, weight: .semibold)
                 } else {
                     Logo(size: 24)
-                    Text("Dou").font(.system(size: 14, weight: .semibold))
+                    Text("Dou").douFont(15, weight: .semibold)
                 }
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .douFont(12.5)
                         .foregroundStyle(.faint)
                 }
                 Spacer()
@@ -140,7 +140,7 @@ struct ConversationView: View {
                         }
                     }
                 }
-                .frame(maxWidth: 680)
+                .frame(maxWidth: 720)
                 .padding(.horizontal, 28)
                 .padding(.top, 16)
                 .padding(.bottom, 16)
@@ -208,7 +208,7 @@ private struct DaySeparator: View {
         HStack(spacing: 12) {
             CossSeparator()
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .douFont(12, weight: .medium)
                 .foregroundStyle(.faint)
             CossSeparator()
         }

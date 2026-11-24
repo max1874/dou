@@ -23,10 +23,10 @@ enum CossButtonSize {
 
     var fontSize: CGFloat {
         switch self {
-        case .xs: 11.5
-        case .sm: 12.5
-        case .md: 13
-        case .icon: 12.5
+        case .xs: 12.5
+        case .sm: 13
+        case .md: 13.5
+        case .icon: 13
         }
     }
 
@@ -200,7 +200,7 @@ struct CossBadge: View {
                 Circle().fill(dot).frame(width: 5.5, height: 5.5)
             }
             Text(text)
-                .font(.system(size: 11, weight: .medium, design: monospaced ? .monospaced : .default))
+                .douFont(12, weight: .medium, design: monospaced ? .monospaced : .default)
                 .monospacedDigit()
                 .lineLimit(1)
         }
@@ -229,21 +229,21 @@ struct CossSearchField: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.faint)
             TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(.faint))
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .douFont(13)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.faint)
                 }
                 .buttonStyle(.plain)
             } else if let shortcutHint {
                 Text(shortcutHint)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .douFont(11.5, weight: .medium, design: .rounded)
                     .foregroundStyle(.faint)
             }
         }
@@ -293,7 +293,7 @@ struct CossSegmentedControl<Option: Hashable>: View {
                 } label: {
                     let thumb = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                     Text(label(option))
-                        .font(.system(size: 12, weight: selected ? .medium : .regular))
+                        .douFont(13, weight: selected ? .medium : .regular)
                         .foregroundStyle(selected ? .ink : .sub)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
@@ -330,11 +330,11 @@ struct CossEmpty: View {
 
             VStack(spacing: 4) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .douFont(15, weight: .semibold)
                     .foregroundStyle(.ink)
                 if let description, !description.isEmpty {
                     Text(description)
-                        .font(.system(size: 12.5))
+                        .douFont(13.5)
                         .foregroundStyle(.sub)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 320)

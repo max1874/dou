@@ -30,6 +30,13 @@ struct DouMacApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                 Button(model.showsInspector ? "隐藏检查器" : "显示检查器") { model.showsInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
+                Divider()
+                Button("放大字体") { model.zoomIn() }
+                    .keyboardShortcut("=", modifiers: .command)
+                Button("缩小字体") { model.zoomOut() }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("默认字号") { model.resetZoom() }
+                    .keyboardShortcut("0", modifiers: .command)
             }
         }
 

@@ -6,6 +6,7 @@ import SwiftUI
 struct Composer: View {
     @Environment(Model.self) private var model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.douScale) private var scale
     @State private var text = ""
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -15,6 +16,7 @@ struct Composer: View {
     }
 
     var body: some View {
+        let fieldSize = round(15.5 * scale * 2) / 2
         VStack(alignment: .trailing, spacing: 8) {
             if let current = model.conversation.current(in: model.activeTopicId) {
                 Button { Task { await model.stop(current) } } label: {
@@ -29,40 +31,40 @@ struct Composer: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.sub)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 32, height: 32)
                     .accessibilityHidden(true)
 
-                MessageField(text: $text, onSubmit: send)
+                MessageField(text: $text, fontSize: fieldSize, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
                             Text(placeholder)
-                                .font(.system(size: 14.5))
+                                .font(.system(size: fieldSize))
                                 .foregroundStyle(.faint)
                                 .allowsHitTesting(false)
                         }
                     }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
 
                 Button(action: send) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(canSend ? .onInk : .surface)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .background(canSend ? .ink : .faint.opacity(0.36), in: .circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .accessibilityLabel("发送")
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(.composer, in: .rect(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
+            .background(.composer, in: .rect(cornerRadius: 23, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
             .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.05), radius: 10, y: 2)
         }
-        .frame(maxWidth: 680)
+        .frame(maxWidth: 720)
         .padding(.horizontal, 28)
         .padding(.top, 8)
         .padding(.bottom, 20)
