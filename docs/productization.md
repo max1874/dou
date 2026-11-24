@@ -1,17 +1,22 @@
-# Productization (proposal, not decided)
+# Productization
 
-On 2026-11-20, after comparing Dou with Linger ([competitors](competitors.md)), Max asked how Dou could become a product. This page records the proposal from that discussion. Nothing in it is decided and nothing is built. Turning Dou from Max's own agent into a product changes the premise in `AGENTS.md` ("Why Dou exists"), so that file changes first, once Max decides.
+On 2026-11-20, after comparing Dou with Linger ([competitors](competitors.md)), Max asked how Dou could become a product. On 2026-11-23 and 2026-11-24, Max settled the product shape, domain, and server split (recorded in `AGENTS.md`).
 
-## Proposed shape
+## Settled shape (Max, 2026-11-23 / 2026-11-24)
 
-**Open source and self-hosted first; charge later for reaching your own Dou from the phone.**
+**All-in-one local-first desktop app (`Dou.app`), open source and self-hosted first; E2E relay for away-from-home access.**
 
-- **Each user runs their own Dou on an always-on computer of their own.** "One person, one Dou" carries over unchanged: one Dou for each person.
-- **What sets it apart is that your notes are the memory.** That memory is a plain Markdown folder the user can read and edit. Every change is a git commit they can undo, and answers quote the source line. Linger extracts a wiki for you, and Cindy syncs memory through its own service. The people Dou is for are those who already keep Markdown notes (Obsidian, or `AGENTS.md` files for Claude Code and Codex) and do not want them hosted by someone else.
-- **Later revenue: the relay.** The hard part of self-hosting is reaching the agent from the phone away from home, and Dou's relay ([relay](relay.md)) already does this. The relay is end-to-end encrypted, so whoever runs it cannot read the notes. Obsidian works the same way: the app is free and Sync is paid.
-- **Not a hosted service.** A hosted Dou needs accounts, keeps other people's notes on Max's servers and pays for their model calls. It would also compete head-on with Linger, Doubao and the like.
-
-This follows the path of Max's public skills and the `open-` tools.
+- **No user-facing "Host" concept** (Max, 2026-11-23: "感觉如果后面产品化的话，「host」这个概念不太好"). Ship one `Dou.app` that embeds the background core daemon with menu-bar persistence and login autostart (like DSH Desktop / Ollama).
+- **Two Mac roles, still one Dou** (Max, 2026-11-24: "可以"). On first launch, a Mac picks once:
+  1. **Primary Mac** ("在这台电脑运行我的 Dou"): runs the embedded Dou Core, scheduled jobs, Feishu/Mail plugins, and `~/AI` (or user's memory folder) writes.
+  2. **Secondary Mac / Phone** ("连接到我已有的 Dou"): thin client paired via QR/link, running zero local Core or plugins (LAN direct at home, E2E relay away from home), so two Macs never double-connect Feishu or conflict on files.
+- **No phone-only (no-desktop) users for now** (Max, 2026-11-23: "2 吧；然后我们暂时就先不考虑只考虑用手机用户了，应该也没有只用手机的"). Cloud-hosted Dou containers remain deferred.
+- **What sets Dou apart**: plain Markdown notes as transparent, user-owned memory, git commits as undo, verified line citations, and local-only plugins (`Feishu`, `Mail`, etc. run on the primary Mac and never route secrets or chat through the relay server).
+- **Brand & infrastructure (live since 2026-11-24)**:
+  - Domain: `yourdou.com` (Spaceship registrar, Cloudflare DNS).
+  - Site & privacy policy: Cloudflare Pages (`yourdou` project → `https://yourdou.com/`, `/zh/`, `/privacy/`, `/zh/privacy/`).
+  - E2E relay: `wss://relay.yourdou.com` on existing AWS Lightsail Singapore (`/opt/dou-relay` behind Caddy TLS).
+  - Distribution (planned): DMG/updates on GitHub Releases or Cloudflare R2.
 
 ## Main risk: day one
 
@@ -35,11 +40,12 @@ Whether and when to build option 3 is deferred until after Max's own Dou and the
 
 In order of how much they block:
 
-1. **Workspace setup.** The program assumes the workspace's `AGENTS.md` and `INDEX.md` already exist.
-2. **Installation.** Today it means a Swift host, a Node service and a machine-local launcher that holds the credentials. A product needs one Mac app with a setup step: pick the notes folder, paste a DeepSeek key, and optionally give a git remote.
-3. **Entrances.** Feishu makes each user create their own bot app, which is too much to ask. The phone apps over the relay become the main entrance, and Feishu stays an option.
-4. **Max-specific settings.** Beijing time, lunar dates and Chinese prompts.
-5. **iPhone distribution.** This is already blocked on Max accepting the Paid Applications agreement in App Store Connect.
+1. **All-in-one `Dou.app` packaging & onboarding.** Today the Mac mini still splits `~/Applications/Dou Host.app` (background daemon) from `/Applications/Dou.app` (window UI), and setup uses `bin/install-macos` plus an `env` file. Productization requires embedding Core + menu-bar daemon inside `Dou.app` with the first-launch role picker ("Run my Dou on this Mac" vs "Connect to my existing Dou"), folder picker, and API key entry.
+2. **External OAuth & plugin setup.** Built-in Gmail OAuth (`dou-mail` GCP project) currently runs in Testing mode (4 Max test accounts; refresh tokens expire after 7 days in Testing). External users need Google OAuth verification (Search Console TXT + demo video + CASA Tier 2 security assessment). Feishu remains an optional local channel plugin.
+3. **Max-specific defaults.** Beijing time, lunar dates, and Chinese-only prompts/copy.
+4. **Distribution & client parity.** Signed/notarized macOS DMG (GitHub Releases or Cloudflare R2), plus bringing iOS (`DouPhone`, TestFlight build 5 is on `5101f51`) and Android (`clients/android`) up to parity with `DouMac` (Topics, `HistoryView` / infinite scroll-up, `NO_ALERT` filtering, restrained `coss.com/ui` + typography).
+
+*(Already resolved: zero-config workspaces without pre-existing `AGENTS.md`/`INDEX.md` landed in `06a1f0d`; App Store Connect Paid Applications agreement is signed and TestFlight build `0.1.0 (5)` is live; `yourdou.com` and `wss://relay.yourdou.com` are live.)*
 
 ## First step: a second user
 
