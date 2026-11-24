@@ -26,6 +26,8 @@ Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in
 
 ## coss.com/ui Design System, Option A Restraint, Full History & Typography (Max, 2026-11-24)
 
+This section is the **current visual source of truth** and supersedes the 2026-11-19 surface palette, outlined-citation-border, and sidebar-schedule rules above (while retaining the three-pane split, no avatars in the conversation, user-only message bubble, and inspector structure).
+
 Max decided to migrate both `Dou.app` (keeping pure native SwiftUI, porting the `coss.com/ui` design tokens and controls in `CossUI.swift`) and `yourdou.com` to the `coss.com/ui` design system, remove the 20-item upward scroll cap, add a dedicated Chat History entry point, and upgrade default typography to Chinese desktop/web standards:
 
 - **Restrained borderless `coss.com/ui` (Option A, `abda2c6`)**: Max rejected the first over-boxed `CossFrame` double-bezel pass ("怎么感觉用了这套 UI 后更丑了" → "方案 A 看看"). Keep `coss.com/ui` neutral zinc surfaces (`#FFFFFF` / `#141414` canvas, `#FAFAFA` / `#101010` sidebar, `#262626` / `#F5F5F5` ink, subtle `black 8%` / `white 7%` borders) and crisp `CossButtonStyle` / `CossBadge` / `CossKbd` / `CossSegmentedControl` / `CossSearchField` controls, **without** double-bezel box-in-box nesting. Keep sidebar selection borderless, `Composer` as a single-row pill, user prompt bubbles and citation pills borderless, `ChangeCard` as one flat surface, and `yourdou.com` as an open single-column hero.
