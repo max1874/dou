@@ -24,6 +24,8 @@ const isNote = (name: string) => [".md", ".txt"].includes(extname(name));
 const hidden = (name: string) => name.startsWith(".") || name.toLowerCase().endsWith(".noindex") ||
   ["artifacts", "node_modules"].includes(name.toLowerCase());
 const protectedName = (path: string) => /^(agents|claude)\.md$/iu.test(path.split("/").at(-1) ?? "");
+// Something outside Dou staged changes in ~/AI (git add without a commit); Dou's own commit or undo would take them along.
+const halfDone = "笔记里有别处改到一半、还没收尾的内容";
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
 export function isWorkspaceNotePath(path: string): boolean {
@@ -364,7 +366,7 @@ export class Workspace {
   // Undoes a task's commit with a new commit, so the undo can itself be undone.
   revert(hash: string) {
     return this.#serial(async () => {
-      if (!await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error("工作区里已有别人暂存的改动");
+      if (!await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error(`${halfDone}，先处理完才能撤销`);
       try {
         await this.#git("revert", "--no-edit", hash);
       } catch {
@@ -386,30 +388,37 @@ export class Workspace {
     });
   }
 
+  // Says in Max's words why the commit did not reach the remote; git's own reason goes to the log.
   async #push() {
     if (!await this.#shared()) return "";
     const push = () => this.#git("push", "--quiet").then(() => "", errorMessage);
     if (!await push()) return "";
+    const unsynced = (error: string) => {
+      console.error("Dou could not push ~/AI:", error);
+      return "这次改动没同步出去，还在主 Mac 上";
+    };
     try {
       await this.#git("pull", "--rebase", "--quiet");
     } catch (error) {
-      return this.#git("rebase", "--abort").then(() => "别处也改了同一段，这次提交先留在本机", () => errorMessage(error));
+      return this.#git("rebase", "--abort").then(() => "别处也改了同一段，这次改动先留在主 Mac 上", () => unsynced(errorMessage(error)));
     }
-    return push();
+    const failed = await push();
+    return failed && unsynced(failed);
   }
 
   commit(paths: readonly string[], subject: string, body: string) {
     const clean = () => this.#git("diff", "--cached", "--quiet").then(() => true, () => false);
     return this.#serial(async () => {
       if (!await this.#isGitRepo()) return;
-      if (!await clean()) throw new Error("工作区里已有别人暂存的改动");
+      if (!await clean()) throw new Error(halfDone);
       try {
         await this.#git("add", "--", ...paths);
         if (await clean()) return;
         await this.#git("commit", "--quiet", "--cleanup=verbatim", "--message", subject, "--message", body);
       } catch (error) {
         await this.#git("reset", "--quiet", "--", ...paths).catch(() => {});
-        throw error;
+        console.error("Dou could not commit to ~/AI:", errorMessage(error));
+        throw new Error("记录改动时出错了，笔记里的改动还在");
       }
       return this.#committed();
     });

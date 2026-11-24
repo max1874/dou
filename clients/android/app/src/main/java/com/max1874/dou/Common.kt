@@ -1,5 +1,7 @@
 package com.max1874.dou
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,11 +29,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,12 +51,11 @@ fun Logo(size: Dp, online: Boolean = false) {
             // The mockup crops the line art a little (background-size 112%), so the face fills the circle.
             Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.12f))
         }
-        if (online) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(size * 0.28f)
-                    .background(Dou.colors.win, CircleShape).padding(2.dp).background(Dou.colors.ok, CircleShape),
-            )
-        }
+        val dot by animateFloatAsState(if (online) 1f else 0f, Motion.SWAP.spec(), label = "online")
+        Box(
+            Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(size * 0.28f).graphicsLayer { alpha = dot }
+                .background(Dou.colors.win, CircleShape).padding(2.dp).background(Dou.colors.ok, CircleShape),
+        )
     }
 }
 
@@ -64,9 +67,11 @@ fun Logo(size: Dp, online: Boolean = false) {
 fun Pill(text: String, primary: Boolean = false, icon: Int? = null, enabled: Boolean = true, action: () -> Unit) {
     val colors = Dou.colors
     val content = if (primary) colors.onAccent else colors.text
+    val opacity by animateFloatAsState(if (enabled) 1f else 0.45f, Motion.PRESS.spec(), label = "enabled")
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Surface(
             onClick = action,
+            modifier = Modifier.graphicsLayer { alpha = opacity },
             enabled = enabled,
             shape = CircleShape,
             color = if (primary) colors.accent else colors.win,
@@ -79,7 +84,7 @@ fun Pill(text: String, primary: Boolean = false, icon: Int? = null, enabled: Boo
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(10.dp))
-                Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                Swap(text) { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium) }
             }
         }
     }
@@ -115,6 +120,19 @@ fun Placeholder(title: String?, message: String? = null) {
                 }
             }
         }
+    }
+}
+
+/**
+ * [content], with a [Placeholder] over it while [missing] holds the placeholder's title and message. The two crossfade as
+ * a presence does, and [content] stays composed under the placeholder, so a list scrolled while it loads keeps its place.
+ */
+@Composable
+fun PlaceholderOver(missing: Pair<String?, String?>?, content: @Composable () -> Unit) {
+    val shown by animateFloatAsState(if (missing == null) 1f else 0f, Motion.PRESENCE.spec(), label = "content")
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.graphicsLayer { alpha = shown }) { content() }
+        Crossfade(missing, animationSpec = Motion.PRESENCE.spec(), label = "placeholder") { it?.let { (title, message) -> Placeholder(title, message) } }
     }
 }
 

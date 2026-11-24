@@ -52,7 +52,7 @@ private struct ScheduleMeta: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let instruction, !instruction.isEmpty {
-                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                Button { withMotion(.expand) { expanded.toggle() } } label: {
                     header(expandable: true)
                 }
                 .buttonStyle(.plain)
@@ -66,6 +66,7 @@ private struct ScheduleMeta: View {
                         .padding(.vertical, 8)
                         .background(Color.card, in: .rect(cornerRadius: 10))
                         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
+                        .transition(.reveal)
                 }
             } else {
                 header(expandable: false)
@@ -178,6 +179,7 @@ private struct MessageImageThumbnail: View {
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line) }
             }
         }
+        .motion(.presence, value: image)
         .task(id: name) {
             if let data = await conversation.imageData(name), let decoded = UIImage(data: data) {
                 image = decoded
@@ -213,7 +215,7 @@ private struct ReplyView: View {
             }
             if let state {
                 HStack(spacing: 14) {
-                    Text(state).foregroundStyle(Color.sub)
+                    Text(state).foregroundStyle(Color.sub).contentTransition(.opacity)
                     if item.retryable && !retried {
                         Button("再试一次") {
                             retried = true
@@ -223,6 +225,7 @@ private struct ReplyView: View {
                     }
                 }
                 .font(.dou(13))
+                .transition(.opacity)
             }
             if !item.text.isEmpty {
                 MarkdownText(item.text)
@@ -243,7 +246,7 @@ private struct ReplyView: View {
                         Button(action: copy) {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                                 .font(.dou(14.5, .light))
-                                .foregroundStyle(copied ? Color.ok : Color.sub)
+                                .copyFeedback(copied)
                                 .frame(width: 24, height: 24, alignment: .leading)
                         }
                         .buttonStyle(.plain)
@@ -256,6 +259,8 @@ private struct ReplyView: View {
                 .padding(.top, 8)
             }
         }
+        // On the stack that stays, so the state line fading in as the task ends is seen by the animation.
+        .motion(.swap, value: state)
         .sheet(isPresented: $showingSources) {
             SourcesSheet(links: item.links)
                 .presentationDetents([.medium, .large])
@@ -284,7 +289,7 @@ private struct ReplyView: View {
     }
 }
 
-/// Live tool/thinking status (ChatGPT style): clean pulsing indicator + current step, expandable when multiple steps ran.
+/// Live tool/thinking status (ChatGPT style): a breathing dot + current step, expandable when multiple steps ran.
 private struct Thinking: View {
     let steps: [Step]
     @State private var expanded = false
@@ -294,19 +299,13 @@ private struct Thinking: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                if steps.count > 1 { withAnimation(.snappy) { expanded.toggle() } }
+                if steps.count > 1 { withMotion(.expand) { expanded.toggle() } }
             } label: {
                 HStack(spacing: 8) {
-                    TimelineView(.periodic(from: .now, by: 0.7)) { context in
-                        let pulse = Int(context.date.timeIntervalSinceReferenceDate / 0.7).isMultiple(of: 2)
-                        Circle()
-                            .fill(Color.ink)
-                            .frame(width: 8, height: 8)
-                            .opacity(pulse ? 0.9 : 0.3)
-                            .animation(.easeInOut(duration: 0.6), value: pulse)
-                    }
-                    Text(current?.label ?? "正在思考…")
+                    Circle().fill(Color.ink).frame(width: 8, height: 8).breathing()
+                    Text(current?.line ?? "正在思考…")
                         .lineLimit(1)
+                        .contentTransition(.opacity)
                     if steps.count > 1 {
                         Image(systemName: "chevron.right")
                             .font(.dou(10, .semibold))
@@ -314,16 +313,17 @@ private struct Thinking: View {
                     }
                 }
                 .contentShape(.rect)
+                .motion(.swap, value: current?.line)
             }
             .buttonStyle(.plain)
             if expanded && steps.count > 1 {
-                StepTimeline(steps: steps)
+                StepTimeline(steps: steps).transition(.reveal)
             }
         }
         .font(.dou(13.5))
         .foregroundStyle(Color.sub)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(current.map { "Dou 正在\($0.label)" } ?? "Dou 正在思考")
+        .accessibilityLabel(current.map { "Dou 正在\($0.line)" } ?? "Dou 正在思考")
     }
 }
 
@@ -335,10 +335,10 @@ private struct StepsLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.snappy) { expanded.toggle() }
+                withMotion(.expand) { expanded.toggle() }
             } label: {
                 HStack(spacing: 4) {
-                    Text(item.lookups)
+                    Text(item.stepsLine)
                     Image(systemName: "chevron.right")
                         .font(.dou(10, .semibold))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -347,7 +347,7 @@ private struct StepsLine: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                StepTimeline(steps: item.steps)
+                StepTimeline(steps: item.steps).transition(.reveal)
             }
         }
         .font(.dou(13.5))
@@ -368,7 +368,7 @@ private struct StepTimeline: View {
                         .font(.dou(11))
                         .foregroundStyle(Color.faint)
                         .frame(width: 14)
-                    Text(step.label)
+                    Text(step.line)
                         .font(.dou(12.5))
                         .foregroundStyle(Color.sub)
                         .lineLimit(1)
@@ -393,8 +393,8 @@ private struct SourcesPill: View {
     let action: () -> Void
 
     private var label: String {
-        guard let first = links.first else { return "来源" }
-        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个来源"
+        guard let first = links.first else { return "网页来源" }
+        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个网页来源"
     }
 
     var body: some View {
@@ -413,7 +413,7 @@ private struct SourcesPill: View {
             .background(Color.bubble, in: .capsule)
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.surface)
         .accessibilityLabel("查看 \(links.count) 个网页来源")
     }
 }
@@ -460,7 +460,7 @@ private struct SourcesSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
-            .navigationTitle("来源")
+            .navigationTitle("网页来源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -471,8 +471,8 @@ private struct SourcesSheet: View {
     }
 }
 
-/// The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest behind one button;
-/// tapping a quote opens the note at that line.
+/// The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest fold out behind one
+/// button; tapping a quote opens the note at that line.
 private struct Quotes: View {
     let citations: [Citation]
     let open: (NoteReference) -> Void
@@ -484,7 +484,6 @@ private struct Quotes: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(shown) { citation in
                 let quote = Markdown.plainSummary(citation.quote)
-                let note = (citation.path.fileName as NSString).deletingPathExtension
                 Button { open(NoteReference(path: citation.path, line: citation.line)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         if !quote.isEmpty {
@@ -495,7 +494,7 @@ private struct Quotes: View {
                                 .lineLimit(4)
                                 .multilineTextAlignment(.leading)
                         }
-                        Text("来自你的笔记 · \(note) · 第 \(citation.line) 行")
+                        Text("来自你的笔记 · \(citation.path.noteName) · 第 \(citation.line) 行")
                             .font(.dou(12))
                             .foregroundStyle(Color.sub)
                     }
@@ -505,14 +504,16 @@ private struct Quotes: View {
                     .background(Color.bubble, in: .rect(cornerRadius: 14))
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.surface)
                 .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行")
                 .accessibilityHint(citation.quote)
+                .transition(.reveal)
             }
-            if unique.count > shown.count {
-                Button("还有 \(unique.count - shown.count) 处出处") { withAnimation(.snappy) { showsAll = true } }
+            if unique.count > 2 {
+                Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
                     .font(.dou(13, .medium))
                     .foregroundStyle(Color.sub)
+                    .contentTransition(.opacity)
             }
         }
     }
@@ -537,6 +538,7 @@ private struct ChangeCard: View {
                 QuietLine(text: undone ? "已撤销对 \(files) 的改动" : "改了 " + files, symbol: undone ? "arrow.uturn.backward" : "pencil")
                     .lineLimit(1)
                     .layoutPriority(-1)
+                    .contentTransition(.opacity)
                 if item.changes.count == 1 {
                     Button("查看") { open(NoteReference(path: item.changes[0])) }
                 } else {
@@ -556,6 +558,7 @@ private struct ChangeCard: View {
                 }
             }
             .buttonStyle(.linkLike)
+            .motion(.swap, value: undone)
             if let error { Text(error).font(.dou(12)).foregroundStyle(.red) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -603,6 +606,7 @@ private struct LinkLikeButtonStyle: ButtonStyle {
             .foregroundStyle(Color.ink)
             .underline(color: Color.line)
             .opacity(configuration.isPressed ? 0.6 : 1)
+            .motion(.press, value: configuration.isPressed)
             .contentShape(.rect)
     }
 }

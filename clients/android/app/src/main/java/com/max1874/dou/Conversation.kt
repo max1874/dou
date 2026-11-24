@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -43,7 +44,18 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     /** The connection's client while it is up. */
     var client by mutableStateOf<DouClient?>(null)
         private set
+    /** The task this phone sent last, which the conversation follows to the bottom. */
+    var sent by mutableStateOf<Int?>(null)
+        private set
     private var loop: Job? = null
+    /**
+     * Where the next history page starts (null: the latest), whether the service has nothing older, and whether a page is on
+     * its way. The cursor follows the history pages themselves: the snapshot keeps each 频道's recent items, so its earliest
+     * item can be far older than conversation the snapshot left out.
+     */
+    private var older: Long? = null
+    private var exhausted = false
+    private var loadingOlder = false
     private val imageCache = LinkedHashMap<String, ByteArray>(32, 0.75f, true)
 
     /** Fetches an image attached to a message once and caches its bytes in memory. */
@@ -101,6 +113,8 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                             schedule = client.schedule()
                             items.clear()
                             items.addAll(snapshot.items)
+                            older = null
+                            exhausted = false
                             feishu = snapshot.feishu
                             this@Conversation.client = client
                             connection = Connection.Online
@@ -149,17 +163,50 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         }
     }
 
-    suspend fun send(text: String, topic: String? = null) = (client ?: throw DouError("还没连上 Dou。")).send(text, topic)
+    suspend fun send(text: String, topic: String? = null) {
+        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic)
+    }
+
+    /**
+     * Loads the next 30 older items of the conversation, in every 频道 as the phone shows it, before the earliest one shown.
+     */
+    suspend fun loadOlder() {
+        val client = client ?: return
+        if (loadingOlder || exhausted) return
+        loadingOlder = true
+        try {
+            // Pages the snapshot already holds bring nothing new, so they are passed over until one does.
+            do {
+                val page = client.history(before = older, limit = 30)
+                // A reconnect in between replaced the items, and this page may no longer fit them.
+                if (client !== this.client) return
+                val known = items.mapTo(HashSet()) { it.id }
+                val fresh = page.items.filter { it.id !in known }
+                if (fresh.isNotEmpty()) {
+                    val merged = (fresh + items).sortedBy { it.at }
+                    items.clear()
+                    items.addAll(merged)
+                }
+                older = page.items.firstOrNull()?.at ?: older
+                exhausted = !page.hasMore || page.items.isEmpty()
+            } while (fresh.isEmpty() && !exhausted)
+        } catch (error: Exception) {
+            // A failed page only leaves the next scroll to try again.
+            if (error is CancellationException) throw error
+        } finally {
+            loadingOlder = false
+        }
+    }
 
     suspend fun stop(item: Item) {
         val task = item.task ?: return
-        client?.stop(task)
+        (client ?: throw DouError("还没连上 Dou。")).stop(task)
     }
 
     /** The card updates from the item event that follows. */
     suspend fun undo(item: Item) {
         val task = item.task ?: return
-        client?.undo(task)
+        (client ?: throw DouError("还没连上 Dou。")).undo(task)
     }
 
     /** The result arrives as a schedule event and, for a change, a notice in the conversation. */

@@ -51,7 +51,7 @@ data class Account(val address: String?, val token: String, val relay: Relay? = 
             val scheme = uri?.scheme?.lowercase()
             if (host == null || scheme !in setOf("http", "https")) throw DouError("地址要像 http://10.0.0.2:8686 这样。")
             if (scheme == "http" && !isHomeNetwork(host)) {
-                throw DouError("http 只用于家里网络的地址（比如 10.0.0.2、192.168.x.x、xxx.local），口令才不会明文走到外网。")
+                throw DouError("为了保护口令，只有家里的内网地址能直接连；在外面请扫配对码。")
             }
             return Account(text, token.trim())
         }
@@ -90,7 +90,7 @@ class AccountStore(context: Context) {
     fun save(account: Account) {
         val relay = account.relay?.let { JSONObject().put("url", it.url).put("id", it.id).put("key", it.key) }
         val json = JSONObject().put("address", account.address).put("token", account.token).put("relay", relay)
-        if (!preferences.edit().putString(KEY, seal(json.toString())).commit()) throw DouError("口令没存上。")
+        if (!preferences.edit().putString(KEY, seal(json.toString())).commit()) throw DouError("没能保存配对信息，再试一次。")
     }
 
     fun forget() {

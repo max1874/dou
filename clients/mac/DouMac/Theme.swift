@@ -1,4 +1,5 @@
 import AppKit
+import DouKit
 import SwiftUI
 
 /// Restrained `coss.com/ui` semantic palette (coss.com/ui/docs/styling):
@@ -103,6 +104,7 @@ struct Logo: View {
                         .background(.sidePanel, in: .circle)
                         .frame(width: size * 0.28, height: size * 0.28)
                         .offset(x: 1, y: 1)
+                        .motion(.swap, value: online)
                 }
             }
             .accessibilityHidden(true)
@@ -116,11 +118,13 @@ struct TopicBadge: View {
 
     var body: some View {
         Image(systemName: icon.isEmpty ? "folder" : icon)
+            .contentTransition(.symbolEffect(.replace))
             .font(.system(size: size * 0.4, weight: .regular))
             .foregroundStyle(Color(nsColor: .black).opacity(0.82))
             .frame(width: size, height: size)
             .background(.white, in: .circle)
             .overlay(Circle().strokeBorder(.line, lineWidth: 0.75))
+            .motion(.swap, value: icon)
             .accessibilityHidden(true)
     }
 }

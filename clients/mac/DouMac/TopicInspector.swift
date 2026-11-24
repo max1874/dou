@@ -47,12 +47,16 @@ struct TopicInspector: View {
                     TopicBadge(icon: icon, size: 34)
                     Text(topic.name).font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    if saving {
-                        ProgressView().controlSize(.mini)
-                    } else if saved {
-                        Text("已保存").font(.system(size: 12)).foregroundStyle(.faint)
+                    Group {
+                        if saving {
+                            ProgressView().controlSize(.mini)
+                        } else if saved {
+                            Text("已保存").font(.system(size: 12)).foregroundStyle(.faint)
+                        }
                     }
+                    .transition(.opacity)
                 }
+                .motion(.swap, value: [saving, saved])
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("名称").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
@@ -61,6 +65,9 @@ struct TopicInspector: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7.5)
                         .cossInputChrome(radius: 8)
+                    if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("频道要有个名字，空着不会保存。").font(.system(size: 11.5)).foregroundStyle(.dangerFg)
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -74,6 +81,7 @@ struct TopicInspector: View {
                                     .foregroundStyle(selected ? .onInk : .sub)
                                     .frame(width: 28, height: 28)
                                     .background(selected ? .ink : .frameBg, in: .circle)
+                                    .motion(.press, value: selected)
                             }
                             .buttonStyle(.plain)
                         }
@@ -107,7 +115,7 @@ struct TopicInspector: View {
                                         .font(.system(size: 12))
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(account.authorized ? "正常" : "待授权")
+                                    Text(account.authorized ? "已连接" : "需要授权")
                                         .font(.system(size: 11))
                                         .foregroundStyle(.sub)
                                 }
@@ -157,11 +165,16 @@ struct TopicInspector: View {
             saving = false
             saved = error == nil
         }
-        // Closed or switched away within that moment: the edit still lands, outside the view's own task.
+        // Closed or switched away within that moment: the edit still lands, outside the view's own task, and if it cannot,
+        // the conversation says so rather than losing it quietly.
         .onDisappear {
             guard dirty, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            let (id, name, icon, instructions) = (topic.id, name, icon, instructions)
-            Task { _ = await model.updateTopic(id: id, name: name, icon: icon, instructions: instructions) }
+            let (model, id, name, icon, instructions) = (model, topic.id, name, icon, instructions)
+            Task {
+                if let error = await model.updateTopic(id: id, name: name, icon: icon, instructions: instructions) {
+                    model.report("「\(name)」的频道设置没保存上：\(error)", topic: id)
+                }
+            }
         }
     }
 }

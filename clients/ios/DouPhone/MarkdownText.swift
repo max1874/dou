@@ -263,10 +263,11 @@ private struct CodeBlockView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        Text(copied ? "已复制" : "复制")
+                        // As wide as "已复制", so the icon does not shift when the word changes.
+                        Text(copied ? "已复制" : "复制").frame(minWidth: 36, alignment: .leading)
                     }
                     .font(.dou(12))
-                    .foregroundStyle(copied ? Color.ok : .sub)
+                    .copyFeedback(copied)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("复制代码")

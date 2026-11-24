@@ -52,6 +52,7 @@ struct ScheduleView: View {
                     }
                 } else {
                     Text("\(jobs.count) 个定时任务").douFont(13).foregroundStyle(.sub)
+                        .contentTransition(.numericText())
                 }
 
                 Spacer()
@@ -61,12 +62,14 @@ struct ScheduleView: View {
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 11)
+            .motion(.swap, value: [pausedCount > 0 ? -1 : jobs.count])
             CossSeparator()
 
             if let errors = model.conversation.schedule?.errors, !errors.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(.warningFg)
-                    Text("\(scheduleNote) 有 \(errors.count) 行读不懂，这些行不会触发").foregroundStyle(.warningFg)
+                    Text("有 \(errors.count) 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。")
+                        .foregroundStyle(.warningFg)
                     Spacer()
                 }
                 .font(.system(size: 12))
@@ -126,7 +129,6 @@ private struct ScheduleRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-
                 Text(job.paused ? "已暂停" : (job.next?.monthDay ?? "—"))
                     .douFont(12.5)
                     .foregroundStyle(job.paused ? .faint : .sub)
@@ -137,6 +139,8 @@ private struct ScheduleRow: View {
             .padding(.vertical, 9.5)
             .background(isSelected ? .selected : (hovered ? .frameBg : .clear), in: shape)
             .contentShape(shape)
+            .motion(.swap, value: job.paused)
+            .motion(.press, value: [hovered, isSelected])
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }

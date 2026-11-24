@@ -105,14 +105,17 @@ export class Feishu {
       const download = async (message: string, key: string, kind: "image" | "file", signal: AbortSignal) => {
         const label = kind === "file" ? "文件" : "图片";
         const resource = await client.im.v1.messageResource.get({ path: { message_id: message, file_key: key }, params: { type: kind } })
-          .catch(async error => { throw new Error(`${label}没取到：` + await refusal(error)); });
+          .catch(async error => {
+            console.error(`Dou could not download a Feishu ${kind}:`, await refusal(error));
+            throw new Error(`${label}没取到，再发一次试试`);
+          });
         const stream = resource.getReadableStream();
         signal.addEventListener("abort", () => stream.destroy(), { once: true });
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of stream) {
           size += chunk.length;
-          if (size > maxImage) throw new Error(`${label}太大了，要小于 32 MiB`);
+          if (size > maxImage) throw new Error(`${label}太大了，换${kind === "file" ? "一个" : "一张"} 30 MB 以内的`);
           chunks.push(chunk);
         }
         return Buffer.concat(chunks);
@@ -121,7 +124,10 @@ export class Feishu {
       // The message a reply quotes, as words for the agent and its images/files: without it, "我问这个" means nothing.
       const quoted = async (id: string) => {
         const { data } = await client.im.v1.message.get({ path: { message_id: id } })
-          .catch(error => { throw new Error("引用的消息没取到：" + reason(error)); });
+          .catch(error => {
+            console.error("Dou could not read a quoted Feishu message:", reason(error));
+            throw new Error("引用的消息暂时读不到");
+          });
         const item = data?.items?.[0];
         if (!item?.body?.content || !item.msg_type) throw new Error("引用的消息已经不在了");
         const { text, keys, files } = parts(item.msg_type, item.body.content);

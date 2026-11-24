@@ -24,6 +24,16 @@ type Chunk = {
 
 const retryDelays = [1_000, 2_000, 4_000];
 
+// The message of every error thrown here is what Max reads when a task fails, so it says in his words what happened and
+// whether trying again helps; the technical reason goes to the log.
+const failed = (said: string, detail: string) => {
+  console.error("model endpoint:", detail.slice(0, 300));
+  return new Error(said);
+};
+const busy = "模型服务一直很忙，过会儿再试";
+const cut = "回复中途断了，可以再试一次";
+const garbled = "模型服务回的内容乱了，可以再试一次";
+
 const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =>
   type === "search" ? { name: "搜索", subject: (queries ?? []).join(" / ") }
   : type === "open_page" || type === "read_link" ? { name: "打开", subject: url ?? "" }
@@ -81,15 +91,15 @@ export class Model {
         });
         if (![408, 429].includes(response.status) && response.status < 500) return response;
         await response.body?.cancel();
-        failure = new Error("模型服务一直很忙，过会儿再试");
+        failure = `answered ${response.status}`;
       } catch (error) {
         if (signal.aborted) throw error;
         failure = error;
       }
       if (attempt === retryDelays.length) {
-        // fetch reports a connection that never opened as a bare TypeError("fetch failed"), and that text reaches Max as the answer.
-        if (!(failure instanceof TypeError)) throw failure;
-        throw new Error(`连不上模型服务 ${new URL(this.#endpoint).host}，这台 Mac 的网络或代理可能断了`, { cause: failure });
+        // fetch reports a connection that never opened as a bare TypeError("fetch failed"), with the reason in its cause.
+        throw failed(failure instanceof TypeError ? `连不上模型服务 ${new URL(this.#endpoint).host}，主 Mac 的网络或代理可能断了` : busy,
+          failure instanceof Error ? `${failure.message} ${String(failure.cause ?? "")}` : String(failure));
       }
       await pause(retryDelays[attempt]!, signal);
     }
@@ -107,15 +117,15 @@ export class Model {
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }));
     if (response.status !== 200 || !response.body) {
-      // The provider says why it refused; that reason is what the user and the trace need.
-      const reason = await response.text().then(text => (JSON.parse(text) as { error?: { message?: string } }).error?.message, () => undefined);
-      // This text is the answer Max reads when a task fails, so it says what happened in his words; the provider's own
-      // English reason goes to the log.
+      // The provider says why it refused; the log keeps that reason and the status.
+      const text = await response.text().catch(() => "");
+      let reason: string | undefined;
+      try { reason = (JSON.parse(text) as { error?: { message?: string } }).error?.message; } catch { reason = text.slice(0, 200); }
       const status = response.status;
-      if (reason) console.error(`model endpoint refused (${status}): ${reason.slice(0, 300)}`);
-      throw new Error(status === 401 || status === 403 ? "模型服务不认 Dou 的密钥" : status === 402 ? "模型服务的余额用完了"
-        : status === 429 || status >= 500 ? "模型服务一直很忙，过会儿再试"
-        : `模型服务拒绝了这次请求（${status}）`);
+      throw failed(status === 401 || status === 403 ? "模型服务不认 Dou 的密钥，要在主 Mac 上换一个"
+        : status === 402 ? "模型服务的余额用完了，充值后再试"
+        : status === 429 || status >= 500 ? busy
+        : "模型服务不接受这次请求，原样再试也一样，换个说法试试", `refused (${status}): ${reason ?? ""}`);
     }
     let content = "";
     let reasoning = "";
@@ -125,10 +135,15 @@ export class Model {
     let finish = "";
     let usage: Record<string, unknown> | undefined;
     const calls: ToolCall[] = [];
-    for await (const data of serverEvents(response.body)) {
+    for await (const data of serverEvents(response.body, request)) {
       if (data === "[DONE]") break;
-      const chunk = JSON.parse(data) as Chunk;
-      if (chunk.error != null) throw new Error("model endpoint reported an error during the reply");
+      let chunk: Chunk;
+      try {
+        chunk = JSON.parse(data) as Chunk;
+      } catch {
+        throw failed(garbled, `unreadable event: ${data}`);
+      }
+      if (chunk.error != null) throw failed(cut, `error during the reply: ${JSON.stringify(chunk.error)}`);
       usage = chunk.usage ?? usage;
       const choice = chunk.choices?.[0];
       if (!choice) continue;
@@ -149,7 +164,7 @@ export class Model {
       }
       for (const delta of choice.delta?.tool_calls ?? []) {
         const index = delta.index;
-        if (!Number.isInteger(index) || index < 0 || index >= 8) throw new Error("invalid tool call index");
+        if (!Number.isInteger(index) || index < 0 || index >= 8) throw failed(garbled, `invalid tool call index ${index}`);
         while (calls.length <= index) calls.push({ id: "", type: "function", function: { name: "", arguments: "" } });
         const call = calls[index]!;
         call.id = delta.id || call.id;
@@ -158,9 +173,13 @@ export class Model {
         call.function.arguments += delta.function?.arguments ?? "";
       }
     }
-    if (finish !== "stop" && finish !== "tool_calls") throw new Error(`model did not finish the reply (${finish})`);
+    if (finish !== "stop" && finish !== "tool_calls") {
+      throw failed(finish === "length" ? "回复太长，说到一半被截住了，可以让 Dou 说简短些"
+        : finish === "content_filter" ? "模型服务拦下了这次回复，换个说法试试"
+        : cut, `did not finish the reply (${finish || "no finish reason"})`);
+    }
     if ((finish === "tool_calls") !== (calls.length > 0) || calls.some(call => !call.id || !call.function.name)) {
-      throw new Error("model returned an incomplete tool request");
+      throw failed(garbled, "incomplete tool request");
     }
     // Each cited web page once, titled from the search result when the citation has none.
     const links: Link[] = [...new Set(cited.map(({ url }) => url).filter(url => /^https?:\/\//u.test(url ?? "") && URL.canParse(url!)))].map(url => ({
@@ -176,7 +195,7 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
 });
 
-async function* serverEvents(stream: ReadableStream<Uint8Array>) {
+async function* serverEvents(stream: ReadableStream<Uint8Array>, signal: AbortSignal) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let pending = "";
@@ -184,7 +203,10 @@ async function* serverEvents(stream: ReadableStream<Uint8Array>) {
   let size = 0;
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      // A stop or timeout keeps its own error; a connection dropped mid-reply is said in Max's words.
+      const { value, done } = await reader.read().catch(error => {
+        throw signal.aborted ? error : failed(cut, `stream broke: ${String(error?.cause ?? error)}`);
+      });
       pending += decoder.decode(value, { stream: !done });
       if (done && pending) pending += "\n";
       let end: number;
@@ -194,7 +216,7 @@ async function* serverEvents(stream: ReadableStream<Uint8Array>) {
         if (line.startsWith("data:")) {
           const data = line.slice(5).replace(/^ /u, "");
           size += data.length + 1;
-          if (size > 1 << 20) throw new Error("model event is too large");
+          if (size > 1 << 20) throw failed(garbled, "event is too large");
           fields.push(data);
         } else if (!line && fields.length) {
           yield fields.join("\n");
@@ -202,7 +224,7 @@ async function* serverEvents(stream: ReadableStream<Uint8Array>) {
           size = 0;
         }
       }
-      if (pending.length > 1 << 20) throw new Error("model event is too large");
+      if (pending.length > 1 << 20) throw failed(garbled, "event is too large");
       if (done) {
         if (fields.length) yield fields.join("\n");
         return;

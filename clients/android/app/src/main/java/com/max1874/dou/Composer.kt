@@ -1,8 +1,12 @@
 package com.max1874.dou
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +33,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,13 +90,18 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
         }
     }
 
-    Column(modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Each line above the field carries its own gap below, so the gap opens and closes with the line.
+    Column(modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp)) {
         // A failure from before the connection came back no longer holds.
         LaunchedEffect(conversation.connection) {
             if (conversation.connection == Conversation.Connection.Online) feedback.error = null
         }
-        feedback.error?.let { ErrorLine(it) { feedback.error = null } }
-        StatusLine(conversation, feedback, showTasks, showConnection)
+        Presence(feedback.error) { ErrorLine(it) { feedback.error = null } }
+        val status = status(conversation, showTasks, showConnection)
+        val current = conversation.current
+        Presence((status to current).takeIf { status != null || current != null }) { (status, current) ->
+            StatusLine(status, current, conversation, feedback)
+        }
         val canSend = text.isNotBlank() && conversation.client != null
         val shape = RoundedCornerShape(24.dp)
         Row(
@@ -121,11 +131,20 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
                     }
                 },
             )
+            val press = remember { MutableInteractionSource() }
+            val pressed by press.collectIsPressedAsState()
+            val opacity by animateFloatAsState(if (canSend) 1f else 0.25f, Motion.PRESS.spec(), label = "send")
+            val scale by animateFloatAsState(if (pressed) 0.92f else 1f, Motion.PRESS.spec(), label = "press")
             Box(
                 Modifier.size(32.dp)
-                    .alpha(if (canSend) 1f else 0.25f)
-                    .background(colors.accent, CircleShape)
-                    .clickable(enabled = canSend, role = Role.Button, onClickLabel = "发送", onClick = ::send),
+                    .graphicsLayer {
+                        alpha = opacity
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(colors.accent)
+                    .clickable(press, LocalIndication.current, enabled = canSend, onClickLabel = "发送", role = Role.Button, onClick = ::send),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = "发送", tint = colors.onAccent, modifier = Modifier.size(16.dp))
@@ -134,33 +153,41 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
     }
 }
 
-/** The connection when it is not up, or work running outside this conversation; nothing when Dou is idle. */
+/** What the line above the composer says about Dou, and where tapping it leads. */
+private class Status(val dot: Color, val text: String, val tap: () -> Unit)
+
+/**
+ * The connection when it is not up, or work running outside this conversation; null when there is nothing to say. Offline,
+ * the line reconnects now instead of waiting out the retry; a refused pairing leads to pairing again.
+ */
 @Composable
-private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit, showConnection: () -> Unit) {
-    val colors = Dou.colors
+private fun status(conversation: Conversation, showTasks: () -> Unit, showConnection: () -> Unit): Status? {
     val current = conversation.current
     val elsewhere = conversation.items.filter { it.isActive && it.id != current?.id }
-    val status: Pair<Color, String>? = when (val connection = conversation.connection) {
-        Conversation.Connection.Connecting -> Color(0xFFF59E0B) to "正在连接 Dou…"
-        is Conversation.Connection.Offline -> MaterialTheme.colorScheme.error to "连不上 Dou：${connection.reason}"
-        Conversation.Connection.Online -> elsewhere.firstOrNull()?.let { colors.ok to describe(it, elsewhere.size) }
+    return when (val connection = conversation.connection) {
+        Conversation.Connection.Connecting -> Status(Color(0xFFF59E0B), "正在连接 Dou…", conversation::retry)
+        is Conversation.Connection.Offline ->
+            Status(MaterialTheme.colorScheme.error, "连不上 Dou：${connection.reason}", if (connection.unpaired) showConnection else conversation::retry)
+        Conversation.Connection.Online -> elsewhere.firstOrNull()?.let { Status(Dou.colors.ok, describe(it, elsewhere.size), showTasks) }
     }
-    if (status == null && current == null) return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+}
+
+/** The status, if any, and the stop button for the task in the conversation. */
+@Composable
+private fun StatusLine(status: Status?, current: Item?, conversation: Conversation, feedback: Feedback) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
         if (status != null) {
-            // Offline, the line reconnects now instead of waiting out the retry; a refused pairing leads to pairing again.
-            val tap = when (val connection = conversation.connection) {
-                Conversation.Connection.Online -> showTasks
-                is Conversation.Connection.Offline -> if (connection.unpaired) showConnection else conversation::retry
-                Conversation.Connection.Connecting -> conversation::retry
-            }
             Row(
-                Modifier.weight(1f).clickable(role = Role.Button, onClick = tap),
+                Modifier.weight(1f).clickable(role = Role.Button, onClick = status.tap),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Box(Modifier.size(6.5.dp).background(status.first, CircleShape))
-                Text(status.second, style = MaterialTheme.typography.bodySmall, color = colors.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.size(6.5.dp).background(status.dot, CircleShape))
+                Text(status.text, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
             Box(Modifier.weight(1f))
@@ -183,7 +210,7 @@ private fun describe(item: Item, count: Int): String {
 
 @Composable
 private fun ErrorLine(text: String, close: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Notice(R.drawable.ic_error, text, MaterialTheme.colorScheme.error)
         }

@@ -209,7 +209,7 @@ export async function runLoop(
 
     // The final answer is the last step's text; intermediate pre-tool text was streamed live.
     if (!calls.length) {
-      if (!content.trim()) throw new Error("模型没有返回正文");
+      if (!content.trim()) throw new Error("模型这次什么也没回，可以再试一次");
       return { text: content.trim(), links: collectedLinks };
     }
     if (step === maxSteps) break;

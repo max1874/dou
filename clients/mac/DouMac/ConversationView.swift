@@ -7,6 +7,8 @@ struct ConversationView: View {
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var height: CGFloat = 0
+    /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
+    @State private var newest: String?
 
     private enum Row: Identifiable {
         case item(Item), line(LocalLine)
@@ -119,7 +121,14 @@ struct ConversationView: View {
                 )
             } action: { old, new in
                 if new.content != old.content, old.visibleEnd >= old.content - 24 {
-                    position.scrollTo(edge: .bottom)
+                    let last = rows.last?.id
+                    // A row appended to what was already here; not a thread opening, which shows at its end at once.
+                    if last != newest, rows.contains(where: { $0.id == newest }) {
+                        withMotion(.panel) { position.scrollTo(edge: .bottom) }
+                    } else {
+                        position.scrollTo(edge: .bottom)
+                    }
+                    newest = last
                 }
                 // Near the top, or a thread too short to scroll at all, which would otherwise keep offering older entries
                 // it may not have.
@@ -131,19 +140,24 @@ struct ConversationView: View {
                 }
             }
             .overlay {
-                if rows.isEmpty {
-                    if model.conversation.connection == .online {
-                        Presence(topic: topic)
-                    } else {
-                        VStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text("正在连接 Dou…").font(.system(size: 12.5)).foregroundStyle(.sub)
+                Group {
+                    if rows.isEmpty {
+                        if model.conversation.connection == .online {
+                            Presence(topic: topic)
+                        } else {
+                            VStack(spacing: 10) {
+                                ProgressView().controlSize(.small)
+                                Text("正在连接 Dou…").font(.system(size: 12.5)).foregroundStyle(.sub)
+                            }
                         }
                     }
                 }
+                .transition(.opacity)
+                .motion(.presence, value: [rows.isEmpty, model.conversation.connection == .online])
             }
             Composer()
         }
+        .motion(.presence, value: StatusLine.shows(in: model))
     }
 }
 
@@ -206,13 +220,22 @@ private struct Presence: View {
 }
 
 private struct LocalLineView: View {
+    @Environment(Model.self) private var model
     let line: LocalLine
 
     var body: some View {
-        Label(line.text, systemImage: "exclamationmark.circle")
-            .font(.system(size: 13))
-            .foregroundStyle(.dangerFg)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Label(line.text, systemImage: "exclamationmark.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(.dangerFg)
+                .textSelection(.enabled)
+            Button { withMotion(.presence) { model.dismiss(line) } } label: {
+                Image(systemName: "xmark").font(.system(size: 9.5, weight: .medium))
+            }
+            .buttonStyle(.coss(.ghost, size: .icon))
+            .help("关掉")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transition(.opacity)
     }
 }

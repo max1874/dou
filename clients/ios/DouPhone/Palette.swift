@@ -1,3 +1,4 @@
+import DouKit
 import SwiftUI
 
 /// The same neutral surfaces as the Mac app (direction C, `DESIGN.md`): white in light mode, #161616 in dark mode.
@@ -32,6 +33,7 @@ extension Font {
 /// Small pill button: outlined on the background, or filled with ink for the primary action.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
+    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -41,14 +43,39 @@ struct PillButtonStyle: ButtonStyle {
             .padding(.vertical, 6)
             .background(primary ? Color.ink : .canvas, in: .capsule)
             .overlay { if !primary { Capsule().strokeBorder(Color.line) } }
-            .opacity(configuration.isPressed ? 0.6 : 1)
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.6 : 1)
+            .motion(.press, value: [configuration.isPressed, enabled])
             .contentShape(.capsule)
+    }
+}
+
+/// A surface that opens something (a quoted line, the web sources): it darkens slightly and gives a little under the finger.
+struct SurfaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? -0.04 : 0)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .motion(.press, value: configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == PillButtonStyle {
     static var pill: PillButtonStyle { PillButtonStyle() }
     static var primaryPill: PillButtonStyle { PillButtonStyle(primary: true) }
+}
+
+extension ButtonStyle where Self == SurfaceButtonStyle {
+    static var surface: SurfaceButtonStyle { SurfaceButtonStyle() }
+}
+
+extension View {
+    /// A copy button's answer: its icon swaps to a check and turns green, and the phone taps once.
+    func copyFeedback(_ copied: Bool) -> some View {
+        contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(copied ? Color.ok : .sub)
+            .motion(.swap, value: copied)
+            .sensoryFeedback(.success, trigger: copied) { $1 }
+    }
 }
 
 /// Dou's logo in a circle, with a green dot while Dou is online.
@@ -75,6 +102,7 @@ struct Logo: View {
                         .offset(x: 1, y: 1)
                 }
             }
+            .motion(.swap, value: online)
             .accessibilityHidden(true)
     }
 }

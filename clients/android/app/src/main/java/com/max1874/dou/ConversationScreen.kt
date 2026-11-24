@@ -1,5 +1,6 @@
 package com.max1874.dou
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,8 +92,9 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
                     { item, failed -> feedback.run(failed) { conversation.send(item.prompt, item.topic) } },
                     open,
                 )
-                if (conversation.items.isEmpty()) {
-                    when (val connection = conversation.connection) {
+                Crossfade(conversation.connection.takeIf { conversation.items.isEmpty() }, animationSpec = Motion.PRESENCE.spec(), label = "empty") { connection ->
+                    when (connection) {
+                        null -> {}
                         Conversation.Connection.Connecting -> Placeholder(null)
                         // An empty conversation is the one place Dou's portrait shows large.
                         Conversation.Connection.Online -> Column(
@@ -119,9 +122,18 @@ private fun Messages(conversation: Conversation, undo: (Item, () -> Unit) -> Uni
     // off screen.
     val state = rememberLazyListState()
     val newest = conversation.items.lastOrNull()
-    LaunchedEffect(newest?.id) {
-        // Follow a new item when Max was reading the newest one, or when it is his own message.
-        if (state.firstVisibleItemIndex <= 1 || newest?.entrance == Item.Entrance.APP) state.animateScrollToItem(0)
+    LaunchedEffect(newest?.id, conversation.sent) {
+        // Follow a new item when Max was reading the newest one, or when he just sent it from this phone; a message from
+        // another entrance never pulls him away from what he is reading.
+        val sent = conversation.sent
+        if (state.firstVisibleItemIndex <= 1 || (sent != null && newest?.task == sent)) state.animateScrollToItem(0)
+    }
+    // Older conversation loads as Max nears the oldest item shown, page after page while the list is still short of it.
+    val nearOldest by remember {
+        derivedStateOf { state.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 5 } }
+    }
+    LaunchedEffect(nearOldest, conversation.items.size, conversation.client) {
+        if (nearOldest) conversation.loadOlder()
     }
     LazyColumn(
         state = state,

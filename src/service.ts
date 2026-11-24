@@ -313,7 +313,7 @@ export async function serve(location: Location) {
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
       const problem = errors.join("\n");
       if (problem && problem !== unreadable) {
-        notify("e-" + digest(problem + now), `${scheduleNote} 有几行看不懂，这几行不会发：\n${problem}`);
+        notify("e-" + digest(problem + now), `有 ${errors.length} 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。`);
       }
       unreadable = problem;
       store.save();

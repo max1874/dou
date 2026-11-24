@@ -10,10 +10,14 @@ import SwiftUI
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
-/// - `DOU_CAPTURE_PAIR=1` opens the 连接手机 window and takes that instead.
+/// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
+/// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
+/// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
+///   walks the rail's selection, or changes nothing (the baseline), printing `step` before each change and
+///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
     #if DEBUG
     static let environment = ProcessInfo.processInfo.environment
@@ -87,6 +91,9 @@ private struct CaptureModifier: ViewModifier {
                 model.inspect(.note(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil))
             }
         }
+        for _ in 0..<(environment["DOU_CAPTURE_OLDER"].flatMap(Int.init) ?? 0) {
+            await model.conversation.loadOlder(in: model.activeTopicId)
+        }
         if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init), kind == .main {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }
         } else {
@@ -97,10 +104,61 @@ private struct CaptureModifier: ViewModifier {
         try? await Task.sleep(for: .milliseconds(100))
         print("ready \(window.windowNumber)")
         fflush(stdout)
+        if let play = environment["DOU_CAPTURE_PLAY"] { await self.play(play, in: window) }
+    }
+
+    private func play(_ change: String, in window: NSWindow) async {
+        let steps: [() -> Void] = switch change {
+        case "inspector":
+            [{ model.inspect(.job(model.conversation.schedule?.jobs.first?.id ?? "")) }, { model.showsInspector = false }]
+        case "rail":
+            [{ model.select(.schedule) }, { model.select(.history) }, { model.select(.dou) }]
+        default: [{}, {}]
+        }
+        try? await Task.sleep(for: .seconds(1))
+        for step in steps {
+            print("step")
+            fflush(stdout)
+            let meter = FrameMeter(window: window)
+            step()
+            try? await Task.sleep(for: .seconds(0.8))
+            print(meter.finish())
+            fflush(stdout)
+            try? await Task.sleep(for: .seconds(0.6))
+        }
+        print("played")
+        fflush(stdout)
     }
 
     private func until(_ condition: () -> Bool) async {
         for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+}
+
+/// Frame intervals from the window's display link while a change plays: a frame over 1.5 refresh intervals was dropped.
+@MainActor private final class FrameMeter: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+    private var gaps: [CFTimeInterval] = []
+    private var interval: CFTimeInterval = 1.0 / 60
+
+    init(window: NSWindow) {
+        super.init()
+        link = window.contentView?.displayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        interval = link.duration
+        if let last { gaps.append(link.timestamp - last) }
+        last = link.timestamp
+    }
+
+    func finish() -> String {
+        link?.invalidate()
+        let longest = (gaps.max() ?? 0) * 1000
+        let slow = gaps.count { $0 > interval * 1.5 }
+        return "frames \(gaps.count) longest \(Int(longest.rounded())) slow \(slow) refresh \(Int((1 / interval).rounded()))"
     }
 }
 

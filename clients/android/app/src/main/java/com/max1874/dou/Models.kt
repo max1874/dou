@@ -55,6 +55,9 @@ data class Item(
     val isInConversation get() = status == Status.RUNNING && !background
     val isActive get() = status == Status.RUNNING || status == Status.QUEUED
 
+    /** Only a finished reply can be copied: a stopped or unfinished one is not the answer. */
+    val copyable get() = status == Status.DONE && text.isNotEmpty()
+
     companion object {
         fun from(json: JSONObject) = Item(
             id = json.getString("id"),
@@ -104,6 +107,13 @@ data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item
     companion object {
         fun from(json: JSONObject) =
             Snapshot(json.getBoolean("feishu"), json.getString("model"), json.getJSONArray("items").objects(Item::from))
+    }
+}
+
+/** A page of the conversation's history, oldest first; [hasMore] when older items remain before it. */
+data class HistoryPage(val items: List<Item>, val hasMore: Boolean) {
+    companion object {
+        fun from(json: JSONObject) = HistoryPage(json.getJSONArray("items").objects(Item::from), json.getBoolean("hasMore"))
     }
 }
 

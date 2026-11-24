@@ -78,17 +78,26 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
     }
 
-    /// What the steps did, as "查了 2 处笔记 · 搜了 1 次网页 · 运行了 1 次命令".
+    /// What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页".
     public var stepCounts: String {
-        let nonNote: Set<String> = ["搜索", "打开", "查找", "recall", "exec", "skill", "delegate", "stop"]
-        let notes = steps.count { !nonNote.contains($0.name) }
-        let searches = steps.count { $0.name == "搜索" }, pages = steps.count { $0.name == "打开" }, recalls = steps.count { $0.name == "recall" }
-        let skills = steps.count { $0.name == "skill" }, commands = steps.count { $0.name == "exec" }, delegates = steps.count { $0.name == "delegate" }
-        return [notes > 0 ? "查了 \(notes) 处笔记" : nil, recalls > 0 ? "回想了 \(recalls) 次" : nil,
-                skills > 0 ? "读了 \(skills) 个技能" : nil, commands > 0 ? "运行了 \(commands) 次命令" : nil,
-                delegates > 0 ? "委派了 \(delegates) 次" : nil,
-                searches > 0 ? "搜了 \(searches) 次网页" : nil, pages > 0 ? "看了 \(pages) 个网页" : nil]
-            .compactMap { $0 }.joined(separator: " · ")
+        let notes: Set<String> = ["read", "locate", "find", "grep", "cite", "write", "edit"]
+        func count(_ test: (Step) -> Bool) -> Int { steps.count(where: test) }
+        let mail = count { $0.name.hasPrefix("mail.") }
+        let plugins = count { $0.name.contains(".") } - mail
+        return [
+            (count { notes.contains($0.name) }, "查了 %d 处笔记"), (count { $0.name == "recall" }, "回想了 %d 次"),
+            (mail, "查了 %d 次邮件"), (plugins, "用了 %d 次插件"),
+            (count { $0.name == "skill" }, "读了 %d 个技能"), (count { $0.name == "exec" }, "运行了 %d 次命令"),
+            (count { $0.name == "delegate" }, "委派了 %d 次"),
+            (count { $0.name == "搜索" }, "搜了 %d 次网页"), (count { $0.name == "打开" }, "看了 %d 个网页"),
+        ]
+        .compactMap { $0.0 > 0 ? String(format: $0.1, $0.0) : nil }
+        .joined(separator: " · ")
+    }
+
+    /// The fold above a reply: "查了 3 处笔记 · 13.7 秒".
+    public var stepsLine: String {
+        stepCounts + (took.map { " · " + ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " 秒" } ?? "")
     }
 
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.
@@ -137,9 +146,26 @@ public struct Step: Codable, Hashable, Sendable {
         case "exec": "terminal"
         case "delegate": "arrow.triangle.branch"
         case "stop": "stop.circle"
-        default: "sparkles"
+        default: name.hasPrefix("mail.") ? "envelope" : "sparkles"
         }
     }
+
+    /// The step as one line, in words: the tool's verb, then what it worked on ("读 投资.md", "查邮件 收件箱").
+    public var line: String {
+        let verb = Self.verbs[name] ?? (name.hasPrefix("mail.") ? Self.mailVerbs[String(name.dropFirst(5))] ?? "查邮件" : "用插件")
+        let target = displaySubject
+        return target.isEmpty ? verb : "\(verb) \(target)"
+    }
+
+    private static let verbs = [
+        "read": "读", "locate": "找笔记", "find": "找笔记", "grep": "搜笔记", "cite": "引用", "write": "写", "edit": "改",
+        "recall": "回想", "skill": "技能", "exec": "运行", "delegate": "委派", "stop": "停止",
+        "搜索": "搜网页", "打开": "看网页", "查找": "在网页里找",
+    ]
+    private static let mailVerbs = [
+        "accounts": "看邮箱", "list": "看邮件", "search": "搜邮件", "read": "读邮件",
+        "draft-reply": "起草回复", "draft-new": "起草邮件", "update-draft": "改草稿", "send-draft": "发邮件",
+    ]
 }
 
 public struct Citation: Codable, Hashable, Identifiable, Sendable {
@@ -199,6 +225,8 @@ public struct PluginInfo: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var name: String
+    /// What Max calls it, e.g. 邮件; a service from before titles has none.
+    public var title: String?
     public var description: String
     public var enabled: Bool
     public var status: String
@@ -310,5 +338,7 @@ public enum JobAction: String, Sendable {
 
 public struct DouError: LocalizedError, Sendable {
     public let message: String
+    /// Dou no longer knows this device: trying again cannot help, only pairing again can.
+    public var unpaired = false
     public var errorDescription: String? { message }
 }

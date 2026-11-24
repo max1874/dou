@@ -31,13 +31,17 @@ struct NoteInspector: View {
                 }
                 .scrollPosition(id: $target, anchor: .center)
             } else if let error {
-                ContentUnavailableView("打不开这个笔记", systemImage: "doc.questionmark", description: Text(error))
+                ContentUnavailableView("打不开这条笔记", systemImage: "doc.questionmark", description: Text(error))
+            } else if model.conversation.connection != .online {
+                ContentUnavailableView("还没连上 Dou", systemImage: "wifi.slash", description: Text("连上就会打开。"))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task {
-            guard let client = model.conversation.client else { return }
+        .motion(.presence, value: [lines != nil, error != nil])
+        // Opened while Dou is out of reach, it opens by itself once the connection is back.
+        .task(id: model.conversation.connection == .online) {
+            guard lines == nil, model.conversation.connection == .online, let client = model.conversation.client else { return }
             do {
                 var text = try await client.note(path).text
                 if text.hasSuffix("\n") { text.removeLast() }

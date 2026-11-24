@@ -3,7 +3,6 @@ package com.max1874.dou
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,17 +84,18 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
                 Icon(Icons.Filled.Close, contentDescription = "关闭")
             }
         }
-        Box(Modifier.fillMaxSize()) {
+        val missing = when {
+            error != null -> "打不开这条笔记" to error
+            // Reconnecting: say so, rather than spin with no reason.
+            client == null -> "还没连上 Dou" to "连上就会打开。"
+            lines == null -> null to null
+            else -> null
+        }
+        PlaceholderOver(missing) {
             SelectionContainer {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(lines.orEmpty()) { index, line -> NoteLine(index + 1, line, cited = index + 1 == reference.line) }
                 }
-            }
-            when {
-                error != null -> Placeholder("打不开这条笔记", error)
-                // Reconnecting: say so, rather than spin with no reason.
-                client == null -> Placeholder("还没连上 Dou", "连上就会打开。")
-                lines == null -> Placeholder(null)
             }
         }
     }
@@ -108,7 +108,7 @@ private fun NoteLine(number: Int, line: String, cited: Boolean) {
             .fillMaxWidth()
             .background(if (cited) Dou.colors.hl else Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = if (cited) "引用的第 $number 行：$line" else "第 $number 行：$line" },
+            .semantics(mergeDescendants = true) { contentDescription = if (cited) "出处，第 $number 行：$line" else "第 $number 行：$line" },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(

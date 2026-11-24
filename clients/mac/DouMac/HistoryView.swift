@@ -13,9 +13,13 @@ struct HistoryView: View {
     @State private var items: [Item] = []
     @State private var days: [String] = []
     @State private var total = 0
+    @State private var hasMore = false
     @State private var loading = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
+    /// Counts the searches and filters asked for, so a page answering an earlier one is dropped.
+    @State private var generation = 0
+    @State private var pageFailed = false
 
     private var activeItems: [Item] {
         if !items.isEmpty || !query.isEmpty || selectedDay != nil || selectedTopic != nil { return items }
@@ -106,7 +110,7 @@ struct HistoryView: View {
                 CossEmpty(
                     title: query.isEmpty ? "这一天还没有记录" : "没有找到匹配的历史记录",
                     icon: "clock.arrow.circlepath",
-                    description: query.isEmpty ? "切换其他日期看看，或回到主对话和 Dou 聊点什么。" : "换个关键词或清空日期筛选再试试。"
+                    description: query.isEmpty ? "换一天看看，或回到 Dou 跟它说点什么。" : "换个关键词或清空日期筛选再试试。"
                 )
             } else {
                 ScrollView {
@@ -138,6 +142,19 @@ struct HistoryView: View {
                                 }
                             }
                         }
+                        // Reaching the end of what is loaded loads the page before it.
+                        if hasMore {
+                            Group {
+                                if pageFailed {
+                                    Button("没加载出来，再试一次") { pageFailed = false }
+                                        .buttonStyle(.coss(.outline, size: .sm))
+                                } else {
+                                    ProgressView().controlSize(.small)
+                                        .task(id: activeItems.count) { await loadMore() }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
                     }
                     .frame(maxWidth: 700, alignment: .leading)
                     .padding(.horizontal, 28)
@@ -151,9 +168,7 @@ struct HistoryView: View {
                 query = model.historyQuery
                 model.historyQuery = ""
             } else if let cached = model.conversation.cachedHistory, items.isEmpty {
-                items = cached.items
-                days = cached.days
-                total = cached.total
+                show(cached)
             }
             await reload()
         }
@@ -161,7 +176,7 @@ struct HistoryView: View {
         .onChange(of: selectedDay) { _, _ in Task { await reload() } }
         .onChange(of: selectedTopic) { _, _ in Task { await reload() } }
         // Anything said, answered or undone meanwhile shows up here by itself.
-        .onChange(of: model.conversation.items.map { "\($0.id) \($0.status) \($0.commit)" }) { _, _ in scheduleReload() }
+        .onChange(of: model.conversation.items.map { "\($0.id) \($0.status) \($0.commit)" }) { _, _ in scheduleReload(keepingOlder: true) }
     }
 
     private var topicLabel: String {
@@ -182,36 +197,74 @@ struct HistoryView: View {
                 .padding(.vertical, 4.5)
                 .background(active ? .ink : .frameBg, in: .capsule)
                 .contentShape(.capsule)
+                .motion(.press, value: active)
         }
         .buttonStyle(.plain)
     }
 
-    private func scheduleReload() {
+    private func scheduleReload(keepingOlder: Bool = false) {
         searchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
-            await reload()
+            await reload(keepingOlder: keepingOlder)
         }
     }
 
-    private func reload() async {
+    /// The latest page for the search and filters. Something said meanwhile (`keepingOlder`) refreshes that page only, so the
+    /// older pages Max has scrolled to stay.
+    private func reload(keepingOlder: Bool = false) async {
+        if !keepingOlder { generation += 1 }
+        let asked = generation
         loading = true
         error = nil
         do {
-            let page = try await model.conversation.fetchHistory(
-                query: query.trimmingCharacters(in: .whitespacesAndNewlines),
-                day: selectedDay,
-                topic: selectedTopic,
-                limit: 100
-            )
-            items = page.items
-            days = page.days
-            total = page.total
+            let page = try await page()
+            guard asked == generation else { return }
+            if keepingOlder, let oldest = page.items.map(\.at).min(), items.count > page.items.count {
+                items = page.items + items.filter { $0.at < oldest }
+                days = page.days
+                total = page.total
+            } else {
+                show(page)
+            }
         } catch {
+            guard asked == generation else { return }
             self.error = error.localizedDescription
         }
         loading = false
+    }
+
+    private func loadMore() async {
+        guard let oldest = items.map(\.at).min() else { return }
+        let asked = generation
+        do {
+            let page = try await page(before: oldest)
+            guard asked == generation else { return }
+            let known = Set(items.map(\.id))
+            items += page.items.filter { !known.contains($0.id) }
+            hasMore = page.hasMore
+        } catch {
+            if asked == generation, !Task.isCancelled { pageFailed = true }
+        }
+    }
+
+    private func page(before: Date? = nil) async throws -> HistoryPage {
+        try await model.conversation.fetchHistory(
+            before: before,
+            query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+            day: selectedDay,
+            topic: selectedTopic,
+            limit: 100
+        )
+    }
+
+    private func show(_ page: HistoryPage) {
+        pageFailed = false
+        items = page.items
+        days = page.days
+        total = page.total
+        hasMore = page.hasMore
     }
 
     private func formatDayLabel(_ day: String) -> String {
@@ -241,18 +294,15 @@ private struct HistoryEntryRow: View {
     private var isLongReply: Bool { item.text.count > 260 }
 
     private var metaLine: String {
-        let source = switch (item.kind, item.entrance) {
+        let source: String? = switch (item.kind, item.entrance) {
         case (.notice, .schedule): "定时提醒"
         case (.notice, _): "系统"
         case (_, .schedule): "定时任务"
         case (_, .feishu): "飞书"
-        case (_, .app): "App"
+        case (_, .app): nil
         case (_, .terminal): "终端"
         }
-        if let topicName {
-            return "\(item.at.clock) · \(source) · \(topicName)"
-        }
-        return "\(item.at.clock) · \(source)"
+        return ([item.at.clock, source, topicName] as [String?]).compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
@@ -274,8 +324,10 @@ private struct HistoryEntryRow: View {
                         }
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 12))
                             .foregroundStyle(copied ? .okFg : .faint)
+                            .motion(.swap, value: copied)
                     }
                     .buttonStyle(.coss(.ghost, size: .icon))
                     .help(copied ? "已复制" : "复制回复")
@@ -307,7 +359,7 @@ private struct HistoryEntryRow: View {
                 }
                 if isLongReply {
                     Button(expanded ? "收起" : "展开全文") {
-                        withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
+                        withMotion(.expand) { expanded.toggle() }
                     }
                     .buttonStyle(.plain)
                     .douFont(12.5, weight: .medium)

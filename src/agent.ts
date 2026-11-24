@@ -140,7 +140,7 @@ type Running = { controller: AbortController; done: Promise<void> };
 
 function committed(verb: string, done: { hash: string; added: number; removed: number; pushed: boolean; unpushed: string }) {
   const lines = [done.added ? `+${done.added}` : "", done.removed ? `−${done.removed}` : ""].filter(Boolean).join(" ");
-  return [lines && lines + " 行", `${verb} ${done.hash}`, done.pushed ? "已推送" : done.unpushed && "没推送上：" + done.unpushed]
+  return [lines && lines + " 行", `${verb} ${done.hash}`, done.pushed ? "已推送" : done.unpushed]
     .filter(Boolean).join(" · ");
 }
 
@@ -247,7 +247,8 @@ export class Agent {
 
   send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string) {
     prompt = prompt.trim() || (images.length ? `（发了 ${images.length} 张图）` : "");
-    if (!prompt || Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("请发送一条不超过 12 KiB 的非空消息");
+    if (!prompt) throw new Error("这条消息是空的");
+    if (Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("这段话太长了，分几次发吧");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
     if (this.#closing) throw new Error("Dou 正在重启，过一会儿再发");
     const cleanTopic = topic?.trim() || undefined;
@@ -347,7 +348,7 @@ export class Agent {
         task.result = task.changes.length
           ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
           : task.effects?.length
-            ? `重启打断了这件事。它已经执行过外部操作（${task.effects.join("；")}），为避免重复执行没有自动重做；请确认后再重新发起。`
+            ? `重启打断了这件事。它已经动手做了笔记之外的事（${task.effects.join("；")}），怕做两遍，没有自动重来；你看一下，需要的话再跟 Dou 说。`
             : "多次重启中断了这件事，请重新发起。";
         await this.#end(task);
         this.#trace.write({ task: task.id, kind: "end", status: task.status, reason: "restart" });
@@ -450,10 +451,10 @@ export class Agent {
         }
         if (reconciled.events.length) task.events.push(...reconciled.events);
         if (reconciled.revertedProtected.length) {
-          task.result += `\n\n（已自动恢复受保护文件：${reconciled.revertedProtected.join("、")}）`;
+          task.result += `\n\n（${reconciled.revertedProtected.join("、")} 是写给其他 AI 的规则，Dou 不能改，已改回原样）`;
         }
         if (reconciled.invalidSchedule.length) {
-          task.result += `\n\n（${scheduleNote} 有无法识别的行，已恢复原样：${reconciled.invalidSchedule.join("；")}）`;
+          task.result += `\n\n（这次改的定时任务写得不对，没有生效，已改回原样：${reconciled.invalidSchedule.join("；")}）`;
         }
       }
     }

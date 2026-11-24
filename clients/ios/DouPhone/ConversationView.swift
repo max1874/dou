@@ -92,20 +92,39 @@ struct ConversationView: View {
         #endif
     }
 
-    @ViewBuilder private var placeholder: some View {
-        if conversation.items.isEmpty {
-            switch conversation.connection {
+    private enum Placeholder { case waiting, unpaired, welcome }
+
+    private var placeholderKind: Placeholder? {
+        guard conversation.items.isEmpty else { return nil }
+        return switch conversation.connection {
+        case .connecting, .offline: .waiting
+        case .unpaired: .unpaired
+        case .online: .welcome
+        }
+    }
+
+    private var placeholder: some View {
+        Group {
+            switch placeholderKind {
             // Why it is not connected sits above the composer; saying it here too would be twice.
-            case .connecting, .offline: ProgressView()
-            case .online:
+            case .waiting: ProgressView()
+            // Waiting would never end: only pairing again helps, so the way to it is right here.
+            case .unpaired:
+                VStack(spacing: 12) {
+                    Text("这台设备的配对失效了").font(.dou(15)).foregroundStyle(Color.sub)
+                    Button("重新配对") { sheet = .account }.buttonStyle(.primaryPill)
+                }
+            case .welcome:
                 // An empty conversation is the one place Dou's portrait shows large.
                 VStack(spacing: 0) {
                     Logo(size: 80)
                     Text("Dou").font(.dou(20, .semibold)).foregroundStyle(Color.ink).padding(.top, 14)
                     Text("跟 Dou 说点什么，或者让它记下来。").font(.dou(14)).foregroundStyle(Color.sub).padding(.top, 6)
                 }
+            case nil: EmptyView()
             }
         }
+        .motion(.presence, value: placeholderKind)
     }
 
     private var status: String {
@@ -113,6 +132,7 @@ struct ConversationView: View {
         case .connecting: "正在连接…"
         case .online: conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书没开"
         case .offline: "连不上 · 正在重连"
+        case .unpaired: "配对失效了"
         }
     }
 

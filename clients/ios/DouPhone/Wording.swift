@@ -13,28 +13,6 @@ extension Item.Entrance {
     }
 }
 
-extension Item {
-    /// The folded steps line, e.g. "查了 3 处笔记 · 13.7 s".
-    var lookups: String {
-        let count = stepCounts
-        guard let took else { return count }
-        return count + " · " + (took / 1000).formatted(.number.precision(.fractionLength(1))) + " 秒"
-    }
-}
-
-extension Step {
-    /// The step as a short line, in the words the terminal uses for Dou's tools.
-    var label: String {
-        let verb = ["read": "读", "locate": "找", "find": "找", "grep": "搜", "cite": "引用", "write": "写", "edit": "改", "recall": "回想", "skill": "技能", "exec": "运行", "delegate": "委派", "stop": "停止"][name] ?? name
-        let target = displaySubject
-        return target.isEmpty ? verb : "\(verb) \(target)"
-    }
-}
-
-extension Schedule.Job {
-    var actionLabel: String { action == "发" ? "发：原样发到飞书" : "做：交给 Dou 当一条消息" }
-}
-
 extension Schedule.Run {
     /// "11 月 5 日 08:00 · 已发送", with the lateness as the service words it.
     var label: String {
@@ -69,6 +47,8 @@ extension Date {
 
 extension String {
     var fileName: String { (self as NSString).lastPathComponent }
+    /// A note as citations name it: "投资", not "Money/投资.md".
+    var noteName: String { (fileName as NSString).deletingPathExtension }
 }
 
 extension Conversation {

@@ -38,6 +38,8 @@ final class Model {
     private(set) var previous: Focus?
     var showsInspector = false
     var showingNewTopic = false
+    /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
+    var draft = ""
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
@@ -85,10 +87,12 @@ final class Model {
         connect()
     }
 
-    /// Connects this Mac to another Mac's Dou using its `dou://pair?...` link (home LAN first, E2E relay fallback).
-    func pair(with rawLink: String) -> String? {
-        guard let parsed = Account(link: rawLink) else { return "配对链接格式不对，请粘贴完整的 dou://pair?... 链接。" }
+    /// Connects this Mac to another Mac's Dou using its `dou://pair?...` link (home LAN first, E2E relay fallback), once it has
+    /// actually answered, so a stale link is caught here rather than after the window has switched to the conversation.
+    func pair(with rawLink: String) async -> String? {
+        guard let parsed = Account(link: rawLink) else { return "这不是 Dou 的配对链接。" }
         do {
+            try await DouClient.verify(parsed)
             try parsed.saveRemote()
             isLocalAccount = false
             account = parsed
@@ -204,6 +208,20 @@ final class Model {
     }
 
     private func fail(_ error: Error, topic: String? = nil) {
-        lines.append(LocalLine(topic: topic, text: error.localizedDescription))
+        report(error.localizedDescription, topic: topic)
+    }
+
+    /// A failure said in the thread it belongs to.
+    func report(_ text: String, topic: String?) {
+        withMotion(.presence) { lines.append(LocalLine(topic: topic, text: text)) }
+    }
+
+    func dismiss(_ line: LocalLine) {
+        lines.removeAll { $0.id == line.id }
+    }
+
+    /// Failures from before the connection came back no longer hold.
+    func connectionChanged() {
+        if conversation.connection == .online, !lines.isEmpty { withMotion(.presence) { lines.removeAll() } }
     }
 }

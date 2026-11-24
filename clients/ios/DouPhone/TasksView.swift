@@ -1,21 +1,33 @@
 import DouKit
 import SwiftUI
 
-/// The tasks sent to the background, running or finished.
+/// The tasks sent to the background, running or finished; one still running or queued can be stopped from its row.
 struct TasksView: View {
     @Environment(Conversation.self) private var conversation
+    @State private var error: String?
 
     var body: some View {
-        List(conversation.tasks) { item in
-            NavigationLink(value: item.id) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.prompt).lineLimit(2)
-                    HStack(spacing: 6) {
-                        if item.status == .running { ProgressView().controlSize(.mini) }
-                        Text("\(item.status.rawValue) · \(item.at.short)")
+        List {
+            if let error {
+                Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
+            }
+            ForEach(conversation.tasks) { item in
+                NavigationLink(value: item.id) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.prompt).lineLimit(2)
+                            HStack(spacing: 6) {
+                                if item.status == .running { ProgressView().controlSize(.mini) }
+                                Text("\(item.status.rawValue) · \(item.at.short)")
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if item.isActive {
+                            StopButton(item: item) { error = $0 }
+                        }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
             }
         }
@@ -49,7 +61,7 @@ private struct TaskView: View {
             if !item.steps.isEmpty {
                 Section("步骤") {
                     ForEach(Array(item.steps.enumerated()), id: \.offset) { _, step in
-                        Text(step.label).font(.callout)
+                        Text(step.line).font(.callout)
                     }
                 }
             }
@@ -73,7 +85,7 @@ private struct TaskView: View {
                         NavigationLink(value: NoteReference(path: citation.path, line: citation.line)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(Markdown.plainSummary(citation.quote)).font(.subheadline).lineLimit(3)
-                                Text("来自你的笔记 · \(citation.path.fileName) · 第 \(citation.line) 行").font(.footnote).foregroundStyle(.secondary)
+                                Text("来自你的笔记 · \(citation.path.noteName) · 第 \(citation.line) 行").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                     }

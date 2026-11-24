@@ -49,8 +49,13 @@ export type PluginContext = {
   effect(cleanup: () => Promise<void> | void): void;
 };
 
+// Thrown by a plugin's apply when its settings are wrong; the message is shown to Max on the plugins page as is.
+export class PluginSetupError extends Error {}
+
 export type DouPlugin<TConfig extends Record<string, unknown> = Record<string, unknown>> = {
   readonly name: string;
+  // What the apps call the plugin, e.g. 邮件.
+  readonly title: string;
   readonly description: string;
   readonly configSchema: ConfigSchema;
   readonly defaultEnabled?: boolean;
@@ -59,6 +64,7 @@ export type DouPlugin<TConfig extends Record<string, unknown> = Record<string, u
 
 export type PluginSummary = {
   name: string;
+  title: string;
   description: string;
   enabled: boolean;
   status: "active" | "disabled" | "error";
@@ -284,7 +290,8 @@ export class PluginHost {
     } catch (error) {
       await this.#unmount(entry);
       entry.status = "error";
-      entry.error = errorMessage(error);
+      console.error(`Dou could not load the ${name} plugin:`, errorMessage(error));
+      entry.error = error instanceof PluginSetupError ? error.message : `${entry.plugin.title}插件的设置不对，没能打开`;
     }
   }
 
@@ -329,6 +336,7 @@ export class PluginHost {
   #summary(entry: MountedPlugin): PluginSummary {
     return {
       name: entry.plugin.name,
+      title: entry.plugin.title,
       description: entry.plugin.description,
       enabled: entry.enabled,
       status: entry.status,

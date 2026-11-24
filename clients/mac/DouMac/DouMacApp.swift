@@ -13,6 +13,8 @@ struct DouMacApp: App {
             Group {
                 if model.account == nil { NotRunningView() } else { MainView() }
             }
+            .transition(.opacity)
+            .motion(.presence, value: model.account == nil)
             .capture(.main)
             .environment(model)
         }
@@ -28,8 +30,11 @@ struct DouMacApp: App {
             CommandGroup(after: .sidebar) {
                 Button("聊天记录与搜索…") { model.openHistory() }
                     .keyboardShortcut("k", modifiers: .command)
-                Button(model.showsInspector ? "隐藏右侧栏" : "显示右侧栏") { model.showsInspector.toggle() }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
+                // With nothing chosen to show, an empty right pane would only be in the way.
+                if model.showsInspector || model.focus != nil {
+                    Button(model.showsInspector ? "隐藏右侧栏" : "显示右侧栏") { model.showsInspector.toggle() }
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                }
                 Divider()
                 Button("放大字体") { model.zoomIn() }
                     .keyboardShortcut("=", modifiers: .command)
@@ -40,8 +45,9 @@ struct DouMacApp: App {
             }
         }
 
-        // A phone is paired by scanning this on the Mac mini's own screen, so the link never passes through a chat.
-        Window("连接手机", id: "pair") {
+        // A phone or another Mac is paired by scanning or copying from this window on the primary Mac, so the link never
+        // passes through a chat.
+        Window("连接其他设备", id: "pair") {
             PairView().capture(.pair).environment(model)
         }
         .windowResizability(.contentSize)
@@ -70,7 +76,7 @@ private struct PairButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("连接手机…") { openWindow(id: "pair") }
+        Button("连接其他设备…") { openWindow(id: "pair") }
     }
 }
 
@@ -78,6 +84,7 @@ struct NotRunningView: View {
     @Environment(Model.self) private var model
     @State private var link = ""
     @State private var error: String?
+    @State private var connecting = false
 
     var body: some View {
         VStack(spacing: 18) {
@@ -85,22 +92,22 @@ struct NotRunningView: View {
             VStack(spacing: 6) {
                 Text("连接到你的 Dou")
                     .font(.system(size: 18, weight: .semibold))
-                Text("在主 Mac 的 Dou 菜单里选「连接手机…」，拷贝配对链接，粘贴到这里。在家走家里的网络，出门也能连。")
+                Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，拷贝配对链接，粘贴到这里。在家走家里的网络，出门也能连。")
                     .font(.system(size: 13))
                     .foregroundStyle(.sub)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 400)
             }
             HStack(spacing: 8) {
-                TextField("粘贴 dou://pair?... 配对链接", text: $link)
+                TextField("粘贴配对链接", text: $link)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .cossInputChrome(radius: 8)
                     .onSubmit(connectRemote)
-                Button("连接", action: connectRemote)
+                Button(connecting ? "正在连接…" : "连接", action: connectRemote)
                     .buttonStyle(.coss(.primary, size: .md))
-                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(connecting || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .frame(maxWidth: 420)
 
@@ -122,6 +129,10 @@ struct NotRunningView: View {
     }
 
     private func connectRemote() {
-        error = model.pair(with: link)
+        connecting = true
+        Task {
+            error = await model.pair(with: link)
+            connecting = false
+        }
     }
 }

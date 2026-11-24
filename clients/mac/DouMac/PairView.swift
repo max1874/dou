@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import DouKit
 import SwiftUI
 
-/// 连接手机…: clean QR code pairing dialog.
+/// 连接其他设备…: the QR code a phone or another Mac pairs with.
 struct PairView: View {
     @State private var link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
     @State private var copied = false
@@ -38,8 +38,10 @@ struct PairView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11))
-                            Text(copied ? "已拷贝配对链接" : "拷贝配对链接")
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(copied ? "已拷贝配对链接" : "拷贝配对链接").contentTransition(.opacity)
                         }
+                        .motion(.swap, value: copied)
                     }
                     .buttonStyle(.coss(.outline, size: .sm))
                 }

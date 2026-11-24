@@ -78,7 +78,7 @@ private struct PluginCard: View {
                 TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug", size: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(plugin.name.capitalized).douFont(15.5, weight: .semibold)
+                        Text(plugin.title ?? plugin.name).douFont(15.5, weight: .semibold)
                         CossBadge(text: statusLabel, dot: statusDot, variant: statusVariant)
                     }
                     Text(plugin.description).douFont(13).foregroundStyle(.sub)
@@ -106,7 +106,7 @@ private struct PluginCard: View {
                                     .frame(width: 6.5, height: 6.5)
                                 Text(account.email).douFont(13.5)
                                 Spacer()
-                                Text(account.authorized ? "已授权" : "未授权")
+                                Text(account.authorized ? "已连接" : "需要授权")
                                     .douFont(12.5)
                                     .foregroundStyle(account.authorized ? .okFg : .warningFg)
                             }

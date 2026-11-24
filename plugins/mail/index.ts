@@ -1,4 +1,4 @@
-import type { DouPlugin } from "../../src/plugins.ts";
+import { PluginSetupError, type DouPlugin } from "../../src/plugins.ts";
 import { GmailDriver, startGmailLoopbackAuth } from "./gmail.ts";
 import type { GmailAccountConfig, GmailOAuthClient, MailSummary } from "./gmail.ts";
 import { ImapDriver } from "./imap.ts";
@@ -29,6 +29,7 @@ function bool(value: unknown): boolean {
 
 export const mailPlugin: DouPlugin<MailPluginConfig> = {
   name: "mail",
+  title: "邮件",
   description: "读、搜、总结你的邮件，起草回复；发出去之前一定先问你",
   defaultEnabled: true,
   configSchema: {
@@ -69,18 +70,19 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
     for (const acc of config.accounts ?? []) {
       const alias = acc.alias.trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9._-]{0,31}$/u.test(alias)) {
-        throw new Error(`invalid mail account alias: ${acc.alias}`);
+        throw new PluginSetupError(`邮件插件的设置不对：账号简称「${acc.alias}」只能用字母、数字和 . _ -`);
       }
-      if (drivers.has(alias)) throw new Error(`duplicate mail account alias: ${alias}`);
+      if (drivers.has(alias)) throw new PluginSetupError(`邮件插件的设置不对：有两个账号都叫「${alias}」`);
       if (acc.provider === "gmail") {
         drivers.set(alias, new GmailDriver({ ...acc, alias }, client, ctx.dataDir));
       } else if (acc.provider === "imap") {
         if (!acc.host || !acc.smtpHost) {
-          throw new Error(`IMAP account "${alias}" requires host and smtpHost`);
+          const lacking = [!acc.host && "IMAP", !acc.smtpHost && "SMTP"].filter(Boolean).join(" 和 ");
+          throw new PluginSetupError(`邮件插件的设置不完整：${acc.email} 缺少 ${lacking} 地址`);
         }
         drivers.set(alias, new ImapDriver({ ...acc, alias }, ctx.dataDir));
       } else {
-        throw new Error(`unsupported mail provider for "${alias}": ${String((acc as { provider?: unknown }).provider)}`);
+        throw new PluginSetupError(`邮件插件的设置不对：${acc.email} 的类型只能是 gmail 或 imap`);
       }
     }
 
@@ -285,7 +287,8 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
             "Show the draft to the user and wait for explicit confirmation in their next message.",
           );
         }
-        callCtx.recordSideEffect(`mail.send-draft ${driver.account.alias} ${draftId}`);
+        // Max reads this if a restart interrupts the send; the draft id is in the trace's dou-tool call.
+        callCtx.recordSideEffect(`从 ${driver.account.email} 发一封邮件`);
         return driver instanceof GmailDriver
           ? await driver.sendDraft(draftId, callCtx.signal)
           : await driver.sendDraft(draftId);

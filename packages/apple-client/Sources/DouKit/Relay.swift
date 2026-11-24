@@ -126,8 +126,10 @@ actor RelayChannel: Transport {
         } else if let status = message["status"] as? Int {
             if let answer = answers.removeValue(forKey: id) {
                 answer.resume(returning: (status, try json(message["body"])))
-            } else if status != 200 {
-                streams.removeValue(forKey: id)?.finish(throwing: DouError(status: status, body: try json(message["body"])))
+            } else if status != 200, streams[id] != nil {
+                // The event stream is what keeps the channel open, so its refusal (a 401: unpaired) ends every request on it
+                // with that reason, rather than the cancellation its ending would give them.
+                fail(DouError(status: status, body: try json(message["body"])))
             }
         }
     }

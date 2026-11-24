@@ -31,14 +31,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -306,6 +310,7 @@ private fun TableBlock(table: Block.Table, codeSpan: SpanStyle) {
 private fun CodeBlock(language: String?, code: String) {
     val colors = Dou.colors
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -335,16 +340,21 @@ private fun CodeBlock(language: String?, code: String) {
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text(
-                    if (copied) "已复制" else "复制",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (copied) colors.ok else colors.sub,
-                    modifier = Modifier.clickable {
+                Box(
+                    Modifier.clickable {
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
                         clipboard?.setPrimaryClip(ClipData.newPlainText("code", code))
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         copied = true
                     },
-                )
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    // The longer word, unseen, holds the width, so the swap never moves the header.
+                    Text("已复制", style = MaterialTheme.typography.labelSmall, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+                    Swap(copied, contentAlignment = Alignment.CenterEnd) { done ->
+                        Text(if (done) "已复制" else "复制", style = MaterialTheme.typography.labelSmall, color = if (done) colors.ok else colors.sub)
+                    }
+                }
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = colors.line)

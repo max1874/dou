@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import {
   buildRfc2822Message,
@@ -417,6 +417,12 @@ export async function startGmailLoopbackAuth(opts: {
     rejectDone = reject;
   });
 
+  // Max reads these pages in his browser; why it failed goes to the log.
+  const page = (res: ServerResponse, status: number, text: string) => {
+    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><meta charset="utf-8"><title>Dou</title><p style="font: 17px -apple-system, sans-serif; margin: 4em auto; max-width: 30em">${text}</p>`);
+  };
+  const failed = "授权没成功，回到 Dou 再试一次。";
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/callback") {
@@ -428,15 +434,14 @@ export async function startGmailLoopbackAuth(opts: {
     const code = url.searchParams.get("code");
     const gotState = url.searchParams.get("state");
     if (err) {
-      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(`<h3>Authorization failed: ${err}</h3><p>You can close this tab.</p>`);
+      console.error("Gmail authorization failed:", err);
+      page(res, 400, failed);
       close();
       rejectDone(new Error(`Google OAuth error: ${err}`));
       return;
     }
     if (!code || gotState !== state) {
-      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Invalid OAuth state or missing code.");
+      page(res, 400, "这个授权链接已经失效了，回到 Dou 再试一次。");
       return;
     }
     void (async () => {
@@ -481,13 +486,12 @@ export async function startGmailLoopbackAuth(opts: {
           expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
           scope: tok.scope,
         } satisfies StoredToken);
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(`<h3>Connected ${profile.emailAddress} to Dou!</h3><p>You can close this tab.</p>`);
+        page(res, 200, `已把 ${profile.emailAddress} 连到 Dou，可以关掉这个页面了。`);
         close();
         resolveDone({ email: profile.emailAddress, tokenFile });
       } catch (error) {
-        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end(`Failed: ${error instanceof Error ? error.message : String(error)}`);
+        console.error("Gmail authorization failed:", error instanceof Error ? error.message : String(error));
+        page(res, 500, failed);
         close();
         rejectDone(error);
       }

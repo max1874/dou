@@ -1,5 +1,6 @@
 package com.max1874.dou
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,8 +47,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,28 +62,32 @@ import kotlinx.coroutines.launch
 /** The jobs in 定时任务.md, kept current by the conversation's stream; each opens its routine sheet. */
 @Composable
 fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Unit) {
+    val missing = when {
+        schedule == null -> null to null
+        // Lines Dou cannot read are shown in the list, so the schedule is empty only without them too.
+        schedule.jobs.isEmpty() && schedule.errors.isEmpty() -> "没有定时任务" to "跟 Dou 说什么时候提醒你什么。"
+        else -> null
+    }
     Scaffold(topBar = { BackTopBar("定时任务", back) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            if (schedule != null) {
-                if (!schedule.sends) {
-                    item {
-                        ListItem(
-                            headlineContent = { Text("Dou 的飞书没开，到点的提醒发不出去。") },
-                            leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
-                        )
+        PlaceholderOver(missing) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                if (schedule != null) {
+                    if (!schedule.sends) {
+                        item {
+                            ListItem(
+                                headlineContent = { Text("定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发。") },
+                                leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                            )
+                        }
+                    }
+                    items(schedule.jobs, key = { it.key }) { job -> JobRow(job) { open(job) } }
+                    if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，跟 Dou 说。") }
+                    if (schedule.errors.isNotEmpty()) {
+                        item { SectionHeader("有 ${schedule.errors.size} 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。") }
+                        items(schedule.errors) { ListItem(headlineContent = { Text(it, style = MaterialTheme.typography.bodyMedium) }) }
                     }
                 }
-                items(schedule.jobs, key = { it.key }) { job -> JobRow(job) { open(job) } }
-                if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，跟 Dou 说。") }
-                if (schedule.errors.isNotEmpty()) {
-                    item { SectionHeader("读不懂、不会执行的行") }
-                    items(schedule.errors) { ListItem(headlineContent = { Text(it, style = MaterialTheme.typography.bodyMedium) }) }
-                }
             }
-        }
-        when {
-            schedule == null -> Placeholder(null)
-            schedule.jobs.isEmpty() -> Placeholder("没有定时任务", "跟 Dou 说什么时候提醒你什么。")
         }
     }
 }
@@ -90,12 +95,15 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
 /** A job as the Mac's sidebar lists it: the clock, its text, its next date; a paused one dimmed. */
 @Composable
 private fun JobRow(job: Schedule.Job, open: () -> Unit) {
+    val opacity by animateFloatAsState(if (job.paused) 0.5f else 1f, Motion.SWAP.spec(), label = "paused")
     ListItem(
         headlineContent = { Text(job.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(job.time) },
         leadingContent = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp)) },
-        trailingContent = { Text(if (job.paused) "已暂停" else job.next?.monthDay() ?: "", style = MaterialTheme.typography.labelSmall) },
-        modifier = Modifier.clickable(onClick = open).alpha(if (job.paused) 0.5f else 1f),
+        trailingContent = {
+            Swap(if (job.paused) "已暂停" else job.next?.monthDay() ?: "") { Text(it, style = MaterialTheme.typography.labelSmall) }
+        },
+        modifier = Modifier.clickable(onClick = open).graphicsLayer { alpha = opacity },
     )
 }
 
@@ -120,6 +128,8 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
     // The switch follows the tap at once, not the round trip; 试跑 lands in Feishu, so its button says it went.
     var enabling by remember(key, job.paused) { mutableStateOf<Boolean?>(null) }
     var trial by remember(key) { mutableStateOf<String?>(null) }
+    // A switch on its way: the next one waits for it, so the last one Max made is the one that lands.
+    var switching by remember(key) { mutableStateOf(false) }
 
     fun act(action: JobAction) {
         error = null
@@ -138,6 +148,8 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                 error = failure.reason()
                 enabling = null
                 if (action == JobAction.RUN) trial = null
+            } finally {
+                if (action == JobAction.PAUSE || action == JobAction.RESUME) switching = false
             }
         }
     }
@@ -165,15 +177,19 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Switch(
                         checked = enabling ?: !job.paused,
-                        onCheckedChange = {
+                        onCheckedChange = onCheck@{
+                            if (switching) return@onCheck
                             enabling = it
+                            switching = true
                             act(if (it) JobAction.RESUME else JobAction.PAUSE)
                         },
                         colors = SwitchDefaults.colors(
                             checkedTrackColor = colors.ok, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
                         ),
                     )
-                    Text("启用", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Swap(enabling ?: !job.paused, Modifier.weight(1f)) { on ->
+                        Text(if (on) "已启用" else "已暂停", style = MaterialTheme.typography.bodyMedium)
+                    }
                     Pill("删除") { deleting = true }
                     Pill(trial ?: "试跑", primary = true, enabled = schedule.sends && trial == null) {
                         trial = "正在试跑"
@@ -187,14 +203,15 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                         Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(12.dp))
                         Text(job.time)
                     }
-                    val next = if (job.paused) "已暂停" else job.next?.let { "下次：" + it.dayWeekdayTime() } ?: "不会再到"
-                    Text(next, style = MaterialTheme.typography.bodySmall, color = colors.sub)
+                    Swap(if (job.paused) "已暂停" else job.next?.let { "下次：" + it.dayWeekdayTime() } ?: "不会再到") {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = colors.sub)
+                    }
                 }
                 Column {
                     val history = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp)
                     Label("执行记录")
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        if (job.runs.isEmpty()) Text("还没到过点", style = history, color = colors.sub)
+                        if (job.runs.isEmpty()) Text("还没跑过", style = history, color = colors.sub)
                         // Newest first, as the mockup lists them.
                         for (run in job.runs.asReversed()) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,7 +228,7 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                     modifier = Modifier.clickable { open(NoteReference(SCHEDULE_NOTE, job.line)) },
                 )
                 Text(
-                    if (schedule.sends) "内容和时间跟 Dou 说一声就能改。" else "内容和时间跟 Dou 说一声就能改。Dou 的飞书没开，到点发不出去。",
+                    "内容和时间跟 Dou 说一声就能改。" + if (schedule.sends) "" else "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                 )
@@ -223,7 +240,7 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
         AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Text("删除这个定时任务？") },
-            text = { Text("会从 $SCHEDULE_NOTE 删掉第 ${job.line} 行：「${job.text}」。") },
+            text = { Text("删掉「${job.text}」后，到点不再执行。") },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = false

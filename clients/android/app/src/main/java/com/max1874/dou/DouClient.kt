@@ -38,6 +38,10 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
 
     suspend fun snapshot() = Snapshot.from(transport.call("GET", "/v1/snapshot"))
 
+    /** A page of the whole conversation, archived days included, oldest first: the [limit] items before [before], or the latest. */
+    suspend fun history(before: Long?, limit: Int) =
+        HistoryPage.from(transport.call("GET", "/v1/history?limit=$limit" + (before?.let { "&before=$it" } ?: "")))
+
     suspend fun schedule() = Schedule.from(transport.call("GET", "/v1/schedule"))
 
     /** A whole note, by its workspace-relative path. */
@@ -52,10 +56,9 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
         return Base64.decode(url.substring(comma + 1), Base64.DEFAULT)
     }
 
-    /** Sends a message; it becomes a task, whose progress arrives as events. */
-    suspend fun send(text: String, topic: String? = null) {
-        transport.call("POST", "/v1/messages", JSONObject().put("text", text).apply { if (topic != null) put("topic", topic) })
-    }
+    /** Sends a message; it becomes the task returned, whose progress arrives as events. */
+    suspend fun send(text: String, topic: String? = null) =
+        transport.call("POST", "/v1/messages", JSONObject().put("text", text).apply { if (topic != null) put("topic", topic) }).getInt("task")
 
     suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
 
@@ -81,6 +84,11 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     }
 
     companion object {
+        /** Whether [account] reaches a Dou that answers, before it is saved: a DouError or a network failure if not. */
+        suspend fun verify(account: Account) {
+            connect(account).use { it.snapshot() }
+        }
+
         /** Reaches Dou: straight to the home address when it answers within 2 s or there is no relay, otherwise through the relay. */
         suspend fun connect(account: Account): DouClient {
             val home = account.address?.let { Direct(it, account.token) }
@@ -92,14 +100,17 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
 
 /** Plain HTTP to Dou's address on the home network, with the token as a bearer header. */
 private class Direct(private val address: String, private val token: String) : Transport {
-    /** Whether the service answers at all within 2 s, whatever it says. */
+    /**
+     * Whether this Dou accepts the token here within 2 s. Anything else, even a 401 from whatever now has the old home
+     * address, goes through the relay, where only this Dou's own refusal counts as unpaired.
+     */
     suspend fun answers() = withContext(Dispatchers.IO) {
         val connection = open("GET", "/v1/schedule").apply {
             connectTimeout = 2_000
             readTimeout = 2_000
         }
         try {
-            runCatching { connection.responseCode }.isSuccess
+            runCatching { connection.responseCode }.getOrNull() == 200
         } finally {
             connection.disconnect()
         }

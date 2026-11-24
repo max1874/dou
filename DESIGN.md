@@ -45,7 +45,27 @@ Max's principle: "复杂应该留给我们系统，不要留给用户，用户�
 - **Nothing that has nothing to say.** No ＋ in the composer (it did nothing), no internal ids, counts, provider badges or capability lists; the schedule filter shows only when something is paused; "已加载全部历史记录" never shows.
 - **One word per thing.** A Topic is a 频道 on every screen; the primary Mac is 主 Mac (never "Mac mini" or "Host"); a job either 提醒你 or is 交给 Dou 做.
 - **Failures are said in Max's words and can be retried.** Model, network and API errors map to plain Chinese at the boundary that knows the cause; an unfinished task offers 再试一次; a failed send puts the draft back.
-- **Losing things asks first.** 撤销 a change, 忘记 Dou, 断开与主 Mac 的连接 and 删除这个频道 each confirm once; an undone change reads "已撤销对 X 的改动".
+- **Losing things asks first.** 撤销 a change, 断开与主 Mac 的连接 and 删除这个频道 each confirm once; an undone change reads "已撤销对 X 的改动".
+- **Second pass, with Gemini as adviser** (`~/AI/Artifacts/Dou/UI/complexity-audit/gemini-ux.md`): the same words on every platform (配对链接 / 配对码, 断开与主 Mac 的连接 instead of 忘记 Dou, 连接其他设备…, 出处 for notes and 网页来源 for the web, 已启用 / 已暂停, 已连接 / 需要授权, 在后台做, 13.7 秒, plugins by their Chinese title); a pairing Dou no longer accepts stops reconnecting and offers 重新配对; a pairing link is tried before it replaces anything; a note opened offline opens itself when the connection returns; presses that wait say so (正在停止, 正在撤销, 正在试跑) and a switch moves at once; failures close and clear when the connection comes back; the Mac history page loads past its first 100; the phones stop background tasks; the service's errors, Gmail's sign-in page and plugin set-up errors are Chinese, with the technical reason in the log. Gemini's three larger proposals (schedules not tied to Feishu, 频道 that route themselves, finding the primary Mac on the home network) change Dou's shape and wait for Max.
+
+## Motion (Max, 2026-11-24)
+
+Max's standard: motion at Apple's level of care, found by state change rather than by component (anything that appears, leaves, moves, resizes, changes content, icon or number, is pressed, hovered, loads, finishes or fails), each one asking whether the change explains itself. Motion explains where something came from and went, never decorates; one language for the whole project; fast, light and quiet, faster for things done often; follows the hand and can be interrupted; costs no frames in long content; no shake, flash, reflow or overflow; honours Reduce Motion; holds on phones, narrow and wide windows, light and dark. Gemini advised on the language (`~/AI/Artifacts/Dou/UI/motion/gemini-motion.md`).
+
+Six kinds, named in code as `Motion` (Apple: `DouKit/Motion.swift`; Android: `Motion.kt`; site: CSS custom properties). Springs never bounce (Compose `dampingRatio = 1`, stiffness `(2π/T)²`, so the platforms feel the same):
+
+| Kind | For | Apple | Compose | CSS | Reduce Motion |
+| --- | --- | --- | --- | --- | --- |
+| `press` | hover, press, enabled | `easeOut 0.12` | `tween(120)` | `120ms cubic-bezier(.2,0,0,1)` | same (colour only) |
+| `swap` | icon, word, number, status replaced in place | `spring 0.18` + `contentTransition` | `spring(1, 1200)` / `AnimatedContent` fade | `160ms` | same (fade) |
+| `presence` | status line, error, loaded image arriving or leaving | `spring 0.24`, fade + 6 pt offset from its own edge | `spring(1, 700)`, fade + expand from its edge | `220ms` | fade `0.12` |
+| `expand` | a fold opening and pushing what is below | `spring 0.26`, content fades in 4 pt under its header, chevron on the same spring | `spring(1, 600)` for both chevron and `AnimatedVisibility` | `240ms` | fade `0.12` |
+| `panel` | a pane at the window's edge, a pushed screen | `spring 0.30`, slides from its edge | `spring(1, 450)` | `280ms` | fade `0.12` |
+| `slide` | a selection moving to another option | `spring 0.22`, one shared thumb (`matchedGeometryEffect`) | `spring(1, 800)` | — | fade `0.12` |
+
+The one loop is the dot breathing while Dou works (`breathing()`: opacity 0.3 ↔ 0.9, 0.8 s each way, still at 0.75 under Reduce Motion). Copy success shows as the icon swapping to a check (phones also tap the haptic).
+
+What never animates: streamed reply text (it already moves as it arrives), history pages loading, search results, font zoom, the composer growing as Max types, window resizing, and switching between Dou, a 频道 and the bottom utilities (frequent, so instant, as in Mail). Animations are scoped to the view that changes, never put on the conversation's column, since the Mac conversation is an eager stack.
 
 ## coss.com/ui Design System, Option A Restraint, Full History & Typography (Max, 2026-11-24)
 

@@ -17,9 +17,9 @@ val Item.Entrance.place: String?
 
 private val verbs = mapOf(
     "read" to "读",
-    "locate" to "找文件",
-    "find" to "找文件",
-    "grep" to "搜",
+    "locate" to "找笔记",
+    "find" to "找笔记",
+    "grep" to "搜笔记",
     "cite" to "引用",
     "write" to "写",
     "edit" to "改",
@@ -28,9 +28,24 @@ private val verbs = mapOf(
     "exec" to "运行",
     "delegate" to "委派",
     "stop" to "停止",
+    "搜索" to "搜网页",
+    "打开" to "看网页",
+    "查找" to "在网页里找",
 )
 
-val Step.verb get() = verbs[name] ?: name
+/** The mail plugin's tools, named `mail.<action>`. */
+private val mailVerbs = mapOf(
+    "accounts" to "看邮箱",
+    "list" to "看邮件",
+    "search" to "搜邮件",
+    "read" to "读邮件",
+    "draft-reply" to "起草回复",
+    "draft-new" to "起草邮件",
+    "update-draft" to "改草稿",
+    "send-draft" to "发邮件",
+)
+
+val Step.verb get() = verbs[name] ?: if (name.startsWith("mail.")) mailVerbs[name.removePrefix("mail.")] ?: "查邮件" else "用插件"
 
 /** A compact human-readable target: strips URL scheme/www/query and caps overly long paths. */
 val Step.displaySubject: String
@@ -51,19 +66,30 @@ val Step.displaySubject: String
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
 val Step.label get() = displaySubject.let { if (it.isEmpty()) verb else "$verb $it" }
 
-private val web = setOf("搜索", "打开", "查找")
-private val nonNote = setOf("搜索", "打开", "查找", "recall", "skill", "exec", "delegate", "stop")
+private val noteTools = setOf("read", "locate", "find", "grep", "cite", "write", "edit")
 
-/** The folded steps line, e.g. "查了 2 处笔记 · 运行了 1 次命令 · 搜了 1 次网页 · 13.7 s". */
-val Item.stepsLine get() = listOfNotNull(
-    steps.count { it.name !in nonNote }.takeIf { it > 0 }?.let { "查了 $it 处笔记" },
-    steps.count { it.name == "recall" }.takeIf { it > 0 }?.let { "回想了 $it 次" },
-    steps.count { it.name == "skill" }.takeIf { it > 0 }?.let { "读了 $it 个技能" },
-    steps.count { it.name == "exec" }.takeIf { it > 0 }?.let { "运行了 $it 次命令" },
-    steps.count { it.name == "delegate" }.takeIf { it > 0 }?.let { "委派了 $it 次" },
-    steps.count { it.name == "搜索" }.takeIf { it > 0 }?.let { "搜了 $it 次网页" },
-    steps.count { it.name == "打开" }.takeIf { it > 0 }?.let { "看了 $it 个网页" },
-).joinToString(" · ") + (took?.let { " · %.1f s".format(Locale.ROOT, it / 1000) } ?: "")
+/** What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页"; only the note tools count as notes. */
+val Item.stepCounts: String
+    get() {
+        val mail = steps.count { it.name.startsWith("mail.") }
+        return listOf(
+            steps.count { it.name in noteTools } to "查了 %d 处笔记",
+            steps.count { it.name == "recall" } to "回想了 %d 次",
+            mail to "查了 %d 次邮件",
+            steps.count { '.' in it.name } - mail to "用了 %d 次插件",
+            steps.count { it.name == "skill" } to "读了 %d 个技能",
+            steps.count { it.name == "exec" } to "运行了 %d 次命令",
+            steps.count { it.name == "delegate" } to "委派了 %d 次",
+            steps.count { it.name == "搜索" } to "搜了 %d 次网页",
+            steps.count { it.name == "打开" } to "看了 %d 个网页",
+        ).filter { it.first > 0 }.joinToString(" · ") { (count, words) -> words.format(count) }
+    }
+
+/** The fold above a reply: "查了 3 处笔记 · 13.7 秒". */
+val Item.stepsLine get() = stepCounts + (took?.let { " · %.1f 秒".format(Locale.ROOT, it / 1000) } ?: "")
+
+/** Where a quoted line comes from, as the conversation says it: "来自你的笔记 · 投资 · 第 12 行". */
+val Citation.source get() = "来自你的笔记 · ${path.fileName.substringBeforeLast('.')} · 第 $line 行"
 
 val String.fileName get() = substringAfterLast('/')
 
@@ -80,7 +106,8 @@ val Schedule.Run.line: String
         val late = ((at - due) / 60_000.0).roundToLong()
         return "${at.dayTime()} · " + when {
             test -> "试跑"
-            late >= 1 -> "已发送（晚了 $late 分钟）"
+            // Late from 5 minutes on, as the service and the other apps count it.
+            late >= 5 -> "已发送（晚了 $late 分钟）"
             else -> "已发送"
         }
     }

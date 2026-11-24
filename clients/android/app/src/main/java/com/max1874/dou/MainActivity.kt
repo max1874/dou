@@ -11,8 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val conversation: Conversation by viewModels {
@@ -24,7 +27,11 @@ class MainActivity : ComponentActivity() {
     private val localNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         LocalNetwork.allowed = granted
         if (granted) conversation.retry()
+        opening?.let(::verify)
+        opening = null
     }
+    /** A pairing link waiting for the home network to be allowed before it is tried. */
+    private var opening: Account? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,11 +72,41 @@ class MainActivity : ComponentActivity() {
         pair(intent)
     }
 
-    /** A pairing link from the system camera, or any app, is the whole account. */
+    /**
+     * A pairing link from the system camera, or any app, is the whole account. It is tried first, as one pasted in is, and
+     * replaces a pairing already there only once Max says so.
+     */
     private fun pair(intent: Intent) {
-        val account = intent.dataString?.let { Account.link(it) } ?: return
-        runCatching { conversation.use(account) }
-        screens.reset()
+        val link = intent.dataString ?: return
+        val account = Account.link(link)
+        if (account == null) {
+            screens.opened = Opened.Failed("这不是 Dou 的配对链接。")
+            return
+        }
+        if (account == conversation.account) return
+        // The link is tried at home first, so the home network is asked for first, as a link pasted in the app does.
+        if (Build.VERSION.SDK_INT >= 37 && account.address != null &&
+            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            askedLocalNetwork = true
+            opening = account
+            localNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else {
+            verify(account)
+        }
+    }
+
+    private fun verify(account: Account) {
+        // The screens' scope, so turning the phone while the link is tried does not drop it.
+        screens.viewModelScope.launch {
+            try {
+                DouClient.verify(account)
+                if (conversation.account == null) screens.adopt(account, conversation) else screens.opened = Opened.Replace(account)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                screens.opened = Opened.Failed(error.reason())
+            }
+        }
     }
 
     private val debuggable get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

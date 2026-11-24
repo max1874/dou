@@ -12,7 +12,7 @@ struct ScheduleView: View {
             if let schedule = conversation.schedule {
                 Group {
                     if !schedule.sends {
-                        Label("Dou 的飞书没开，到点的提醒发不出去。", systemImage: "bell.slash")
+                        Label("定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发。", systemImage: "bell.slash")
                             .font(.dou(13))
                             .foregroundStyle(Color.sub)
                     }
@@ -24,7 +24,9 @@ struct ScheduleView: View {
                         .foregroundStyle(Color.faint)
                         .listRowSeparator(.hidden)
                     if !schedule.errors.isEmpty {
-                        Text("读不懂、不会执行的行").font(.dou(12)).foregroundStyle(Color.sub)
+                        Text("有 \(schedule.errors.count) 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。")
+                            .font(.dou(12))
+                            .foregroundStyle(Color.sub)
                         ForEach(schedule.errors, id: \.self) { Text($0).font(.dou(13)) }
                     }
                 }
@@ -35,12 +37,18 @@ struct ScheduleView: View {
         .scrollContentBackground(.hidden)
         .background(Color.canvas)
         .overlay {
-            if conversation.schedule == nil {
-                ProgressView()
-            } else if conversation.schedule?.jobs.isEmpty == true {
-                ContentUnavailableView("没有定时任务", systemImage: "clock",
-                                       description: Text("跟 Dou 说什么时候提醒你什么。"))
+            // Lines Dou cannot read are shown in the list, so the schedule is empty only without them too.
+            let empty = conversation.schedule.map { $0.jobs.isEmpty && $0.errors.isEmpty }
+            Group {
+                switch empty {
+                case nil: ProgressView()
+                case true?:
+                    ContentUnavailableView("没有定时任务", systemImage: "clock",
+                                           description: Text("跟 Dou 说什么时候提醒你什么。"))
+                case false?: EmptyView()
+                }
             }
+            .motion(.presence, value: empty)
         }
         .navigationTitle("定时任务")
         .navigationBarTitleDisplayMode(.inline)
@@ -65,6 +73,8 @@ private struct JobRow: View {
         }
         .foregroundStyle(Color.ink)
         .opacity(job.paused ? 0.5 : 1)
+        .contentTransition(.opacity)
+        .motion(.swap, value: job.paused)
         .contentShape(.rect)
     }
 }

@@ -23,6 +23,7 @@ import type { DouPlugin } from "../../src/plugins.ts";
 
 export const myPlugin: DouPlugin<MyConfig> = {
   name: "my-plugin",
+  title: "我的插件", // what the apps call it
   description: "Short description shown to users and apps.",
   configSchema: {
     type: "object",

@@ -9,11 +9,16 @@ public final class Conversation {
         case online
         /// Why the last attempt failed; another follows on its own.
         case offline(String)
+        /// Dou no longer knows this device, so no attempt follows: only pairing again helps.
+        case unpaired
     }
 
     public private(set) var items: [Item] = []
     /// Whether older archived history may still exist before the earliest loaded item per topic key ("" = main Dou).
     public private(set) var exhaustedTopics: Set<String> = []
+    /// Where each thread's next older page starts; none yet means the latest page. It follows the pages themselves, because
+    /// the snapshot keeps each 频道's recent items, so across every 频道 its earliest item can be far older than what it left out.
+    private var olderCursors: [String: Date] = [:]
     /// Whether older history is currently being fetched.
     public private(set) var loadingOlder = false
     /// Available archived Beijing dates (`YYYY-MM-DD`, newest first).
@@ -66,6 +71,7 @@ public final class Conversation {
                     self.client = client
                     self.items = snapshot.items
                     self.exhaustedTopics = []
+                    self.olderCursors = [:]
                     self.cachedHistory = initialHistory
                     self.historyDays = initialHistory?.days ?? []
                     self.topics = snapshot.topics
@@ -80,6 +86,11 @@ public final class Conversation {
                     self.connection = .offline("连接断了。")
                 } catch {
                     guard let self, !Task.isCancelled else { return }
+                    if (error as? DouError)?.unpaired == true {
+                        self.client = nil
+                        self.connection = .unpaired
+                        return
+                    }
                     self.connection = .offline(error.localizedDescription)
                 }
                 try? await Task.sleep(for: wait)
@@ -175,41 +186,46 @@ public final class Conversation {
         let key = topic ?? ""
         guard let client, !loadingOlder, !exhaustedTopics.contains(key) else { return 0 }
         let everywhere = key == Self.everywhere
-        let earliest = (everywhere ? items.first : items.first { $0.topic == topic })?.at
         loadingOlder = true
         defer { loadingOlder = false }
         do {
-            let page = try await client.history(before: earliest, topic: everywhere ? nil : key, limit: 30)
-            historyDays = page.days
-            let existingIds = Set(items.map(\.id))
-            let fresh = page.items.filter { !existingIds.contains($0.id) }
-            if !fresh.isEmpty {
-                items = (fresh + items).sorted { $0.at < $1.at }
+            // Pages the snapshot already holds bring nothing new, so they are passed over until one does.
+            while true {
+                let page = try await client.history(before: olderCursors[key], topic: everywhere ? nil : key, limit: 30)
+                historyDays = page.days
+                let existingIds = Set(items.map(\.id))
+                let fresh = page.items.filter { !existingIds.contains($0.id) }
+                if !fresh.isEmpty {
+                    items = (fresh + items).sorted { $0.at < $1.at }
+                }
+                if let first = page.items.first { olderCursors[key] = first.at }
+                if !page.hasMore || page.items.isEmpty { exhaustedTopics.insert(key) }
+                if !fresh.isEmpty || exhaustedTopics.contains(key) { return fresh.count }
             }
-            if !page.hasMore || fresh.isEmpty {
-                exhaustedTopics.insert(key)
-            }
-            return fresh.count
         } catch {
             return 0
         }
     }
 
     /// Queries full archived + live conversation history for the dedicated History view.
-    public func fetchHistory(query: String? = nil, day: String? = nil, topic: String? = nil, limit: Int = 100) async throws -> HistoryPage {
+    public func fetchHistory(
+        before: Date? = nil, query: String? = nil, day: String? = nil, topic: String? = nil, limit: Int = 100
+    ) async throws -> HistoryPage {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        let page = try await client.history(query: query, day: day, topic: topic, limit: limit)
+        let page = try await client.history(before: before, query: query, day: day, topic: topic, limit: limit)
         historyDays = page.days
         return page
     }
 
     public func stop(_ item: Item) async throws {
-        guard let client, let task = item.task else { return }
+        guard let task = item.task else { return }
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
         _ = try await client.stop(task: task)
     }
 
     public func undo(_ item: Item) async throws {
-        guard let client, let task = item.task else { return }
+        guard let task = item.task else { return }
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
         try await client.undo(task: task)
     }
 

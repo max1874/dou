@@ -7,8 +7,10 @@ struct NewTopicSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
-    @State private var icon = "envelope"
+    /// Starts on an icon no other 频道 has, so a new face is told apart without Max choosing one.
+    @State private var icon = ""
     @State private var instructions = ""
+    @FocusState private var naming: Bool
     @State private var submitting = false
     @State private var error: String?
 
@@ -26,8 +28,9 @@ struct NewTopicSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("名称").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
-                TextField("例如：Mail、投资、健康", text: $name)
+                TextField("例如：邮件、投资、健康", text: $name)
                     .textFieldStyle(.plain)
+                    .focused($naming)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .cossInputChrome(radius: 8)
@@ -46,6 +49,7 @@ struct NewTopicSheet: View {
                                 .frame(width: 32, height: 32)
                                 .background(selected ? .ink : .card, in: shape)
                                 .overlay(shape.strokeBorder(selected ? .ink : .inputLine, lineWidth: 0.75))
+                                .motion(.press, value: selected)
                         }
                         .buttonStyle(.plain)
                     }
@@ -83,6 +87,11 @@ struct NewTopicSheet: View {
         .frame(width: 420)
         .background(.surface)
         .foregroundStyle(.ink)
+        .onAppear {
+            let taken = Set(model.conversation.topics.map(\.icon))
+            icon = topicIconChoices.first { !taken.contains($0) } ?? "folder"
+            naming = true
+        }
     }
 
     private func create() {

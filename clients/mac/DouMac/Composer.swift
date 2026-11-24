@@ -7,8 +7,11 @@ struct Composer: View {
     @Environment(Model.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.douScale) private var scale
-    @State private var text = ""
 
+    private var text: String {
+        get { model.draft }
+        nonmutating set { model.draft = newValue }
+    }
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var placeholder: String {
         if let topic = model.activeTopic { return "跟 Dou 说 \(topic.name) 的事" }
@@ -21,7 +24,7 @@ struct Composer: View {
             StatusLine()
 
             HStack(alignment: .bottom, spacing: 8) {
-                MessageField(text: $text, fontSize: fieldSize, onSubmit: send)
+                MessageField(text: Bindable(model).draft, fontSize: fieldSize, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
                             Text(placeholder)
@@ -38,6 +41,7 @@ struct Composer: View {
                         .foregroundStyle(canSend ? .onInk : .surface)
                         .frame(width: 32, height: 32)
                         .background(canSend ? .ink : .faint.opacity(0.36), in: .circle)
+                        .motion(.press, value: canSend)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
@@ -67,8 +71,14 @@ struct Composer: View {
 
 /// What Dou is doing right now, just above where Max talks to it: the connection when it is not up, work running elsewhere
 /// (the background, another Topic), and a stop button for the task in this thread. Nothing at all when Dou is idle.
-private struct StatusLine: View {
+struct StatusLine: View {
     @Environment(Model.self) private var model
+    @State private var stopping = false
+
+    /// Whether the line shows, for the conversation to make room for it smoothly.
+    static func shows(in model: Model) -> Bool {
+        model.conversation.connection != .online || model.conversation.items.contains(where: \.isActive)
+    }
 
     var body: some View {
         let conversation = model.conversation
@@ -77,6 +87,7 @@ private struct StatusLine: View {
         let status: (Color, String)? = switch conversation.connection {
         case .connecting: (.warning, "正在连接 Dou…")
         case .offline(let reason): (.danger, "连不上 Dou：\(reason)")
+        case .unpaired: (.danger, "这台 Mac 的配对失效了，点这里重新配对")
         case .online: elsewhere.first.map { (.ok, line(for: $0, count: elsewhere.count)) }
         }
 
@@ -84,11 +95,15 @@ private struct StatusLine: View {
             HStack(spacing: 7) {
                 if let status {
                     Button {
-                        if let item = elsewhere.first { model.select(item.topic.map(Section.topic) ?? .dou) }
+                        if conversation.connection == .unpaired {
+                            model.disconnectRemote()
+                        } else if let item = elsewhere.first {
+                            model.select(item.topic.map(Section.topic) ?? .dou)
+                        }
                     } label: {
                         HStack(spacing: 7) {
                             Circle().fill(status.0).frame(width: 6.5, height: 6.5)
-                            Text(status.1).lineLimit(1)
+                            Text(status.1).lineLimit(1).contentTransition(.opacity)
                         }
                         .contentShape(.rect)
                     }
@@ -96,19 +111,28 @@ private struct StatusLine: View {
                 }
                 Spacer(minLength: 0)
                 if let current {
-                    Button { Task { await model.stop(current) } } label: {
+                    Button {
+                        stopping = true
+                        Task {
+                            await model.stop(current)
+                            stopping = false
+                        }
+                    } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "stop.fill").font(.system(size: 8))
-                            Text("停止")
+                            Text(stopping ? "正在停止" : "停止").contentTransition(.opacity)
                         }
                     }
                     .buttonStyle(.coss(.ghost, size: .xs))
+                    .disabled(stopping)
                     .keyboardShortcut(".", modifiers: .command)
                 }
             }
             .douFont(12.5)
             .foregroundStyle(.sub)
             .padding(.leading, 18)
+            .motion(.swap, value: [status?.1, stopping ? "stopping" : nil])
+            .transition(.presence(from: .bottom))
         }
     }
 

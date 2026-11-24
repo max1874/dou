@@ -74,7 +74,7 @@ export class Images {
   // Returns the image's name in the store.
   async save(bytes: Buffer) {
     if (!accepted.some(matches => matches(bytes))) throw new Error("只看得懂 JPEG、PNG、GIF、WebP 和 HEIC 图片");
-    if (bytes.length > maxBytes) throw new Error("图片太大了，要小于 32 MiB");
+    if (bytes.length > maxBytes) throw new Error("图片太大了，换一张 30 MB 以内的");
     const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.jpg`;
     const file = join(this.#dir, name);
     // Saved again: touched, so a prune running now leaves it.
@@ -120,7 +120,7 @@ export class Images {
 
   // Saves a received file outside private state/workspace so the agent can inspect it, and extracts readable text for common formats.
   async saveFile(rawName: string, bytes: Buffer): Promise<SavedFile> {
-    if (bytes.length > maxBytes) throw new Error("文件太大了，要小于 32 MiB");
+    if (bytes.length > maxBytes) throw new Error("文件太大了，换一个 30 MB 以内的");
     await mkdir(this.#inboxDir, { recursive: true, mode: 0o700 });
     const name = sanitizeFileName(rawName);
     const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 10);

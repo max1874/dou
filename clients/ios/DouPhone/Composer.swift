@@ -13,23 +13,34 @@ struct Composer: View {
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// Nothing at all when Dou is online and idle.
+    private var status: (color: Color, text: String)? {
+        switch conversation.connection {
+        case .connecting: return (.orange, "正在连接 Dou…")
+        case .offline(let reason): return (.red, "连不上 Dou：\(reason)")
+        case .unpaired: return (.red, "这台设备的配对失效了")
+        case .online:
+            let elsewhere = conversation.items.filter { $0.isActive && $0.id != conversation.current?.id }
+            return elsewhere.first.map { (Color.ok, describe($0, count: elsewhere.count)) }
+        }
+    }
+
     var body: some View {
+        let status = status
         VStack(spacing: 8) {
-            if let error { errorLine(error) }
-            statusLine
+            if let error { errorLine(error).transition(.presence(from: .bottom)) }
+            if status != nil || conversation.current != nil {
+                statusLine(status).transition(.presence(from: .bottom))
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("消息", text: $text, prompt: Text("跟 Dou 说").foregroundStyle(Color.faint), axis: .vertical)
                     .font(.dou(16))
                     .lineLimit(1...6)
                     .padding(.vertical, 6)
-                Button { Task { await send() } } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.dou(15, .semibold))
-                        .foregroundStyle(hasText ? Color.onInk : Color.canvas)
-                        .frame(width: 32, height: 32)
-                        .background(hasText ? Color.ink : Color.faint.opacity(0.38), in: .circle)
-                }
-                .accessibilityLabel("发送")
+                Button { Task { await send() } } label: { Image(systemName: "arrow.up") }
+                    .buttonStyle(SendButtonStyle())
+                    .disabled(!hasText)
+                    .accessibilityLabel("发送")
             }
             .padding(.leading, 16)
             .padding(.trailing, 8)
@@ -39,45 +50,33 @@ struct Composer: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 8)
+        .motion(.presence, value: [error != nil, status != nil || conversation.current != nil])
         // A failure from before the connection came back no longer holds.
         .onChange(of: conversation.connection) { _, connection in
             if connection == .online { error = nil }
         }
     }
 
-    /// Nothing at all when Dou is online and idle.
-    @ViewBuilder private var statusLine: some View {
-        let current = conversation.current
-        let elsewhere = conversation.items.filter { $0.isActive && $0.id != current?.id }
-        let status: (Color, String)? = switch conversation.connection {
-        case .connecting: (.orange, "正在连接 Dou…")
-        case .offline(let reason): (.red, "连不上 Dou：\(reason)")
-        case .online: elsewhere.first.map { (Color.ok, describe($0, count: elsewhere.count)) }
-        }
-        if status != nil || current != nil {
-            HStack(spacing: 7) {
-                if let status {
-                    Button(action: conversation.connection == .online ? showTasks : showConnection) {
-                        HStack(spacing: 7) {
-                            Circle().fill(status.0).frame(width: 6.5, height: 6.5)
-                            Text(status.1).lineLimit(1)
-                        }
-                        .contentShape(.rect)
+    private func statusLine(_ status: (color: Color, text: String)?) -> some View {
+        HStack(spacing: 7) {
+            if let status {
+                Button(action: conversation.connection == .online ? showTasks : showConnection) {
+                    HStack(spacing: 7) {
+                        Circle().fill(status.color).frame(width: 6.5, height: 6.5)
+                        Text(status.text).lineLimit(1)
                     }
-                    .buttonStyle(.plain)
+                    .contentShape(.rect)
                 }
-                Spacer(minLength: 0)
-                if let current {
-                    let stop = { act { try await conversation.stop(current) } }
-                    Button(action: stop) { Text("\(Image(systemName: "stop.fill")) 停止") }
-                        .buttonStyle(.pill)
-                        .rehearsal("停止", stop)
-                }
+                .buttonStyle(.plain)
             }
-            .font(.dou(12.5))
-            .foregroundStyle(Color.sub)
-            .padding(.horizontal, 6)
+            Spacer(minLength: 0)
+            if let current = conversation.current {
+                StopButton(item: current) { error = $0 }.id(current.id)
+            }
         }
+        .font(.dou(12.5))
+        .foregroundStyle(Color.sub)
+        .padding(.horizontal, 6)
     }
 
     private func describe(_ item: Item, count: Int) -> String {
@@ -98,7 +97,6 @@ struct Composer: View {
         .padding(.horizontal, 4)
     }
 
-    /// The send button stays ink like the mockup's even with nothing typed; an empty message is simply not sent.
     private func send() async {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
@@ -112,10 +110,47 @@ struct Composer: View {
             self.error = error.localizedDescription
         }
     }
+}
 
-    private func act(_ action: @escaping () async throws -> Void) {
+/// The round send button: ink once there is something to send, faint until then, and it gives a little under the finger.
+private struct SendButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.dou(15, .semibold))
+            .foregroundStyle(enabled ? Color.onInk : Color.canvas)
+            .frame(width: 32, height: 32)
+            .background(enabled ? Color.ink : Color.faint.opacity(0.38), in: .circle)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .motion(.press, value: [configuration.isPressed, enabled])
+    }
+}
+
+/// 停止 for a task: it says it is stopping until the task's own event takes it away, and comes back if the stop fails.
+struct StopButton: View {
+    @Environment(Conversation.self) private var conversation
+    let item: Item
+    let failed: (String) -> Void
+    @State private var stopping = false
+
+    var body: some View {
+        Button(action: stop) {
+            Text(stopping ? "正在停止" : "\(Image(systemName: "stop.fill")) 停止").contentTransition(.opacity)
+        }
+        .buttonStyle(.pill)
+        .disabled(stopping)
+        .motion(.swap, value: stopping)
+        .rehearsal("停止", stop)
+    }
+
+    private func stop() {
+        stopping = true
         Task {
-            do { try await action() } catch { self.error = error.localizedDescription }
+            do { try await conversation.stop(item) } catch {
+                stopping = false
+                failed(error.localizedDescription)
+            }
         }
     }
 }

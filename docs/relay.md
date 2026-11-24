@@ -4,7 +4,7 @@ How a phone reaches Max's one Dou from anywhere, and how it is paired. Asked for
 
 ## What Max does
 
-1. On the Mac mini, in the Dou window, choose 连接手机…. A QR code appears.
+1. On the Mac mini, in the Dou window, choose 连接其他设备…. A QR code appears.
 2. Scan it with the phone (the system camera opens the app, or the app's own scanner). The phone is paired.
 
 From then on the phone reaches Dou directly on the home network and through the relay everywhere else, without Max choosing.

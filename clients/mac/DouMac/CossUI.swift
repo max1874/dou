@@ -1,3 +1,4 @@
+import DouKit
 import SwiftUI
 
 /// Restrained native SwiftUI port of `coss.com/ui`:
@@ -142,6 +143,7 @@ struct CossButtonStyle: ButtonStyle {
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.45)
             .onHover { hovered = $0 }
+            .motion(.press, value: [hovered, pressed, isEnabled])
         }
     }
 }
@@ -280,6 +282,9 @@ extension View {
 
 struct CossSegmentedControl<Option: Hashable>: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    /// One thumb, so a new choice slides it across instead of one fading out and another in.
+    @Namespace private var thumb
     let options: [Option]
     @Binding var selection: Option
     let label: (Option) -> String
@@ -289,21 +294,23 @@ struct CossSegmentedControl<Option: Hashable>: View {
             ForEach(options, id: \.self) { option in
                 let selected = selection == option
                 Button {
-                    withAnimation(.snappy(duration: 0.18)) { selection = option }
+                    withMotion(.slide) { selection = option }
                 } label: {
-                    let thumb = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                     Text(label(option))
                         .douFont(13, weight: selected ? .medium : .regular)
                         .foregroundStyle(selected ? .ink : .sub)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
-                        .background(selected ? .surface : .clear, in: thumb)
-                        .shadow(
-                            color: selected ? .black.opacity(scheme == .dark ? 0.25 : 0.06) : .clear,
-                            radius: 1.5,
-                            y: 0.5
-                        )
-                        .contentShape(thumb)
+                        .background {
+                            if selected {
+                                shape
+                                    .fill(.surface)
+                                    .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 1.5, y: 0.5)
+                                    .matchedGeometryEffect(id: "thumb", in: thumb, properties: reduced ? [] : .frame)
+                            }
+                        }
+                        .contentShape(shape)
                 }
                 .buttonStyle(.plain)
             }

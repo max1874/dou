@@ -11,21 +11,37 @@ struct JobInspector: View {
     /// 试跑 in flight, then done: a run lands in Feishu, not on this screen, so the button says it went.
     @State private var trial: Trial?
     private enum Trial { case running, sent }
+    /// What Max just switched to, shown at once until the schedule confirms it.
+    @State private var paused: Bool?
+    /// A switch on its way: the next one waits for it, so the last one Max made is the one that lands.
+    @State private var switching = false
+
+    private var isPaused: Bool { paused ?? job.paused }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
-                    Toggle("启用", isOn: Binding(get: { !job.paused }, set: { act($0 ? .resume : .pause) }))
+                    Toggle("启用", isOn: Binding(get: { !isPaused }, set: { on in
+                        guard !switching else { return }
+                        withMotion(.swap) { paused = !on }
+                        switching = true
+                        Task {
+                            error = await model.act(on: job, on ? .resume : .pause)
+                            if error != nil { withMotion(.swap) { paused = nil } }
+                            switching = false
+                        }
+                    }))
                         .toggleStyle(.switch)
                         .tint(.ok)
                         .labelsHidden()
-                    Text(job.paused ? "已暂停" : "已启用")
+                    Text(isPaused ? "已暂停" : "已启用")
                         .font(.system(size: 13, weight: .medium))
+                        .contentTransition(.opacity)
                     Spacer()
                     Button("删除") { confirmsDelete = true }
                         .buttonStyle(.coss(.destructiveOutline, size: .sm))
-                    Button(trial == .sent ? "已试跑" : "试跑") {
+                    Button(trial == .sent ? "已试跑" : trial == .running ? "正在试跑" : "试跑") {
                         trial = .running
                         Task {
                             error = await model.act(on: job, .run)
@@ -37,7 +53,8 @@ struct JobInspector: View {
                     }
                     .buttonStyle(.coss(.primary, size: .sm))
                     .disabled(!sends || trial != nil)
-                    .help(sends ? "现在就跑一次，结果发到飞书" : "Dou 的飞书没开，试跑发不出去")
+                    .motion(.swap, value: trial)
+                    .help(sends ? "现在就跑一次，结果发到飞书" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能试跑")
                 }
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle")
@@ -56,7 +73,7 @@ struct JobInspector: View {
                         Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(.sub)
                         Text(job.when).font(.system(size: 13, weight: .medium))
                     }
-                    Text(job.paused ? "已暂停，不会到" : job.next.map { "下次：" + $0.spelledWithWeekday } ?? "不会再到")
+                    Text(isPaused ? "已暂停，不会到" : job.next.map { "下次：" + $0.spelledWithWeekday } ?? "不会再到")
                         .font(.system(size: 12))
                         .foregroundStyle(.sub)
                         .padding(.top, 2)
@@ -89,7 +106,7 @@ struct JobInspector: View {
                 }
                 .buttonStyle(.plain)
 
-                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "Dou 的飞书没开，到点发不出去。"))
+                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发。"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.faint)
             }
@@ -98,8 +115,9 @@ struct JobInspector: View {
         .confirmationDialog("删除这个定时任务？", isPresented: $confirmsDelete) {
             Button("删除", role: .destructive) { act(.delete) }
         } message: {
-            Text("「\(job.text)」会从 \(scheduleNote) 里删掉，不再提醒。")
+            Text("删掉「\(job.text)」后，到点不再执行。")
         }
+        .onChange(of: job.paused) { paused = nil }
         .id(job.id)
     }
 

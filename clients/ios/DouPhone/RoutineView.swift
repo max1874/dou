@@ -9,6 +9,8 @@ struct RoutineView: View {
     @Environment(\.dismiss) private var dismiss
     /// The switch's position while a pause or resume is on its way, until the schedule says so.
     @State private var enabling: Bool?
+    /// A switch on its way: the next one waits for it, so the last one Max made is the one that lands.
+    @State private var switching = false
     @State private var trial: Trial?
     private enum Trial { case running, sent }
     @State private var deleting = false
@@ -29,20 +31,29 @@ struct RoutineView: View {
     }
 
     private func content(_ job: Schedule.Job) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let on = enabling ?? !job.paused
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                Toggle("启用", isOn: Binding(get: { enabling ?? !job.paused }, set: { on in
+                Toggle(on ? "已启用" : "已暂停", isOn: Binding(get: { on }, set: { on in
+                    guard !switching else { return }
                     enabling = on
-                    act(on ? .resume : .pause)
+                    switching = true
+                    act(on ? .resume : .pause) { switching = false }
                 }))
                 .labelsHidden()
                 .tint(Color.ok)
-                Text("启用").font(.dou(13))
+                Text(on ? "已启用" : "已暂停").font(.dou(13)).contentTransition(.opacity).motion(.swap, value: on)
                 Spacer()
                 Button("删除") { deleting = true }.buttonStyle(.pill)
-                Button(trial == .sent ? "已试跑" : "试跑") { run() }
-                    .buttonStyle(.primaryPill)
-                    .disabled(!(conversation.schedule?.sends ?? false) || trial != nil)
+                Button { run() } label: {
+                    Text(trial == .running ? "正在试跑" : trial == .sent ? "已试跑" : "试跑")
+                        .contentTransition(.opacity)
+                        // As wide as the longest word, so the buttons beside it stay put.
+                        .frame(minWidth: 50)
+                }
+                .buttonStyle(.primaryPill)
+                .disabled(!(conversation.schedule?.sends ?? false) || trial != nil)
+                .motion(.swap, value: trial)
             }
             .rehearsal("启用") { enabling = job.paused; act(job.paused ? .resume : .pause) }
             .rehearsal("删除") { deleting = true }
@@ -51,19 +62,19 @@ struct RoutineView: View {
             .confirmationDialog("删除这条定时任务？", isPresented: $deleting, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { act(.delete) }
             } message: {
-                Text("会从 定时任务.md 里删掉第 \(job.line) 行。")
+                Text("删掉「\(job.text)」后，到点不再执行。")
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle").font(.dou(12)).foregroundStyle(.red)
             }
-            Field(job.action == "发" ? "到点发出" : "到点交给 Dou") { Text(job.text) }
-            Field("怎么做") { Text(job.actionLabel) }
+            Field(job.action == "做" ? "到点交给 Dou 做（回答发到飞书）" : "到点提醒你（发到飞书）") { Text(job.text) }
             Field("什么时候") {
                 Text("\(Text(Image(systemName: "clock")).font(.dou(11))) \(job.when)")
                 if let next = job.paused ? "已暂停" : job.next.map({ "下次：\($0.dayWeekdayAndTime)" }) {
-                    Text(next).font(.dou(12)).foregroundStyle(Color.sub)
+                    Text(next).font(.dou(12)).foregroundStyle(Color.sub).contentTransition(.opacity)
                 }
             }
+            .motion(.swap, value: job.paused)
             VStack(alignment: .leading, spacing: 7) {
                 Text("执行记录").font(.dou(12)).foregroundStyle(Color.sub)
                 if job.runs.isEmpty {
@@ -78,7 +89,7 @@ struct RoutineView: View {
                 }
             }
             NavigationLink(value: NoteReference(path: "定时任务.md", line: job.line)) {
-                Text("写在 ~/AI/定时任务.md 第 \(job.line) 行").font(.dou(12, monospaced: true)).foregroundStyle(Color.sub)
+                Text("在笔记里看 · 定时任务 · 第 \(job.line) 行").font(.dou(12)).foregroundStyle(Color.sub)
             }
             Text("内容和时间跟 Dou 说一声就能改。").font(.dou(12)).foregroundStyle(Color.faint)
         }
@@ -107,7 +118,7 @@ struct RoutineView: View {
     }
 
     /// The result arrives as a schedule event; only a refusal is shown here.
-    private func act(_ action: JobAction) {
+    private func act(_ action: JobAction, then done: @escaping () -> Void = {}) {
         guard let job else { return }
         error = nil
         Task {
@@ -117,6 +128,7 @@ struct RoutineView: View {
                 self.error = error.localizedDescription
                 enabling = nil
             }
+            done()
         }
     }
 }

@@ -47,7 +47,7 @@ private struct ScheduleMeta: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let instruction, !instruction.isEmpty {
-                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                Button { withMotion(.expand) { expanded.toggle() } } label: {
                     header(expandable: true)
                 }
                 .buttonStyle(.plain)
@@ -62,6 +62,7 @@ private struct ScheduleMeta: View {
                         .overlay(alignment: .leading) {
                             Rectangle().fill(.line).frame(width: 2)
                         }
+                        .transition(.reveal)
                 }
             } else {
                 header(expandable: false)
@@ -166,7 +167,7 @@ private struct MessageImageThumbnail: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        Group {
+        ZStack {
             if let image {
                 Image(nsImage: image)
                     .resizable()
@@ -187,6 +188,8 @@ private struct MessageImageThumbnail: View {
                     .overlay(ProgressView().controlSize(.small))
             }
         }
+        .transition(.opacity)
+        .motion(.presence, value: image != nil || failed)
         .task(id: name) {
             if let data = await model.conversation.imageData(name), let decoded = NSImage(data: data) {
                 image = decoded
@@ -248,6 +251,7 @@ private struct Reply: View {
                 .padding(.top, 2)
             }
         }
+        .motion(.swap, value: item.status)
         .contextMenu {
             if !item.text.isEmpty {
                 Button("复制回复", systemImage: "doc.on.doc", action: copy)
@@ -262,8 +266,10 @@ private struct Reply: View {
     private var copyButton: some View {
         Button(action: copy) {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 12.5, weight: .light))
                 .foregroundStyle(copied ? .okFg : .sub)
+                .motion(.swap, value: copied)
         }
         .buttonStyle(.coss(.ghost, size: .icon))
         .help(copied ? "已复制" : "复制回复")
@@ -286,25 +292,18 @@ private struct Thinking: View {
     @State private var expanded = false
 
     private var statusText: String {
-        if item.background { return "已转到后台" }
+        if item.background { return "在后台做" }
         return item.steps.last?.line ?? (item.text.isEmpty ? "正在思考…" : "正在写…")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                if item.steps.count > 1 { withAnimation(.snappy) { expanded.toggle() } }
+                if item.steps.count > 1 { withMotion(.expand) { expanded.toggle() } }
             } label: {
                 HStack(spacing: 7) {
-                    TimelineView(.periodic(from: .now, by: 0.7)) { context in
-                        let pulse = Int(context.date.timeIntervalSinceReferenceDate / 0.7).isMultiple(of: 2)
-                        Circle()
-                            .fill(.ink)
-                            .frame(width: 7, height: 7)
-                            .opacity(pulse ? 0.9 : 0.3)
-                            .animation(.easeInOut(duration: 0.6), value: pulse)
-                    }
-                    Text(statusText).lineLimit(1)
+                    Circle().fill(.ink).frame(width: 7, height: 7).breathing()
+                    Text(statusText).lineLimit(1).contentTransition(.opacity).motion(.swap, value: statusText)
                     if item.steps.count > 1 {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .semibold))
@@ -315,7 +314,7 @@ private struct Thinking: View {
             }
             .buttonStyle(.plain)
             if expanded && item.steps.count > 1 {
-                StepTimeline(steps: item.steps)
+                StepTimeline(steps: item.steps).transition(.reveal)
             }
         }
         .douFont(13.5)
@@ -329,7 +328,7 @@ private struct StepsFold: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { isExpanded.toggle() } } label: {
+            Button { withMotion(.expand) { isExpanded.toggle() } } label: {
                 HStack(spacing: 4) {
                     Text(item.stepsLine).monospacedDigit()
                     Image(systemName: "chevron.right")
@@ -340,7 +339,7 @@ private struct StepsFold: View {
             }
             .buttonStyle(.plain)
             if isExpanded {
-                StepTimeline(steps: item.steps)
+                StepTimeline(steps: item.steps).transition(.reveal)
             }
         }
         .douFont(13.5)
@@ -377,13 +376,14 @@ private struct StepTimeline: View {
 }
 
 private struct SourcesPill: View {
+    @State private var hovered = false
     let links: [WebLink]
     @Binding var isPresented: Bool
     @Environment(\.openURL) private var openURL
 
     private var label: String {
-        guard let first = links.first else { return "来源" }
-        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个来源"
+        guard let first = links.first else { return "网页来源" }
+        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个网页来源"
     }
 
     var body: some View {
@@ -394,10 +394,12 @@ private struct SourcesPill: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4.5)
-            .background(.frameBg, in: .capsule)
+            .background(hovered ? .selected : .frameBg, in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
         .accessibilityLabel("查看 \(links.count) 个网页来源")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
@@ -462,9 +464,9 @@ private struct Quotes: View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(shown) { QuoteBlock(citation: $0) }
-            if unique.count > shown.count {
-                Button("还有 \(unique.count - shown.count) 处出处") { withAnimation(.snappy) { showsAll = true } }
+            ForEach(shown) { QuoteBlock(citation: $0).transition(.reveal) }
+            if unique.count > 2 {
+                Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
                     .buttonStyle(.coss(.ghost, size: .xs))
             }
         }
@@ -501,6 +503,7 @@ private struct QuoteBlock: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
         .help(citation.path)
         .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行：\(citation.quote)")
     }
@@ -511,6 +514,7 @@ private struct ChangeCard: View {
     @Environment(Model.self) private var model
     let item: Item
     @State private var confirmsUndo = false
+    @State private var undoing = false
 
     private var files: String { item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、") }
     // The agent words an undone change's commit "已撤销，提交 …".
@@ -521,6 +525,7 @@ private struct ChangeCard: View {
             Label(undone ? "已撤销对 \(files) 的改动" : "改了 " + files, systemImage: undone ? "arrow.uturn.backward" : "pencil")
                 .labelStyle(QuietLabel())
                 .lineLimit(1)
+                .contentTransition(.opacity)
                 .help(item.commit)
             if item.changes.count == 1 {
                 Button("查看") { model.inspect(.note(path: item.changes[0], line: nil)) }
@@ -537,16 +542,24 @@ private struct ChangeCard: View {
                 .fixedSize()
             }
             if item.undoable {
-                Button("撤销") { confirmsUndo = true }
+                Button(undoing ? "正在撤销" : "撤销") { confirmsUndo = true }
                     .buttonStyle(LinkLike())
+                    .disabled(undoing)
                     .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
-                        Button("撤销", role: .destructive) { Task { await model.undo(item) } }
+                        Button("撤销", role: .destructive) {
+                            undoing = true
+                            Task {
+                                await model.undo(item)
+                                undoing = false
+                            }
+                        }
                     } message: {
                         Text("\(files) 会回到 Dou 改之前的样子。")
                     }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .motion(.swap, value: [undone, undoing])
     }
 }
 
@@ -558,6 +571,7 @@ private struct LinkLike: ButtonStyle {
             .foregroundStyle(.ink)
             .underline(color: CossPalette.inputLine)
             .opacity(configuration.isPressed ? 0.6 : 1)
+            .motion(.press, value: configuration.isPressed)
             .contentShape(.rect)
     }
 }

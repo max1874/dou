@@ -15,33 +15,6 @@ extension Item.Entrance {
 extension Item {
     /// The reply's first line in plain text, for Dou's row in the sidebar.
     var summary: String { Markdown.plainSummary(text) }
-
-    /// The fold above a reply: "查了 3 处笔记 · 13.7 s".
-    var stepsLine: String {
-        stepCounts + (took.map { " · " + ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " s" } ?? "")
-    }
-}
-
-extension Step {
-    /// The tool step as one line: the agent's tool (src/workspace.ts) in words, then what it worked on.
-    var line: String {
-        let verb = switch name {
-        case "read": "读"
-        case "locate", "find": "找文件"
-        case "grep": "搜"
-        case "cite": "引用"
-        case "write": "写"
-        case "edit": "改"
-        case "recall": "回想"
-        case "skill": "技能"
-        case "exec": "运行"
-        case "delegate": "委派"
-        case "stop": "停止"
-        default: name
-        }
-        let target = displaySubject
-        return target.isEmpty ? verb : "\(verb) \(target)"
-    }
 }
 
 extension Schedule.Job {
@@ -58,12 +31,6 @@ extension Schedule.Run {
 
 /// The note that holds the scheduled jobs (src/schedule.ts).
 let scheduleNote = "定时任务.md"
-
-/// The model's name as the Dou face's tooltip shows it: "deepseek-flash" is "DeepSeek Flash".
-func modelName(_ id: String) -> String {
-    let known = ["deepseek": "DeepSeek", "gpt": "GPT", "glm": "GLM", "qwen": "Qwen", "kimi": "Kimi"]
-    return id.split(separator: "-").map { known[$0.lowercased()] ?? $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-}
 
 extension Date {
     private var parts: DateComponents { Calendar.current.dateComponents([.month, .day, .weekday, .hour, .minute], from: self) }

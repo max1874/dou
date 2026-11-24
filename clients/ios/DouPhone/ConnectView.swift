@@ -3,13 +3,14 @@ import SwiftUI
 import Vision
 import VisionKit
 
-/// Where to find Max's Dou: asked once on first run, and again from the conversation to change or forget it. The pairing
-/// link from the Mac mini's 连接手机… is the usual way; an address and token typed in still work, under 手动连接.
+/// Where to find Max's Dou: asked once on first run, and again from the conversation to pair again or disconnect. The
+/// pairing link from the primary Mac's 连接其他设备… is the usual way; an address and token typed in still work, under 手动连接.
 struct ConnectView: View {
     var current: Account?
     var forget: (() -> Void)?
     var connected: (Account) -> Void
 
+    @Environment(Conversation.self) private var conversation
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var manual: Bool
@@ -33,12 +34,15 @@ struct ConnectView: View {
 
     var body: some View {
         Form {
+            if current != nil {
+                Section { connectionState }
+            }
             Section {
                 if DataScannerViewController.isSupported {
                     Button("扫码", systemImage: "qrcode.viewfinder") { scanning = true }
                 }
                 HStack {
-                    TextField("粘贴连接链接", text: $link)
+                    TextField("粘贴配对链接", text: $link)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit { pair(link) }
@@ -49,12 +53,12 @@ struct ConnectView: View {
                     .buttonBorderShape(.capsule)
                 }
             } header: {
-                Text("主 Mac 上的 Dou")
+                Text(current == nil ? "主 Mac 上的 Dou" : "重新配对")
             } footer: {
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
                 } else {
-                    Text("在主 Mac 的 Dou 菜单里选「连接手机…」，扫出现的码，或者粘贴拷贝的链接。它只存进这台 iPhone 的钥匙串。")
+                    Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，扫出现的码，或者粘贴拷贝的链接。只保存在这台 iPhone 上。")
                 }
             }
             Section {
@@ -71,18 +75,18 @@ struct ConnectView: View {
                         .disabled(address.isEmpty || token.isEmpty || checking)
                 }
             } footer: {
-                if manual { Text("扫码最省事：在主 Mac 的 Dou 菜单里选「连接手机…」。") }
+                if manual { Text("扫码最省事：在主 Mac 的 Dou 菜单里选「连接其他设备…」。") }
             }
             if let forget {
                 Section {
-                    Button("忘记 Dou", role: .destructive) { forgetting = true }
-                        .confirmationDialog("忘记 Dou？", isPresented: $forgetting, titleVisibility: .visible) {
-                            Button("忘记", role: .destructive) {
+                    Button("断开与主 Mac 的连接", role: .destructive) { forgetting = true }
+                        .confirmationDialog("断开与主 Mac 的连接？", isPresented: $forgetting, titleVisibility: .visible) {
+                            Button("断开", role: .destructive) {
                                 forget()
                                 dismiss()
                             }
                         } message: {
-                            Text("之后要在主 Mac 上重新扫码才能再连上。")
+                            Text("之后要在主 Mac 上重新扫配对码才能再连上。")
                         }
                 }
             }
@@ -103,19 +107,29 @@ struct ConnectView: View {
             NavigationStack {
                 Scanner { found in
                     scanning = false
-                    pair(found)
+                    pair(found, scanned: true)
                 }
                 .ignoresSafeArea()
-                .navigationTitle("扫连接码")
+                .navigationTitle("扫配对码")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { CloseItem() }
             }
         }
     }
 
-    private func pair(_ text: String) {
+    /// Said first, so a working pairing is not mistaken for one that needs redoing.
+    @ViewBuilder private var connectionState: some View {
+        switch conversation.connection {
+        case .online: Label("已连上主 Mac 上的 Dou", systemImage: "checkmark.circle.fill").foregroundStyle(Color.ok)
+        case .connecting: Label("正在连接主 Mac 上的 Dou…", systemImage: "ellipsis.circle").foregroundStyle(.orange)
+        case .offline(let reason): Label("连不上主 Mac 上的 Dou：\(reason)", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+        case .unpaired: Label("这台设备的配对失效了，在下面重新配对。", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+        }
+    }
+
+    private func pair(_ text: String, scanned: Bool = false) {
         guard let account = Account(link: text) else {
-            error = "这不是 Dou 的连接链接。"
+            error = scanned ? "这不是 Dou 的配对码。" : "这不是 Dou 的配对链接。"
             return
         }
         link = ""
@@ -137,10 +151,7 @@ struct ConnectView: View {
         checking = true
         defer { checking = false }
         do {
-            let (client, events) = try await DouClient.connect(account)
-            _ = try await client.snapshot()
-            // Ending the event stream ends the connection, so it lives until the snapshot is in.
-            withExtendedLifetime(events) {}
+            try await DouClient.verify(account)
             try account.save()
             error = nil
             connected(account)
@@ -169,13 +180,13 @@ private struct Scanner: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let found: (String) -> Void
-        /// Seen once is enough: the sheet closes as soon as the link is reported.
+        /// Seen once is enough: the sheet closes as soon as a code is reported, Dou's or not, so a wrong one is said.
         var reported = false
         init(found: @escaping (String) -> Void) { self.found = found }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
             for case .barcode(let code) in added {
-                guard !reported, let payload = code.payloadStringValue, payload.hasPrefix("dou://") else { continue }
+                guard !reported, let payload = code.payloadStringValue else { continue }
                 reported = true
                 scanner.stopScanning()
                 return found(payload)

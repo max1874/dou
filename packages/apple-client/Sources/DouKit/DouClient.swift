@@ -57,6 +57,14 @@ public struct DouClient: Sendable {
     /// Reaches Dou: straight to the home address when it answers within 2 s or there is no relay, otherwise through the
     /// relay. Returns the client with the conversation's event stream, opened before any call so nothing in between is lost;
     /// ending the stream ends the connection.
+    /// Reaches Dou with this account and reads its snapshot, so a typo or a stale link is caught before it replaces anything.
+    public static func verify(_ account: Account) async throws {
+        let (client, events) = try await connect(account)
+        _ = try await client.snapshot()
+        // Ending the event stream ends the connection, so it lives until the snapshot is in.
+        withExtendedLifetime(events) {}
+    }
+
     public static func connect(_ account: Account) async throws -> (DouClient, AsyncThrowingStream<Event, Error>) {
         let transport = try await transport(for: account)
         let client = DouClient(account: account, relayed: transport is RelayChannel, transport: transport)
@@ -214,8 +222,11 @@ extension DouError {
     init(status: Int, body: Data) {
         let reason = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]
         // Shown to Max as is: the service words its refusals in Chinese; a bare status code would mean nothing to him.
-        self.init(message: status == 401 ? "这台设备的配对失效了，到主 Mac 上重新配对。"
-            : status >= 500 ? "Dou 那边出错了，过会儿再试。" : reason ?? "Dou 没能做到这件事。")
+        self.init(
+            message: status == 401 ? "这台设备的配对失效了，到主 Mac 上重新配对。"
+                : status >= 500 ? "Dou 那边出错了，过会儿再试。" : reason ?? "Dou 没能做到这件事。",
+            unpaired: status == 401
+        )
     }
 }
 
@@ -248,11 +259,13 @@ private struct Direct: Transport {
         return request
     }
 
-    /// Whether the service answers at all within `seconds`, whatever it says.
+    /// Whether this Dou accepts the token here within `seconds`. Anything else, even a 401 from whatever now has the old home
+    /// address, sends the client through the relay, where only this Dou's own refusal counts as unpaired.
     func answers(within seconds: TimeInterval) async -> Bool {
         let probe = Self.session(timeout: seconds)
         defer { probe.finishTasksAndInvalidate() }
-        return (try? await probe.data(for: request("GET", "/v1/schedule"))) != nil
+        let response = try? await probe.data(for: request("GET", "/v1/schedule")).1
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data) {

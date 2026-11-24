@@ -13,10 +13,13 @@ struct Inspector: View {
                     Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
+                // Nothing to go back to: gone, but still holding its place so the title stays centred.
+                .opacity(model.previous == nil ? 0 : 1)
                 .disabled(model.previous == nil)
                 .help("返回")
                 Spacer()
                 Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
+                    .contentTransition(.opacity)
                 Spacer()
                 Button { model.showsInspector = false } label: {
                     Image(systemName: "xmark").font(.system(size: 10.5, weight: .medium))
@@ -25,9 +28,13 @@ struct Inspector: View {
                 .help("关闭")
             }
             CossSeparator()
-            content.frame(maxHeight: .infinity, alignment: .top)
+            content
+                .frame(maxHeight: .infinity, alignment: .top)
+                .id(model.focus)
+                .transition(.opacity)
         }
         .background(.surface)
+        .motion(.swap, value: model.focus)
     }
 
     private var title: String {
@@ -60,7 +67,7 @@ struct Inspector: View {
             CossEmpty(
                 title: "没有选中的内容",
                 icon: "sidebar.trailing",
-                description: "点定时任务、频道设置、回答下的引用或改动的查看，在这里看。"
+                description: "点定时任务、频道设置、回答下的出处或改动的查看，在这里看。"
             )
         }
     }

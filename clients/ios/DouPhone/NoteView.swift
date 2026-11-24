@@ -23,16 +23,31 @@ struct NoteView: View {
         }
         .scrollPosition(id: $position, anchor: .center)
         .overlay {
-            if let error {
-                ContentUnavailableView("打不开这条笔记", systemImage: "doc.questionmark", description: Text(error))
-            } else if lines == nil {
-                ProgressView()
+            Group {
+                switch placeholder {
+                case .offline:
+                    ContentUnavailableView("还没连上 Dou", systemImage: "wifi.slash", description: Text("连上就会打开。"))
+                case .loading: ProgressView()
+                case .failed(let error):
+                    ContentUnavailableView("打不开这条笔记", systemImage: "doc.questionmark", description: Text(error))
+                case nil: EmptyView()
+                }
             }
+            .motion(.presence, value: placeholder)
         }
         .navigationTitle(reference.path.fileName)
         .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        // Opened while Dou is out of reach, the note loads by itself once the connection is back.
+        .task(id: conversation.connection == .online) { await load() }
+    }
+
+    private enum Placeholder: Equatable { case offline, loading, failed(String) }
+
+    private var placeholder: Placeholder? {
+        if lines != nil { return nil }
+        if let error { return .failed(error) }
+        return conversation.connection == .online ? .loading : .offline
     }
 
     /// The note's folder, if it is not at the top of `~/AI`, and the cited line.
@@ -61,9 +76,10 @@ struct NoteView: View {
     }
 
     private func load() async {
-        guard let client = conversation.client else { return }
+        guard lines == nil, conversation.connection == .online, let client = conversation.client else { return }
         do {
             lines = try await client.note(reference.path).text.split(separator: "\n", omittingEmptySubsequences: false)
+            error = nil
             position = reference.line
         } catch {
             self.error = error.localizedDescription
