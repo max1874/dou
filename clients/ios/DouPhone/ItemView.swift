@@ -91,12 +91,20 @@ private struct ScheduleMeta: View {
 }
 
 private struct PromptBubble: View {
+    @Environment(Conversation.self) private var conversation
     let item: Item
+
+    /// The phone shows every channel in one conversation, so a channel's messages say which one (the Mac shows one at a time).
+    private var header: String? {
+        let channel = item.topic.flatMap { id in conversation.topics.first { $0.id == id }?.name }
+        let parts = [channel, item.entrance.place].compactMap { $0 }
+        return parts.isEmpty ? nil : (parts + [item.at.short]).joined(separator: " · ")
+    }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if let place = item.entrance.place {
-                Text("\(place) · \(item.at.short)")
+            if let header {
+                Text(header)
                     .font(.dou(11.5))
                     .foregroundStyle(Color.faint)
                     .padding(.trailing, 4)
@@ -181,8 +189,11 @@ private struct MessageImageThumbnail: View {
 }
 
 private struct ReplyView: View {
+    @Environment(Conversation.self) private var conversation
     let item: Item
     let open: (NoteReference) -> Void
+    /// Sent again: the new attempt is its own message below, so the button goes away.
+    @State private var retried = false
     @State private var copied = false
     @State private var showingSources = false
 
@@ -193,7 +204,7 @@ private struct ReplyView: View {
             } else if item.status == .running {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.mini)
-                    Text("在后台进行")
+                    Text("在后台做")
                 }
                 .font(.dou(13.5))
                 .foregroundStyle(Color.sub)
@@ -201,7 +212,17 @@ private struct ReplyView: View {
                 StepsLine(item: item)
             }
             if let state {
-                Text(state).font(.dou(13)).foregroundStyle(Color.sub)
+                HStack(spacing: 14) {
+                    Text(state).foregroundStyle(Color.sub)
+                    if item.retryable && !retried {
+                        Button("再试一次") {
+                            retried = true
+                            Task { do { _ = try await conversation.send(item.prompt, topic: item.topic) } catch { retried = false } }
+                        }
+                        .foregroundStyle(Color.ink)
+                    }
+                }
+                .font(.dou(13))
             }
             if !item.text.isEmpty {
                 MarkdownText(item.text)
@@ -503,12 +524,17 @@ private struct ChangeCard: View {
     let open: (NoteReference) -> Void
     @Environment(Conversation.self) private var conversation
     @State private var undoing = false
+    @State private var confirmsUndo = false
     @State private var error: String?
+
+    private var files: String { item.changes.map(\.fileName).joined(separator: "、") }
+    // The agent words an undone change's commit "已撤销，提交 …".
+    private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                QuietLine(text: "改了 " + item.changes.map(\.fileName).joined(separator: "、"), symbol: "pencil")
+                QuietLine(text: undone ? "已撤销对 \(files) 的改动" : "改了 " + files, symbol: undone ? "arrow.uturn.backward" : "pencil")
                     .lineLimit(1)
                     .layoutPriority(-1)
                 if item.changes.count == 1 {
@@ -519,7 +545,14 @@ private struct ChangeCard: View {
                     }
                 }
                 if item.undoable {
-                    Button("撤销", action: undo).disabled(undoing).rehearsal("撤销", undo)
+                    Button("撤销") { confirmsUndo = true }
+                        .disabled(undoing)
+                        .rehearsal("撤销", undo)
+                        .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo, titleVisibility: .visible) {
+                            Button("撤销", role: .destructive, action: undo)
+                        } message: {
+                            Text("\(files) 会回到 Dou 改之前的样子。")
+                        }
                 }
             }
             .buttonStyle(.linkLike)

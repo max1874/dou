@@ -23,6 +23,7 @@ struct TopicInspector: View {
     @State private var icon: String
     @State private var instructions: String
     @State private var saving = false
+    @State private var saved = false
     @State private var error: String?
     @State private var confirmingDelete = false
 
@@ -44,15 +45,12 @@ struct TopicInspector: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     TopicBadge(icon: icon, size: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(topic.name).font(.system(size: 14, weight: .semibold))
-                        Text("id: \(topic.id)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.faint)
-                    }
+                    Text(topic.name).font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    if dirty {
-                        Button("保存") { save() }
-                            .buttonStyle(.coss(.primary, size: .sm))
-                            .disabled(saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if saving {
+                        ProgressView().controlSize(.mini)
+                    } else if saved {
+                        Text("已保存").font(.system(size: 12)).foregroundStyle(.faint)
                     }
                 }
 
@@ -83,14 +81,14 @@ struct TopicInspector: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("专属指令").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
+                    Text("Dou 在这里要注意什么").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
                     TextEditor(text: $instructions)
                         .font(.system(size: 12.5))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 88)
                         .padding(8)
                         .cossInputChrome(radius: 9)
-                    Text("这个频道和主线共享同一个 Dou 与 ~/AI，只分开对话上下文。")
+                    Text("Dou 在这个频道里会先照这段话做。它还是同一个 Dou，记得的事情都一样。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.faint)
                 }
@@ -128,7 +126,7 @@ struct TopicInspector: View {
 
                 CossSeparator()
 
-                Button("删除这个 Topic") { confirmingDelete = true }
+                Button("删除这个频道") { confirmingDelete = true }
                     .buttonStyle(.coss(.destructiveOutline, size: .sm))
                     .confirmationDialog("删除「\(topic.name)」？", isPresented: $confirmingDelete) {
                         Button("删除", role: .destructive) {
@@ -136,25 +134,34 @@ struct TopicInspector: View {
                         }
                         Button("取消", role: .cancel) {}
                     } message: {
-                        Text("会从侧栏移除该频道；已经记进 ~/AI 和长期记忆里的内容都会保留。")
+                        Text("左边就不再有这个频道了。Dou 记下的笔记和记得的事都还在。")
                     }
             }
             .padding(18)
         }
-        .onChange(of: topic) { _, next in
+        // Changed elsewhere: take it, unless Max is in the middle of an edit of his own.
+        .onChange(of: topic) { old, next in
+            guard name == old.name, icon == old.icon, instructions == old.instructions else { return }
             name = next.name
             icon = next.icon
             instructions = next.instructions
-            error = nil
         }
-    }
-
-    private func save() {
-        saving = true
-        error = nil
-        Task {
+        // Edits save themselves a moment after Max stops typing; there is no save button to forget.
+        .task(id: [name, icon, instructions]) {
+            guard dirty, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            saved = false
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            saving = true
             error = await model.updateTopic(id: topic.id, name: name, icon: icon, instructions: instructions)
             saving = false
+            saved = error == nil
+        }
+        // Closed or switched away within that moment: the edit still lands, outside the view's own task.
+        .onDisappear {
+            guard dirty, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let (id, name, icon, instructions) = (topic.id, name, icon, instructions)
+            Task { _ = await model.updateTopic(id: id, name: name, icon: icon, instructions: instructions) }
         }
     }
 }

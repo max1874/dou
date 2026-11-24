@@ -93,6 +93,8 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             }
             when {
                 error != null -> Placeholder("打不开这条笔记", error)
+                // Reconnecting: say so, rather than spin with no reason.
+                client == null -> Placeholder("还没连上 Dou", "连上就会打开。")
                 lines == null -> Placeholder(null)
             }
         }

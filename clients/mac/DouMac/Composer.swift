@@ -21,12 +21,6 @@ struct Composer: View {
             StatusLine()
 
             HStack(alignment: .bottom, spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.sub)
-                    .frame(width: 32, height: 32)
-                    .accessibilityHidden(true)
-
                 MessageField(text: $text, fontSize: fieldSize, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
@@ -49,7 +43,8 @@ struct Composer: View {
                 .disabled(!canSend)
                 .accessibilityLabel("发送")
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
             .padding(.vertical, 6)
             .background(.composer, in: .rect(cornerRadius: 23, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(.line, lineWidth: 0.75))

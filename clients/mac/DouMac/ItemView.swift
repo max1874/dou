@@ -198,7 +198,10 @@ private struct MessageImageThumbnail: View {
 }
 
 private struct Reply: View {
+    @Environment(Model.self) private var model
     let item: Item
+    /// Sent again: the new attempt is its own message below, so the button goes away.
+    @State private var retried = false
     @State private var copied = false
     @State private var showingSources = false
 
@@ -213,9 +216,18 @@ private struct Reply: View {
             case .done, .stopped, .unfinished:
                 if !item.steps.isEmpty { StepsFold(item: item) }
                 if item.status == .unfinished {
-                    Label("未完成：\(item.text)", systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(.dangerFg)
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Label("未完成：\(item.text)", systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.dangerFg)
+                        if item.retryable && !retried {
+                            Button("再试一次") {
+                                retried = true
+                                Task { if !(await model.send(item.prompt, topic: item.topic)) { retried = false } }
+                            }
+                            .buttonStyle(LinkLike())
+                        }
+                    }
                 } else if !item.text.isEmpty {
                     ReplyText(text: item.text)
                 }
@@ -498,10 +510,15 @@ private struct QuoteBlock: View {
 private struct ChangeCard: View {
     @Environment(Model.self) private var model
     let item: Item
+    @State private var confirmsUndo = false
+
+    private var files: String { item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、") }
+    // The agent words an undone change's commit "已撤销，提交 …".
+    private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Label("改了 " + item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"), systemImage: "pencil")
+            Label(undone ? "已撤销对 \(files) 的改动" : "改了 " + files, systemImage: undone ? "arrow.uturn.backward" : "pencil")
                 .labelStyle(QuietLabel())
                 .lineLimit(1)
                 .help(item.commit)
@@ -520,8 +537,13 @@ private struct ChangeCard: View {
                 .fixedSize()
             }
             if item.undoable {
-                Button("撤销") { Task { await model.undo(item) } }
+                Button("撤销") { confirmsUndo = true }
                     .buttonStyle(LinkLike())
+                    .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
+                        Button("撤销", role: .destructive) { Task { await model.undo(item) } }
+                    } message: {
+                        Text("\(files) 会回到 Dou 改之前的样子。")
+                    }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

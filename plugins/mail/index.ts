@@ -29,7 +29,7 @@ function bool(value: unknown): boolean {
 
 export const mailPlugin: DouPlugin<MailPluginConfig> = {
   name: "mail",
-  description: "Multi-account email reader, drafter, and guarded sender (Gmail API OAuth2 + IMAP/SMTP)",
+  description: "读、搜、总结你的邮件，起草回复；发出去之前一定先问你",
   defaultEnabled: true,
   configSchema: {
     type: "object",

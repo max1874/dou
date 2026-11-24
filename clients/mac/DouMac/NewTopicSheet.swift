@@ -19,8 +19,8 @@ struct NewTopicSheet: View {
             HStack(spacing: 12) {
                 TopicBadge(icon: icon, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("新建 Topic").font(.system(size: 15, weight: .semibold))
-                    Text("在同一个 Dou 上开一个固定话题频道，记忆与 ~/AI 互通。").font(.system(size: 12)).foregroundStyle(.sub)
+                    Text("新建频道").font(.system(size: 15, weight: .semibold))
+                    Text("把一类事放在一起说，比如邮件。还是同一个 Dou。").font(.system(size: 12)).foregroundStyle(.sub)
                 }
             }
 
@@ -53,7 +53,7 @@ struct NewTopicSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("专属指令（可选）").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
+                Text("Dou 在这里要注意什么（可不填）").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
                 TextEditor(text: $instructions)
                     .font(.system(size: 12.5))
                     .scrollContentBackground(.hidden)

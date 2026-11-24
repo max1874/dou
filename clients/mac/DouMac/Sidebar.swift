@@ -48,8 +48,8 @@ struct Sidebar: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("新建 Topic")
-            .accessibilityLabel("新建 Topic")
+            .help("新建频道")
+            .accessibilityLabel("新建频道")
 
             Spacer(minLength: 0)
 

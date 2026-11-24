@@ -65,24 +65,22 @@ private struct TaskView: View {
                     }
                 } header: {
                     Text("改了的笔记")
-                } footer: {
-                    if !item.commit.isEmpty { Text(item.commit) }
                 }
             }
             if !item.citations.isEmpty {
-                Section("引用") {
+                Section("出处") {
                     ForEach(item.citations) { citation in
                         NavigationLink(value: NoteReference(path: citation.path, line: citation.line)) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: "\(citation.path):\(citation.line)").font(.subheadline)
-                                Text(citation.quote).font(.footnote).foregroundStyle(.secondary)
+                                Text(Markdown.plainSummary(citation.quote)).font(.subheadline).lineLimit(3)
+                                Text("来自你的笔记 · \(citation.path.fileName) · 第 \(citation.line) 行").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
         }
-        .navigationTitle("任务 #\(item.task ?? 0)")
+        .navigationTitle(item.prompt.split(separator: "\n").first.map(String.init) ?? "")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

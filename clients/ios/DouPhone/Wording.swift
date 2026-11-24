@@ -18,7 +18,7 @@ extension Item {
     var lookups: String {
         let count = stepCounts
         guard let took else { return count }
-        return count + " · " + (took / 1000).formatted(.number.precision(.fractionLength(1))) + " s"
+        return count + " · " + (took / 1000).formatted(.number.precision(.fractionLength(1))) + " 秒"
     }
 }
 

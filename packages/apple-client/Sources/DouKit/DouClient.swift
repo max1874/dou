@@ -213,7 +213,9 @@ public struct DouClient: Sendable {
 extension DouError {
     init(status: Int, body: Data) {
         let reason = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]
-        self.init(message: status == 401 ? "Dou 不认这个口令。" : reason ?? "Dou 回了 \(status)。")
+        // Shown to Max as is: the service words its refusals in Chinese; a bare status code would mean nothing to him.
+        self.init(message: status == 401 ? "这台设备的配对失效了，到主 Mac 上重新配对。"
+            : status >= 500 ? "Dou 那边出错了，过会儿再试。" : reason ?? "Dou 没能做到这件事。")
     }
 }
 

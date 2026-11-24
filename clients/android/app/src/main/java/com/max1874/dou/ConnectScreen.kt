@@ -1,5 +1,10 @@
 package com.max1874.dou
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -26,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,8 +71,7 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
     val clipboard = LocalClipboard.current
 
     // Saves the account only once the service answers with it, so a typo is caught here rather than in the conversation.
-    fun check(account: () -> Account) {
-        if (checking) return
+    fun attempt(account: () -> Account) {
         checking = true
         scope.launch {
             try {
@@ -80,6 +86,27 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
             } finally {
                 checking = false
             }
+        }
+    }
+
+    // Android 17 keeps the home network, where Dou is, closed until this is granted; it is asked for at the moment it is
+    // needed, and the attempt goes on either way (a refusal then says where to turn it on).
+    val context = LocalContext.current
+    var waiting by remember { mutableStateOf<(() -> Account)?>(null) }
+    val localNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        LocalNetwork.allowed = granted
+        waiting?.let(::attempt)
+        waiting = null
+    }
+
+    fun check(account: () -> Account) {
+        if (checking || waiting != null) return
+        if (Build.VERSION.SDK_INT >= 37 &&
+            context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            waiting = account
+            localNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else {
+            attempt(account)
         }
     }
 
@@ -103,7 +130,7 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Mac mini 上的 Dou", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("主 Mac 上的 Dou", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it },
@@ -128,7 +155,7 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
             )
             val message = error
             Text(
-                message ?: "在 Mac mini 的 Dou 里选「连接手机…」，用手机相机扫出现的码，或者粘贴拷贝的链接。它只存在这台手机上，用系统密钥库加密。",
+                message ?: "在主 Mac 的 Dou 菜单里选「连接手机…」，用手机相机扫出现的码，或者粘贴拷贝的链接。它只存在这台手机上，用系统密钥库加密。",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (message != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -157,7 +184,7 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "地址和口令在 Mac mini 上 Dou 状态目录的 app.json 里。",
+                    "扫码最省事：在主 Mac 的 Dou 菜单里选「连接手机…」。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -174,11 +201,26 @@ fun ConnectScreen(current: Account?, connect: (Account) -> Unit, back: (() -> Un
                 }
             }
             if (forget != null) {
+                var forgetting by remember { mutableStateOf(false) }
                 TextButton(
-                    onClick = forget,
+                    onClick = { forgetting = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("忘记这个 Dou") }
+                ) { Text("忘记 Dou") }
+                if (forgetting) {
+                    AlertDialog(
+                        onDismissRequest = { forgetting = false },
+                        title = { Text("忘记 Dou？") },
+                        text = { Text("之后要在主 Mac 上重新扫码才能再连上。") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                forgetting = false
+                                forget()
+                            }) { Text("忘记", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { forgetting = false }) { Text("取消") } },
+                    )
+                }
             }
         }
     }

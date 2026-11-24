@@ -12,7 +12,7 @@ struct ScheduleView: View {
             if let schedule = conversation.schedule {
                 Group {
                     if !schedule.sends {
-                        Label("这个 Dou 的飞书没开，到点的「发」不会发出去。", systemImage: "bell.slash")
+                        Label("Dou 的飞书没开，到点的提醒发不出去。", systemImage: "bell.slash")
                             .font(.dou(13))
                             .foregroundStyle(Color.sub)
                     }

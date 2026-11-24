@@ -27,13 +27,13 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 - `GET /v1/note?path=<path>` → `{ path, text }`, a whole note, for showing a cited line in place. Only Markdown and text notes inside the workspace, the same paths the agent's tools may read.
 - A refused request answers `{ error }` with status 400 (401 without the token, 404 for an unknown route).
 
-An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, took, images }`.
+An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, retryable, took, images }`.
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
 - `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message that was sent or a warning about the schedule note (entrance `schedule`), or a job paused, resumed or deleted from an app (entrance `app`).
 - `entrance` is where it came from: `app`, `feishu`, `terminal` or `schedule`.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.
-- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git; `events` what the changes did, as event lines ("已加定时任务 · 每月 5 日 08:00 · …"); `undoable` whether the changes can still be undone; `took` the last attempt's milliseconds, or null; `images` the names of the images sent with the message; `links` `{ url, title }`, the web pages the answer cites; `quote` the Feishu message this one replies to, `{ from: "dou" | "user", text, images }` (its images lead `images`), or null. Steps of the model's own web search are named 搜索, 打开 and 查找.
+- `text` is the reply so far, or the reason it did not finish; `steps` the tool steps of the current attempt (`{ name, subject }`); `citations` `{ path, line, quote }`; `changes` the notes it changed; `commit` what became of them in git; `events` what the changes did, as event lines ("已加定时任务 · 每月 5 日 08:00 · …"); `undoable` whether the changes can still be undone; `retryable` whether sending the same words again is safe (it stopped before changing or sending anything, and had no images or quote); `took` the last attempt's milliseconds, or null; `images` the names of the images sent with the message; `links` `{ url, title }`, the web pages the answer cites; `quote` the Feishu message this one replies to, `{ from: "dou" | "user", text, images }` (its images lead `images`), or null. Steps of the model's own web search are named 搜索, 打开 and 查找.
 
 ## Look
 

@@ -79,10 +79,13 @@ const item = (task: Task) => ({
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
   links: task.links ?? [], quote: task.quote ?? null,
+  // Sending the words again is safe only when nothing happened yet and the words are all there was; a schedule reruns itself.
+  retryable: task.status === "未完成" && !task.changes.length && !task.effects?.length && !task.images?.length && !task.quote
+    && !task.origin?.startsWith("s-"),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance, topic: topic ?? null,
-  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
+  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [],
   links: [], quote: null,
 });
 const archivedItem = (entry: Said & { id: string }) => {
@@ -94,7 +97,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: null, kind, at: entry.at, prompt: kind === "notice" ? "" : entry.prompt,
     status: "已完成", text: entry.reply, entrance, topic: entry.topic ?? null,
-    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
+    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [],
     links: [], quote: null,
   };
 };

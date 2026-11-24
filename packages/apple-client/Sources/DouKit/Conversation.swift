@@ -161,20 +161,25 @@ public final class Conversation {
         if let accounts = try? await client.mailAccounts() { mailAccounts = accounts }
     }
 
+    /// Every 频道 at once, as the phones show the conversation; `nil` is Dou's main thread alone.
+    public static let everywhere = "*"
+
     public func hasMoreHistory(in topic: String?) -> Bool {
         !exhaustedTopics.contains(topic ?? "")
     }
 
-    /// Loads the next older page of archived conversation entries before the earliest loaded item in `topic`.
+    /// Loads the next older page of archived conversation entries before the earliest loaded item in `topic` (or in all of
+    /// them, for `everywhere`).
     @discardableResult
     public func loadOlder(in topic: String?) async -> Int {
         let key = topic ?? ""
         guard let client, !loadingOlder, !exhaustedTopics.contains(key) else { return 0 }
-        let earliest = items.first { $0.topic == topic }?.at
+        let everywhere = key == Self.everywhere
+        let earliest = (everywhere ? items.first : items.first { $0.topic == topic })?.at
         loadingOlder = true
         defer { loadingOlder = false }
         do {
-            let page = try await client.history(before: earliest, topic: key, limit: 30)
+            let page = try await client.history(before: earliest, topic: everywhere ? nil : key, limit: 30)
             historyDays = page.days
             let existingIds = Set(items.map(\.id))
             let fresh = page.items.filter { !existingIds.contains($0.id) }

@@ -52,9 +52,10 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
         return Base64.decode(url.substring(comma + 1), Base64.DEFAULT)
     }
 
-    /** Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events. */
-    suspend fun send(text: String): String? =
-        transport.call("POST", "/v1/messages", JSONObject().put("text", text)).let { if (it.isNull("reply")) null else it.getString("reply") }
+    /** Sends a message; it becomes a task, whose progress arrives as events. */
+    suspend fun send(text: String, topic: String? = null) {
+        transport.call("POST", "/v1/messages", JSONObject().put("text", text).apply { if (topic != null) put("topic", topic) })
+    }
 
     suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
 
@@ -74,6 +75,7 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
             "item" -> Event.Changed(Item.from(data))
             "text" -> Event.Text(data.getInt("task"), data.getString("text"))
             "schedule" -> Event.Jobs(Schedule.from(data))
+            "remove" -> Event.Removed(data.getString("id"))
             else -> null
         }
     }
@@ -164,9 +166,12 @@ private class Direct(private val address: String, private val token: String) : T
 }
 
 /** A refused request, worded from its status and the service's `error`. */
-fun refusal(status: Int, body: JSONObject?) = DouError(
-    if (status == 401) "Dou 不认这个口令。" else body?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Dou 回了 $status。",
-)
+fun refusal(status: Int, body: JSONObject?) = when {
+    status == 401 -> DouError("这台设备的配对失效了，到主 Mac 上重新配对。", unpaired = true)
+    status >= 500 -> DouError("Dou 那边出错了，过会儿再试。")
+    // The service words its refusals in Chinese; a bare status code would mean nothing to Max.
+    else -> DouError(body?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Dou 没能做到这件事。")
+}
 
 /**
  * Whether Android lets the app reach the home network, where Dou is: from Android 17 an app targeting it needs
@@ -187,5 +192,5 @@ fun Throwable.reason(): String = when (this) {
     is ConnectException, is NoRouteToHostException -> "这个地址连不上。"
     is JSONException -> "Dou 回的内容看不懂。"
     is IOException -> "网络断了。"
-    else -> message ?: toString()
+    else -> "出了点问题，没能做到。"
 }

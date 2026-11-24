@@ -22,8 +22,8 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         data object Connecting : Connection
         data object Online : Connection
 
-        /** Why the last attempt failed; another follows on its own. */
-        data class Offline(val reason: String) : Connection
+        /** Why the last attempt failed; another follows on its own, unless the pairing was refused ([unpaired]). */
+        data class Offline(val reason: String, val unpaired: Boolean = false) : Connection
     }
 
     /** Oldest first, as the service sends them. */
@@ -112,7 +112,14 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                 } catch (error: Exception) {
                     // A cancelled loop stops here; any other failure, even one shaped as a cancellation, waits and retries.
                     ensureActive()
-                    connection = Connection.Offline(error.reason())
+                    val unpaired = error is DouError && error.unpaired
+                    connection = Connection.Offline(error.reason(), unpaired)
+                    // A refused pairing stays refused: stop, and let the status line lead to pairing again.
+                    if (unpaired) {
+                        client = null
+                        loop = null
+                        return@launch
+                    }
                 }
                 client = null
                 delay(wait)
@@ -138,11 +145,11 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                 if (index >= 0) items[index] = items[index].let { it.copy(text = it.text + event.text) }
             }
             is Event.Jobs -> schedule = event.schedule
+            is Event.Removed -> items.removeAll { it.id == event.id }
         }
     }
 
-    /** Sends a message; returns a command's reply, or null when the message became a task. */
-    suspend fun send(text: String): String? = (client ?: throw DouError("还没连上 Dou。")).send(text)
+    suspend fun send(text: String, topic: String? = null) = (client ?: throw DouError("还没连上 Dou。")).send(text, topic)
 
     suspend fun stop(item: Item) {
         val task = item.task ?: return

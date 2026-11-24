@@ -1,33 +1,23 @@
 import DouKit
 import SwiftUI
 
-/// The message field, with one line above it for what Dou is doing (work elsewhere, the stop button for the task in the
-/// conversation) or for whatever the last action answered.
+/// The message field, with what Dou is doing above it (work elsewhere, the stop button for the task in the conversation) and,
+/// above that, why the last action failed.
 struct Composer: View {
     @Environment(Conversation.self) private var conversation
-    /// Opens the background tasks, from the status line.
+    /// Opens the background tasks, or the connection while there is none, from the status line.
     let showTasks: () -> Void
+    let showConnection: () -> Void
     @State private var text = ""
-    @State private var line: Line?
-
-    private enum Line {
-        /// A `/command`'s reply, shown here only, never in the conversation.
-        case reply(String)
-        case error(String)
-    }
+    @State private var error: String?
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(spacing: 8) {
-            if let line { lineView(line) } else { statusLine }
+            if let error { errorLine(error) }
+            statusLine
             HStack(alignment: .bottom, spacing: 8) {
-                // The mockup's ＋ has nothing to offer yet, so it is drawn but does nothing.
-                Image(systemName: "plus")
-                    .font(.dou(16, .medium))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 32, height: 32)
-                    .accessibilityHidden(true)
                 TextField("消息", text: $text, prompt: Text("跟 Dou 说").foregroundStyle(Color.faint), axis: .vertical)
                     .font(.dou(16))
                     .lineLimit(1...6)
@@ -41,13 +31,18 @@ struct Composer: View {
                 }
                 .accessibilityLabel("发送")
             }
-            .padding(.horizontal, 8)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
             .padding(.vertical, 6)
             .background(Color.composer, in: .capsule)
             .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 8)
+        // A failure from before the connection came back no longer holds.
+        .onChange(of: conversation.connection) { _, connection in
+            if connection == .online { error = nil }
+        }
     }
 
     /// Nothing at all when Dou is online and idle.
@@ -62,7 +57,7 @@ struct Composer: View {
         if status != nil || current != nil {
             HStack(spacing: 7) {
                 if let status {
-                    Button(action: showTasks) {
+                    Button(action: conversation.connection == .online ? showTasks : showConnection) {
                         HStack(spacing: 7) {
                             Circle().fill(status.0).frame(width: 6.5, height: 6.5)
                             Text(status.1).lineLimit(1)
@@ -91,14 +86,11 @@ struct Composer: View {
         return "Dou \(doing)：\(item.prompt.split(separator: "\n").first.map(String.init) ?? "")\(more)"
     }
 
-    private func lineView(_ line: Line) -> some View {
+    private func errorLine(_ error: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            switch line {
-            case .reply(let reply): Text(reply).foregroundStyle(Color.sub).textSelection(.enabled)
-            case .error(let error): Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
-            }
+            Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
             Spacer(minLength: 8)
-            Button("关闭", systemImage: "xmark") { self.line = nil }
+            Button("关闭", systemImage: "xmark") { self.error = nil }
                 .labelStyle(.iconOnly)
                 .foregroundStyle(Color.sub)
         }
@@ -111,18 +103,19 @@ struct Composer: View {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
         text = ""
-        line = nil
+        error = nil
         do {
-            if let reply = try await conversation.send(message) { line = .reply(reply) }
+            _ = try await conversation.send(message)
         } catch {
-            text = message
-            line = .error(error.localizedDescription)
+            // Give the message back without losing anything typed since.
+            text = text.isEmpty ? message : message + "\n" + text
+            self.error = error.localizedDescription
         }
     }
 
     private func act(_ action: @escaping () async throws -> Void) {
         Task {
-            do { try await action() } catch { line = .error(error.localizedDescription) }
+            do { try await action() } catch { self.error = error.localizedDescription }
         }
     }
 }

@@ -11,6 +11,8 @@ data class Item(
     val task: Int?,
     val kind: Kind,
     val entrance: Entrance,
+    /** The 频道 it was said in, or null for Dou's main thread. */
+    val topic: String?,
     /** Milliseconds since the epoch. */
     val at: Long,
     /** What was asked; empty for a notice. */
@@ -33,6 +35,8 @@ data class Item(
     val events: List<String>,
     /** Whether the changes can still be undone. */
     val undoable: Boolean,
+    /** Whether sending the same words again is safe: the core says so only when nothing was changed or sent yet. */
+    val retryable: Boolean,
     /** How long the last attempt took, in milliseconds. */
     val took: Double?,
     /** Image filenames stored on the service; quoted images lead the list. */
@@ -57,6 +61,7 @@ data class Item(
             task = if (json.isNull("task")) null else json.getInt("task"),
             kind = named(json.getString("kind")),
             entrance = named(json.getString("entrance")),
+            topic = if (json.isNull("topic")) null else json.optString("topic").ifEmpty { null },
             at = json.getLong("at"),
             prompt = json.getString("prompt"),
             status = json.getString("status").let { label ->
@@ -74,6 +79,7 @@ data class Item(
             background = json.getBoolean("background"),
             events = json.getJSONArray("events").strings(),
             undoable = json.getBoolean("undoable"),
+            retryable = json.optBoolean("retryable"),
             took = if (json.isNull("took")) null else json.getDouble("took"),
             images = json.optJSONArray("images")?.strings() ?: emptyList(),
         )
@@ -173,10 +179,13 @@ sealed interface Event {
 
     /** The scheduled jobs, whole, whenever they may have changed. */
     data class Jobs(val schedule: Schedule) : Event
+
+    /** An item that is gone, such as a silent check that found nothing to say. */
+    data class Removed(val id: String) : Event
 }
 
-/** A failure worded for Max, shown as it is. */
-class DouError(message: String) : Exception(message)
+/** A failure worded for Max, shown as it is. [unpaired]: Dou no longer accepts this phone, so retrying cannot help. */
+class DouError(message: String, val unpaired: Boolean = false) : Exception(message)
 
 private inline fun <reified E : Enum<E>> named(name: String): E =
     enumValues<E>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw JSONException("unknown value $name")

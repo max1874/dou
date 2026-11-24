@@ -8,6 +8,9 @@ struct JobInspector: View {
     let sends: Bool
     @State private var error: String?
     @State private var confirmsDelete = false
+    /// 试跑 in flight, then done: a run lands in Feishu, not on this screen, so the button says it went.
+    @State private var trial: Trial?
+    private enum Trial { case running, sent }
 
     var body: some View {
         ScrollView {
@@ -22,8 +25,19 @@ struct JobInspector: View {
                     Spacer()
                     Button("删除") { confirmsDelete = true }
                         .buttonStyle(.coss(.destructiveOutline, size: .sm))
-                    Button("试跑") { act(.run) }
-                        .buttonStyle(.coss(.primary, size: .sm))
+                    Button(trial == .sent ? "已试跑" : "试跑") {
+                        trial = .running
+                        Task {
+                            error = await model.act(on: job, .run)
+                            // Says it went for a moment, then can run again.
+                            trial = error == nil ? .sent : nil
+                            try? await Task.sleep(for: .seconds(3))
+                            trial = nil
+                        }
+                    }
+                    .buttonStyle(.coss(.primary, size: .sm))
+                    .disabled(!sends || trial != nil)
+                    .help(sends ? "现在就跑一次，结果发到飞书" : "Dou 的飞书没开，试跑发不出去")
                 }
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle")
@@ -33,14 +47,8 @@ struct JobInspector: View {
 
                 CossSeparator()
 
-                detailBlock(label: job.sends ? "到点发出" : "到点去做") {
+                detailBlock(label: job.sends ? "到点提醒你（发到飞书）" : "到点交给 Dou 做（回答发到飞书）") {
                     Text(job.text).font(.system(size: 13)).lineSpacing(3.5)
-                }
-                CossSeparator()
-                detailBlock(label: "怎么做") {
-                    Text(job.sends ? "发：原样发到飞书" : "做：交给 Dou 去做，回答发到飞书")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.sub)
                 }
                 CossSeparator()
                 detailBlock(label: "什么时候") {
@@ -75,13 +83,13 @@ struct JobInspector: View {
                 Button {
                     model.inspect(.note(path: scheduleNote, line: job.line))
                 } label: {
-                    Text("~/AI/\(scheduleNote):\(job.line)")
-                        .font(.system(size: 11.5, design: .monospaced))
+                    Text("在笔记里看 · \((scheduleNote as NSString).deletingPathExtension) · 第 \(job.line) 行")
+                        .font(.system(size: 12))
                         .foregroundStyle(.sub)
                 }
                 .buttonStyle(.plain)
 
-                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "这个 Dou 的飞书没开，到点不会发出。"))
+                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "Dou 的飞书没开，到点发不出去。"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.faint)
             }

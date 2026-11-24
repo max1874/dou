@@ -36,6 +36,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var events: [String]
     /// Whether the changes can still be undone.
     public var undoable: Bool
+    /// Whether sending the same words again is safe: the core says so only when nothing was changed or sent yet.
+    public var retryable: Bool
     /// How long the last attempt took, in milliseconds.
     public var took: Double?
     /// Image filenames stored on the service; quoted images lead the array (docs/apps.md).
@@ -48,7 +50,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, took, images
+        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images
     }
 
     public init(from decoder: any Decoder) throws {
@@ -71,6 +73,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         background = try c.decodeIfPresent(Bool.self, forKey: .background) ?? false
         events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
         undoable = try c.decodeIfPresent(Bool.self, forKey: .undoable) ?? false
+        retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
         took = try c.decodeIfPresent(Double.self, forKey: .took)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
     }

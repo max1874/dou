@@ -51,7 +51,7 @@ async function body(request: IncomingMessage) {
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > maxBody) throw new Error("message is too large");
+    if (size > maxBody) throw new Error("这条消息太大了，图片或文字少一些再发");
     chunks.push(chunk);
   }
   // Decoded whole, so a character split between chunks stays intact.
@@ -145,7 +145,12 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   };
   const failed = (error: unknown) => {
     if (error instanceof StateError) fatal(error);
-    return error instanceof NotFound ? { status: 404, body: { error: "not found" } } : { status: 400, body: { error: errorMessage(error) } };
+    if (error instanceof NotFound) return { status: 404, body: { error: "找不到了，可能已经改名或删掉" } };
+    // Apps show this text to Max as is; an internal English message would mean nothing to him.
+    const message = errorMessage(error);
+    if (/\p{Script=Han}/u.test(message)) return { status: 400, body: { error: message } };
+    console.error("Dou app request failed:", message);
+    return { status: 400, body: { error: "Dou 没能做到这件事" } };
   };
 
   async function handle(request: IncomingMessage, response: ServerResponse) {

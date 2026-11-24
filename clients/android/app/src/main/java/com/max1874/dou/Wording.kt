@@ -73,7 +73,6 @@ val String.folder get() = substringBeforeLast('/', "")
 /** The note that holds the scheduled jobs (src/schedule.ts). */
 const val SCHEDULE_NOTE = "定时任务.md"
 
-val Schedule.Job.actionLine get() = if (action == "做") "做：交给 Dou 当一条消息" else "发：原样发到飞书"
 
 /** One run in the job's history, e.g. "11 月 5 日 08:00 · 已发送", noting a test run or a late one. */
 val Schedule.Run.line: String

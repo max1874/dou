@@ -81,7 +81,7 @@ export class Model {
         });
         if (![408, 429].includes(response.status) && response.status < 500) return response;
         await response.body?.cancel();
-        failure = new Error("model endpoint returned HTTP " + response.status);
+        failure = new Error("模型服务一直很忙，过会儿再试");
       } catch (error) {
         if (signal.aborted) throw error;
         failure = error;
@@ -109,7 +109,13 @@ export class Model {
     if (response.status !== 200 || !response.body) {
       // The provider says why it refused; that reason is what the user and the trace need.
       const reason = await response.text().then(text => (JSON.parse(text) as { error?: { message?: string } }).error?.message, () => undefined);
-      throw new Error(`model endpoint returned HTTP ${response.status}${reason ? ": " + reason.slice(0, 300) : ""}`);
+      // This text is the answer Max reads when a task fails, so it says what happened in his words; the provider's own
+      // English reason goes to the log.
+      const status = response.status;
+      if (reason) console.error(`model endpoint refused (${status}): ${reason.slice(0, 300)}`);
+      throw new Error(status === 401 || status === 403 ? "模型服务不认 Dou 的密钥" : status === 402 ? "模型服务的余额用完了"
+        : status === 429 || status >= 500 ? "模型服务一直很忙，过会儿再试"
+        : `模型服务拒绝了这次请求（${status}）`);
     }
     let content = "";
     let reasoning = "";

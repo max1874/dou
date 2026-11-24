@@ -13,6 +13,7 @@ struct ConnectView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var manual: Bool
+    @State private var forgetting = false
     @State private var address = ""
     @State private var token = ""
     @State private var scanning = false
@@ -48,12 +49,12 @@ struct ConnectView: View {
                     .buttonBorderShape(.capsule)
                 }
             } header: {
-                Text("Mac mini 上的 Dou")
+                Text("主 Mac 上的 Dou")
             } footer: {
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
                 } else {
-                    Text("在 Mac mini 的 Dou 里选「连接手机…」，扫出现的码，或者粘贴拷贝的链接。它只存进这台 iPhone 的钥匙串。")
+                    Text("在主 Mac 的 Dou 菜单里选「连接手机…」，扫出现的码，或者粘贴拷贝的链接。它只存进这台 iPhone 的钥匙串。")
                 }
             }
             Section {
@@ -70,14 +71,19 @@ struct ConnectView: View {
                         .disabled(address.isEmpty || token.isEmpty || checking)
                 }
             } footer: {
-                if manual { Text("地址和口令在 Mac mini 上 Dou 状态目录的 app.json 里。") }
+                if manual { Text("扫码最省事：在主 Mac 的 Dou 菜单里选「连接手机…」。") }
             }
             if let forget {
                 Section {
-                    Button("忘记这个 Dou", role: .destructive) {
-                        forget()
-                        dismiss()
-                    }
+                    Button("忘记 Dou", role: .destructive) { forgetting = true }
+                        .confirmationDialog("忘记 Dou？", isPresented: $forgetting, titleVisibility: .visible) {
+                            Button("忘记", role: .destructive) {
+                                forget()
+                                dismiss()
+                            }
+                        } message: {
+                            Text("之后要在主 Mac 上重新扫码才能再连上。")
+                        }
                 }
             }
         }

@@ -49,6 +49,13 @@ struct ConversationView: View {
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // Earlier conversation, from every 频道 as shown here, loads as Max scrolls up to the oldest message, or at once
+            // when what is loaded does not fill the screen.
+            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.minY < 80 } action: { _, atTop in
+                if atTop, conversation.hasMoreHistory(in: Conversation.everywhere), !conversation.loadingOlder {
+                    Task { await conversation.loadOlder(in: Conversation.everywhere) }
+                }
+            }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { Color.canvas.ignoresSafeArea() }
             .overlay(alignment: .top) {
@@ -66,7 +73,7 @@ struct ConversationView: View {
                 .allowsHitTesting(false)
             }
             .overlay { placeholder }
-            .safeAreaBar(edge: .bottom) { Composer { sheet = .tasks } }
+            .safeAreaBar(edge: .bottom) { Composer(showTasks: { sheet = .tasks }, showConnection: { sheet = .account }) }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -88,7 +95,8 @@ struct ConversationView: View {
     @ViewBuilder private var placeholder: some View {
         if conversation.items.isEmpty {
             switch conversation.connection {
-            case .connecting: ProgressView()
+            // Why it is not connected sits above the composer; saying it here too would be twice.
+            case .connecting, .offline: ProgressView()
             case .online:
                 // An empty conversation is the one place Dou's portrait shows large.
                 VStack(spacing: 0) {
@@ -96,18 +104,15 @@ struct ConversationView: View {
                     Text("Dou").font(.dou(20, .semibold)).foregroundStyle(Color.ink).padding(.top, 14)
                     Text("跟 Dou 说点什么，或者让它记下来。").font(.dou(14)).foregroundStyle(Color.sub).padding(.top, 6)
                 }
-            case .offline:
-                // The reason sits above the composer, with the other errors.
-                ContentUnavailableView("连不上 Dou", systemImage: "wifi.exclamationmark", description: Text("正在重连。"))
             }
         }
     }
 
     private var status: String {
         switch conversation.connection {
-        case .connecting: "连接中…"
-        case .online: (conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书未开") + (conversation.client?.relayed == true ? " · 经中转" : "")
-        case .offline: "离线 · 正在重连"
+        case .connecting: "正在连接…"
+        case .online: conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书没开"
+        case .offline: "连不上 · 正在重连"
         }
     }
 

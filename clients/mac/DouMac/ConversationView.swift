@@ -209,24 +209,10 @@ private struct LocalLineView: View {
     let line: LocalLine
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: line.isError ? "exclamationmark.circle" : "terminal")
-                .font(.system(size: 12))
-                .foregroundStyle(line.isError ? .dangerFg : .sub)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                if let command = line.command {
-                    Text(command).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.sub)
-                }
-                Text(line.text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(line.isError ? .dangerFg : .ink)
-                    .textSelection(.enabled)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(line.isError ? .danger.opacity(0.06) : .frameBg, in: .rect(cornerRadius: 10, style: .continuous))
+        Label(line.text, systemImage: "exclamationmark.circle")
+            .font(.system(size: 13))
+            .foregroundStyle(.dangerFg)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

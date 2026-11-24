@@ -14,17 +14,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,20 +43,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** What the last action answered, shown above the composer: a `/command`'s reply (never in the conversation) or an error. */
-data class Line(val text: String, val error: Boolean)
-
-/** Runs the conversation screen's actions and keeps the line their failures leave above the composer. */
+/** Runs the conversation screen's actions and keeps why the last one failed, shown above the composer. */
 class Feedback(private val scope: CoroutineScope) {
-    var line by mutableStateOf<Line?>(null)
+    var error by mutableStateOf<String?>(null)
 
-    fun run(action: suspend () -> Unit) = scope.launch {
+    /** Runs [action], saying why it failed; [failed] gives the pressed button back. */
+    fun run(failed: () -> Unit = {}, action: suspend () -> Unit) = scope.launch {
         try {
             action()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            line = Line(error.reason(), error = true)
+            this@Feedback.error = error.reason()
+            failed()
         }
     }
 }
@@ -66,7 +65,7 @@ class Feedback(private val scope: CoroutineScope) {
  * conversation) or for the last action's answer. [showTasks] opens the background tasks from that line.
  */
 @Composable
-fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit, modifier: Modifier = Modifier) {
+fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit, showConnection: () -> Unit, modifier: Modifier = Modifier) {
     var text by rememberSaveable { mutableStateOf("") }
     val colors = Dou.colors
 
@@ -74,20 +73,25 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
         val message = text.trim()
         if (message.isEmpty() || conversation.client == null) return
         text = ""
-        feedback.line = null
+        feedback.error = null
         feedback.run {
             try {
-                conversation.send(message)?.let { feedback.line = Line(it, error = false) }
+                conversation.send(message)
             } catch (error: Exception) {
-                if (error !is CancellationException) text = message
+                // Give the message back without losing anything typed since.
+                if (error !is CancellationException) text = if (text.isEmpty()) message else message + "\n" + text
                 throw error
             }
         }
     }
 
     Column(modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val shown = feedback.line
-        if (shown != null) LineView(shown) { feedback.line = null } else StatusLine(conversation, feedback, showTasks)
+        // A failure from before the connection came back no longer holds.
+        LaunchedEffect(conversation.connection) {
+            if (conversation.connection == Conversation.Connection.Online) feedback.error = null
+        }
+        feedback.error?.let { ErrorLine(it) { feedback.error = null } }
+        StatusLine(conversation, feedback, showTasks, showConnection)
         val canSend = text.isNotBlank() && conversation.client != null
         val shape = RoundedCornerShape(24.dp)
         Row(
@@ -95,15 +99,11 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
                 .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
                 .background(colors.field, shape)
                 .border(0.5.dp, colors.line.copy(alpha = 0.7f), shape)
-                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val fieldStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 20.sp)
-            // The mockup's ＋ has nothing behind it yet, so it is drawn and does nothing.
-            Box(Modifier.padding(bottom = 5.dp).size(22.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = colors.sub, modifier = Modifier.size(18.dp))
-            }
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
@@ -136,7 +136,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
 
 /** The connection when it is not up, or work running outside this conversation; nothing when Dou is idle. */
 @Composable
-private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit) {
+private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit, showConnection: () -> Unit) {
     val colors = Dou.colors
     val current = conversation.current
     val elsewhere = conversation.items.filter { it.isActive && it.id != current?.id }
@@ -148,8 +148,14 @@ private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks
     if (status == null && current == null) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         if (status != null) {
+            // Offline, the line reconnects now instead of waiting out the retry; a refused pairing leads to pairing again.
+            val tap = when (val connection = conversation.connection) {
+                Conversation.Connection.Online -> showTasks
+                is Conversation.Connection.Offline -> if (connection.unpaired) showConnection else conversation::retry
+                Conversation.Connection.Connecting -> conversation::retry
+            }
             Row(
-                Modifier.weight(1f).clickable(role = Role.Button, onClick = showTasks),
+                Modifier.weight(1f).clickable(role = Role.Button, onClick = tap),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
@@ -159,7 +165,13 @@ private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks
         } else {
             Box(Modifier.weight(1f))
         }
-        current?.let { item -> Pill("停止", icon = R.drawable.ic_stop) { feedback.run { conversation.stop(item) } } }
+        current?.let { item ->
+            var stopping by remember(item.id) { mutableStateOf(false) }
+            Pill(if (stopping) "正在停止" else "停止", icon = R.drawable.ic_stop, enabled = !stopping) {
+                stopping = true
+                feedback.run({ stopping = false }) { conversation.stop(item) }
+            }
+        }
     }
 }
 
@@ -170,16 +182,10 @@ private fun describe(item: Item, count: Int): String {
 }
 
 @Composable
-private fun LineView(line: Line, close: () -> Unit) {
+private fun ErrorLine(text: String, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            if (line.error) {
-                Notice(R.drawable.ic_error, line.text, MaterialTheme.colorScheme.error)
-            } else {
-                SelectionContainer {
-                    Text(line.text, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub)
-                }
-            }
+            Notice(R.drawable.ic_error, text, MaterialTheme.colorScheme.error)
         }
         IconButton(onClick = close) {
             Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Dou.colors.sub, modifier = Modifier.size(18.dp))

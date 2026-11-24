@@ -37,6 +37,16 @@ This section is the **current visual source of truth**; it supersedes the sideba
 - **Phones** (`0cd4908` iPhone, `b1b1ff3` Android): no title; Dou's face in the top-left holds the connection and the background tasks, the schedule sits top-right; the same status line above the composer, quoted sources and quiet change lines; dark surfaces `#161616` on every platform.
 - Max's reply after seeing the shipped Mac app and site was "ok", taken as the go-ahead for the phones rather than an explicit visual verdict (2026-11-24).
 
+## Complexity stays with the system (Max, 2026-11-24)
+
+Max's principle: "复杂应该留给我们系统，不要留给用户，用户体验至高无上", with eight tests: what the system can decide is not left to the user; what is useless right now does not appear; what can be done for the user is done; the same thing is the same everywhere; a press answers and can be taken back; nothing interrupts what the user is doing; frequent things are easy and things that lose data are hard to hit; the interface explains itself. The audit applied them on every platform:
+
+- **No save, refresh or re-detect buttons.** A Topic's settings save themselves (700 ms after typing stops, "已保存" shown); lists refresh on their own; a local Dou or a pairing is found by polling every 3 s.
+- **Nothing that has nothing to say.** No ＋ in the composer (it did nothing), no internal ids, counts, provider badges or capability lists; the schedule filter shows only when something is paused; "已加载全部历史记录" never shows.
+- **One word per thing.** A Topic is a 频道 on every screen; the primary Mac is 主 Mac (never "Mac mini" or "Host"); a job either 提醒你 or is 交给 Dou 做.
+- **Failures are said in Max's words and can be retried.** Model, network and API errors map to plain Chinese at the boundary that knows the cause; an unfinished task offers 再试一次; a failed send puts the draft back.
+- **Losing things asks first.** 撤销 a change, 忘记 Dou, 断开与主 Mac 的连接 and 删除这个频道 each confirm once; an undone change reads "已撤销对 X 的改动".
+
 ## coss.com/ui Design System, Option A Restraint, Full History & Typography (Max, 2026-11-24)
 
 This section was the visual source of truth until direction C and supersedes the 2026-11-19 surface palette, outlined-citation-border, and sidebar-schedule rules above (while retaining the three-pane split, no avatars in the conversation, user-only message bubble, and inspector structure).

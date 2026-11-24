@@ -64,7 +64,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
                                 menu = false
                                 push(Route.Tasks)
                             })
-                            DropdownMenuItem(text = { Text("连接设置") }, onClick = {
+                            DropdownMenuItem(text = { Text("连接") }, onClick = {
                                 menu = false
                                 push(Route.Settings)
                             })
@@ -84,9 +84,14 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             Box(Modifier.weight(1f)) {
-                Messages(conversation, { item -> feedback.run { conversation.undo(item) } }, open)
+                Messages(
+                    conversation,
+                    { item, failed -> feedback.run(failed) { conversation.undo(item) } },
+                    { item, failed -> feedback.run(failed) { conversation.send(item.prompt, item.topic) } },
+                    open,
+                )
                 if (conversation.items.isEmpty()) {
-                    when (conversation.connection) {
+                    when (val connection = conversation.connection) {
                         Conversation.Connection.Connecting -> Placeholder(null)
                         // An empty conversation is the one place Dou's portrait shows large.
                         Conversation.Connection.Online -> Column(
@@ -99,17 +104,17 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
                             Text("跟 Dou 说点什么，或者让它记下来。", style = MaterialTheme.typography.bodyMedium, color = colors.sub, modifier = Modifier.padding(top = 6.dp))
                         }
                         // The reason sits above the composer, with the other errors.
-                        is Conversation.Connection.Offline -> Placeholder("连不上 Dou", "正在重连。")
+                        is Conversation.Connection.Offline -> Placeholder("连不上 Dou", if (connection.unpaired) "到主 Mac 上重新配对。" else "正在重连。")
                     }
                 }
             }
-            Composer(conversation, feedback, { push(Route.Tasks) }, Modifier.navigationBarsPadding().imePadding())
+            Composer(conversation, feedback, { push(Route.Tasks) }, { push(Route.Settings) }, Modifier.navigationBarsPadding().imePadding())
         }
     }
 }
 
 @Composable
-private fun Messages(conversation: Conversation, undo: (Item) -> Unit, open: (NoteReference) -> Unit) {
+private fun Messages(conversation: Conversation, undo: (Item, () -> Unit) -> Unit, retry: (Item, () -> Unit) -> Unit, open: (NoteReference) -> Unit) {
     // Reversed, so the newest item sits at the bottom and a reply growing there pushes older ones up instead of running
     // off screen.
     val state = rememberLazyListState()
@@ -126,14 +131,14 @@ private fun Messages(conversation: Conversation, undo: (Item) -> Unit, open: (No
         modifier = Modifier.fillMaxSize(),
     ) {
         items(conversation.items.asReversed(), key = { it.id }) { item ->
-            ItemView(item, undo, open) { conversation.imageBytes(it) }
+            ItemView(item, undo, open, retry) { conversation.imageBytes(it) }
         }
     }
 }
 
-private fun status(conversation: Conversation) = when (conversation.connection) {
-    Conversation.Connection.Connecting -> "连接中…"
+private fun status(conversation: Conversation) = when (val connection = conversation.connection) {
+    Conversation.Connection.Connecting -> "正在连接…"
     Conversation.Connection.Online ->
-        (if (conversation.feishu) "在线 · 飞书已开" else "在线 · 飞书未开") + if (conversation.client?.relayed == true) " · 经中转" else ""
-    is Conversation.Connection.Offline -> "离线 · 正在重连"
+        if (conversation.feishu) "在线 · 飞书已开" else "在线 · 飞书没开"
+    is Conversation.Connection.Offline -> if (connection.unpaired) "配对失效" else "连不上 · 正在重连"
 }

@@ -44,7 +44,6 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        @Bindable var model = model
         VStack(spacing: 0) {
             Bar {
                 Text("聊天记录").douFont(15, weight: .semibold)
@@ -55,20 +54,6 @@ struct HistoryView: View {
                         .monospacedDigit()
                 }
                 Spacer()
-                Button {
-                    Task { await reload() }
-                } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .disabled(loading)
-                .help("刷新聊天记录")
-
-                Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing").font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
             }
             CossSeparator()
 
@@ -78,7 +63,7 @@ struct HistoryView: View {
                     if !model.conversation.topics.isEmpty {
                         Menu {
                             Button("全部频道") { selectedTopic = nil }
-                            Button("Dou 主线") { selectedTopic = "" }
+                            Button("Dou") { selectedTopic = "" }
                             Divider()
                             ForEach(model.conversation.topics) { topic in
                                 Button(topic.name) { selectedTopic = topic.id }
@@ -175,11 +160,13 @@ struct HistoryView: View {
         .onChange(of: query) { _, _ in scheduleReload() }
         .onChange(of: selectedDay) { _, _ in Task { await reload() } }
         .onChange(of: selectedTopic) { _, _ in Task { await reload() } }
+        // Anything said, answered or undone meanwhile shows up here by itself.
+        .onChange(of: model.conversation.items.map { "\($0.id) \($0.status) \($0.commit)" }) { _, _ in scheduleReload() }
     }
 
     private var topicLabel: String {
         guard let selectedTopic else { return "全部频道" }
-        if selectedTopic.isEmpty { return "Dou 主线" }
+        if selectedTopic.isEmpty { return "Dou" }
         return model.conversation.topics.first { $0.id == selectedTopic }?.name ?? selectedTopic
     }
 

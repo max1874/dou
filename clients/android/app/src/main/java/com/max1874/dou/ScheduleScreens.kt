@@ -49,13 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The jobs in 定时任务.md, kept current by the conversation's stream; each opens its routine sheet. */
@@ -67,7 +67,7 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
                 if (!schedule.sends) {
                     item {
                         ListItem(
-                            headlineContent = { Text("这个 Dou 的飞书没开，到点的「发」不会发出去。") },
+                            headlineContent = { Text("Dou 的飞书没开，到点的提醒发不出去。") },
                             leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) },
                         )
                     }
@@ -117,16 +117,27 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
     val scope = rememberCoroutineScope()
     var error by remember(key) { mutableStateOf<String?>(null) }
     var deleting by remember(key) { mutableStateOf(false) }
+    // The switch follows the tap at once, not the round trip; 试跑 lands in Feishu, so its button says it went.
+    var enabling by remember(key, job.paused) { mutableStateOf<Boolean?>(null) }
+    var trial by remember(key) { mutableStateOf<String?>(null) }
 
     fun act(action: JobAction) {
         error = null
         scope.launch {
             try {
                 conversation.act(job, action)
+                if (action == JobAction.RUN) {
+                    // Says it went for a moment, then can run again.
+                    trial = "已试跑"
+                    delay(3_000)
+                    trial = null
+                }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
                 error = failure.reason()
+                enabling = null
+                if (action == JobAction.RUN) trial = null
             }
         }
     }
@@ -153,19 +164,24 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Switch(
-                        checked = !job.paused,
-                        onCheckedChange = { act(if (it) JobAction.RESUME else JobAction.PAUSE) },
+                        checked = enabling ?: !job.paused,
+                        onCheckedChange = {
+                            enabling = it
+                            act(if (it) JobAction.RESUME else JobAction.PAUSE)
+                        },
                         colors = SwitchDefaults.colors(
                             checkedTrackColor = colors.ok, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
                         ),
                     )
                     Text("启用", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Pill("删除") { deleting = true }
-                    Pill("试跑", primary = true) { act(JobAction.RUN) }
+                    Pill(trial ?: "试跑", primary = true, enabled = schedule.sends && trial == null) {
+                        trial = "正在试跑"
+                        act(JobAction.RUN)
+                    }
                 }
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                Labeled(if (job.action == "做") "到点去做" else "到点发出") { Text(job.text) }
-                Labeled("怎么做") { Text(job.actionLine) }
+                Labeled(if (job.action == "做") "到点交给 Dou 做（回答发到飞书）" else "到点提醒你（发到飞书）") { Text(job.text) }
                 Labeled("什么时候") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(12.dp))
@@ -189,13 +205,13 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                     }
                 }
                 Text(
-                    "写在 ~/AI/$SCHEDULE_NOTE 第 ${job.line} 行",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    "在笔记里看 · ${SCHEDULE_NOTE.substringBeforeLast('.')} · 第 ${job.line} 行",
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.sub,
                     modifier = Modifier.clickable { open(NoteReference(SCHEDULE_NOTE, job.line)) },
                 )
                 Text(
-                    if (schedule.sends) "内容和时间跟 Dou 说一声就能改。" else "内容和时间跟 Dou 说一声就能改。这个 Dou 的飞书没开，到点不会发出。",
+                    if (schedule.sends) "内容和时间跟 Dou 说一声就能改。" else "内容和时间跟 Dou 说一声就能改。Dou 的飞书没开，到点发不出去。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                 )

@@ -4,36 +4,15 @@ import SwiftUI
 /// Installed Dou plugins and their live runtime status: single clean flat cards, no nested frames.
 struct PluginsView: View {
     @Environment(Model.self) private var model
-    @State private var refreshing = false
 
     var body: some View {
-        @Bindable var model = model
         let plugins = model.conversation.plugins
         let accounts = model.conversation.mailAccounts
 
         VStack(spacing: 0) {
             Bar {
                 Text("插件").douFont(15, weight: .semibold)
-                Text("共 \(plugins.count) 个").douFont(12.5).foregroundStyle(.faint)
                 Spacer()
-                Button {
-                    refreshing = true
-                    Task {
-                        await model.conversation.refreshPlugins()
-                        refreshing = false
-                    }
-                } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .disabled(refreshing)
-                .help("刷新插件状态")
-
-                Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing").font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
             }
             CossSeparator()
 
@@ -41,7 +20,7 @@ struct PluginsView: View {
                 CossEmpty(
                     title: "没有已安装的插件",
                     icon: "powerplug",
-                    description: "插件会在 Dou Core 启动时自动挂载。"
+                    description: "Dou 现在没有装任何插件。"
                 )
             } else {
                 ScrollView {
@@ -89,7 +68,7 @@ private struct PluginCard: View {
         case "active": "运行中"
         case "disabled": "已停用"
         case "error": "异常"
-        default: plugin.status
+        default: "未知"
         }
     }
 
@@ -126,9 +105,6 @@ private struct PluginCard: View {
                                     .fill(account.authorized ? .ok : .warning)
                                     .frame(width: 6.5, height: 6.5)
                                 Text(account.email).douFont(13.5)
-                                Text(account.provider.uppercased())
-                                    .douFont(11.5, weight: .medium, design: .monospaced)
-                                    .foregroundStyle(.faint)
                                 Spacer()
                                 Text(account.authorized ? "已授权" : "未授权")
                                     .douFont(12.5)
@@ -143,20 +119,6 @@ private struct PluginCard: View {
                 }
             }
 
-            if !plugin.actions.isEmpty {
-                CossSeparator()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("能力（\(plugin.actions.count)）")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.sub)
-                    FlowLayout(spacing: 6) {
-                        ForEach(plugin.actions) { action in
-                            CossBadge(text: action.name, variant: .secondary, monospaced: true)
-                                .help(action.description)
-                        }
-                    }
-                }
-            }
         }
         .padding(18)
         .background(.card, in: .rect(cornerRadius: 12, style: .continuous))

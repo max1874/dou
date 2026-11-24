@@ -18,14 +18,12 @@ enum Focus: Hashable {
     case topic(Topic.ID)
 }
 
-/// A `/command`'s reply or a failed send: shown in this window only, never kept by Dou.
+/// Something that failed in this window (a send, a stop, an undo): shown here only, never kept by Dou.
 struct LocalLine: Identifiable {
     let id = UUID()
     let at = Date.now
     var topic: String?
-    var command: String?
     var text: String
-    var isError = false
 }
 
 /// The window's state around Dou's one conversation, its Topics, bottom utilities and inspector.
@@ -138,13 +136,11 @@ final class Model {
         inspection += 1
     }
 
-    /// Sends what Max typed to the active thread (main Dou or active Topic); returns false on failure so composer keeps text.
-    func send(_ text: String) async -> Bool {
-        let topic = activeTopicId
+    /// Sends a message to a thread (the active one unless named); returns false on failure so the composer keeps the text.
+    func send(_ text: String, topic: String?? = nil) async -> Bool {
+        let topic = topic ?? activeTopicId
         do {
-            if let reply = try await conversation.send(text, topic: topic) {
-                lines.append(LocalLine(topic: topic, command: text, text: reply))
-            }
+            _ = try await conversation.send(text, topic: topic)
             return true
         } catch {
             fail(error, topic: topic)
@@ -208,6 +204,6 @@ final class Model {
     }
 
     private func fail(_ error: Error, topic: String? = nil) {
-        lines.append(LocalLine(topic: topic, text: error.localizedDescription, isError: true))
+        lines.append(LocalLine(topic: topic, text: error.localizedDescription))
     }
 }

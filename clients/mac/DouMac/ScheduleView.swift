@@ -21,7 +21,7 @@ struct ScheduleView: View {
     private var visibleJobs: [Schedule.Job] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return jobs.filter { job in
-            switch filter {
+            switch pausedCount > 0 ? filter : .all {
             case .all: break
             case .active: if job.paused { return false }
             case .paused: if !job.paused { return false }
@@ -32,31 +32,26 @@ struct ScheduleView: View {
     }
 
     var body: some View {
-        @Bindable var model = model
         VStack(spacing: 0) {
             Bar {
                 Text("定时任务").douFont(15, weight: .semibold)
-                Text("共 \(jobs.count) 条 · \(activeCount) 启用 · \(pausedCount) 暂停")
-                    .douFont(12.5)
-                    .foregroundStyle(.faint)
-                    .monospacedDigit()
                 Spacer()
-                Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing").font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
             }
             CossSeparator()
 
             HStack(spacing: 12) {
-                CossSegmentedControl(options: Filter.allCases, selection: $filter) { option in
-                    let count = switch option {
-                    case .all: jobs.count
-                    case .active: activeCount
-                    case .paused: pausedCount
+                // With nothing paused, every job is both "all" and "enabled": the filter would have nothing to tell apart.
+                if pausedCount > 0 {
+                    CossSegmentedControl(options: Filter.allCases, selection: $filter) { option in
+                        let count = switch option {
+                        case .all: jobs.count
+                        case .active: activeCount
+                        case .paused: pausedCount
+                        }
+                        return "\(option.rawValue) \(count)"
                     }
-                    return "\(option.rawValue) \(count)"
+                } else {
+                    Text("\(jobs.count) 个定时任务").douFont(13).foregroundStyle(.sub)
                 }
 
                 Spacer()
@@ -124,14 +119,13 @@ private struct ScheduleRow: View {
                         .douFont(14, weight: .medium)
                         .foregroundStyle(job.paused ? .faint : .ink)
                         .lineLimit(1)
-                    Text("\(job.when) · \(job.action == "做" ? "问 Dou" : "发提醒")")
+                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")")
                         .douFont(12.5)
                         .foregroundStyle(job.paused ? .faint : .sub)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                CossBadge(text: job.action == "做" ? "Dou" : "飞书", variant: .secondary)
 
                 Text(job.paused ? "已暂停" : (job.next?.monthDay ?? "—"))
                     .douFont(12.5)

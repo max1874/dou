@@ -22,13 +22,13 @@ struct DouMacApp: App {
             CommandGroup(after: .appInfo) {
                 PairButton()
                 if !model.isLocalAccount && model.account != nil {
-                    Button("断开远程连接…") { model.disconnectRemote() }
+                    DisconnectButton(disconnect: model.disconnectRemote)
                 }
             }
             CommandGroup(after: .sidebar) {
                 Button("聊天记录与搜索…") { model.openHistory() }
                     .keyboardShortcut("k", modifiers: .command)
-                Button(model.showsInspector ? "隐藏检查器" : "显示检查器") { model.showsInspector.toggle() }
+                Button(model.showsInspector ? "隐藏右侧栏" : "显示右侧栏") { model.showsInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
                 Divider()
                 Button("放大字体") { model.zoomIn() }
@@ -46,6 +46,23 @@ struct DouMacApp: App {
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
+    }
+}
+
+/// Forgetting the pairing means pasting a link from the primary Mac again, so it asks first. Menu commands sit outside the
+/// window's environment, so the action comes in as a closure.
+private struct DisconnectButton: View {
+    let disconnect: () -> Void
+
+    var body: some View {
+        Button("断开与主 Mac 的连接…") {
+            let alert = NSAlert()
+            alert.messageText = "断开与主 Mac 的连接？"
+            alert.informativeText = "之后要在主 Mac 上重新拷贝配对链接才能再连上。"
+            alert.addButton(withTitle: "断开").hasDestructiveAction = true
+            alert.addButton(withTitle: "取消")
+            if alert.runModal() == .alertFirstButtonReturn { disconnect() }
+        }
     }
 }
 
@@ -68,7 +85,7 @@ struct NotRunningView: View {
             VStack(spacing: 6) {
                 Text("连接到你的 Dou")
                     .font(.system(size: 18, weight: .semibold))
-                Text("在这台 Mac 上粘贴配对链接，即可直连你的 Dou（在家局域网直连，出门自动走端到端加密中转）。")
+                Text("在主 Mac 的 Dou 菜单里选「连接手机…」，拷贝配对链接，粘贴到这里。在家走家里的网络，出门也能连。")
                     .font(.system(size: 13))
                     .foregroundStyle(.sub)
                     .multilineTextAlignment(.center)
@@ -90,9 +107,13 @@ struct NotRunningView: View {
             if let error {
                 Text(error).font(.system(size: 12)).foregroundStyle(.dangerFg)
             }
-
-            Button("重新检测本机 Dou") { model.findAccount() }
-                .buttonStyle(.coss(.outline, size: .sm))
+        }
+        // A Dou starting on this Mac is found by itself; there is nothing to press.
+        .task {
+            while model.account == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                model.findAccount()
+            }
         }
         .padding(36)
         .frame(minWidth: 560, minHeight: 380)

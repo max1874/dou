@@ -207,7 +207,7 @@ export class Agent {
 
   createTopic(input: { name: string; icon?: string; instructions?: string }): Topic {
     const name = input.name.trim();
-    if (!name || name.length > 40) throw new Error("Topic 名称不能为空且不超过 40 字");
+    if (!name || name.length > 40) throw new Error("频道名称不能为空，也不能超过 40 个字");
     const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "") || "topic";
     let id = slugBase;
     for (let n = 2; this.#store.value.topics.some(t => t.id === id); n++) id = `${slugBase}-${n}`;
@@ -221,10 +221,10 @@ export class Agent {
 
   updateTopic(id: string, patch: { name?: string; icon?: string; instructions?: string }): Topic {
     const topic = this.#store.value.topics.find(t => t.id === id);
-    if (!topic) throw new Error(`找不到 Topic：${id}`);
+    if (!topic) throw new Error("这个频道已经删掉了");
     if (patch.name !== undefined) {
       const name = patch.name.trim();
-      if (!name || name.length > 40) throw new Error("Topic 名称不能为空且不超过 40 字");
+      if (!name || name.length > 40) throw new Error("频道名称不能为空，也不能超过 40 个字");
       topic.name = name;
     }
     if (patch.icon !== undefined && patch.icon.trim()) topic.icon = patch.icon.trim().slice(0, 64);
@@ -249,10 +249,10 @@ export class Agent {
     prompt = prompt.trim() || (images.length ? `（发了 ${images.length} 张图）` : "");
     if (!prompt || Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("请发送一条不超过 12 KiB 的非空消息");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
-    if (this.#closing) throw new Error("Dou is closing");
+    if (this.#closing) throw new Error("Dou 正在重启，过一会儿再发");
     const cleanTopic = topic?.trim() || undefined;
     if (cleanTopic && !this.#store.value.topics.some(t => t.id === cleanTopic)) {
-      throw new Error(`找不到 Topic：${cleanTopic}`);
+      throw new Error("这个频道已经删掉了");
     }
     const bucket = this.#tasks.filter(task => (task.topic ?? "") === (cleanTopic ?? ""));
     const ended = this.#tasks.findIndex(task => (task.topic ?? "") === (cleanTopic ?? "") && task.status !== "排队中" && task.status !== "进行中");

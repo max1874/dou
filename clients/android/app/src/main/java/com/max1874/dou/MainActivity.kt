@@ -19,6 +19,8 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { Conversation(AccountStore(applicationContext)) } }
     }
     private val screens: Screens by viewModels()
+    /** Asked once per launch; after a refusal the status line says where to turn it on. */
+    private var askedLocalNetwork = false
     private val localNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         LocalNetwork.allowed = granted
         if (granted) conversation.retry()
@@ -40,10 +42,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Android 17 blocks the home network, where Dou is, until this is granted, and it can be revoked in Settings while
-        // the app is away, so it is checked on every return. Below Android 17 INTERNET is enough.
+        // the app is away, so it is checked on every return. It is asked for once per launch and only when there is a home
+        // address to reach: after a refusal the status line says where to turn it on. Below Android 17 INTERNET is enough.
         if (Build.VERSION.SDK_INT >= 37) {
             LocalNetwork.allowed = checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-            if (!LocalNetwork.allowed) localNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            if (!LocalNetwork.allowed && !askedLocalNetwork && conversation.account?.address != null) {
+                askedLocalNetwork = true
+                localNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
         }
         conversation.resume()
     }

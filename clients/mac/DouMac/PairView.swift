@@ -49,13 +49,18 @@ struct PairView: View {
                     CossEmpty(
                         title: "还不能连接其他设备",
                         icon: "qrcode",
-                        description: "Dou 的 app.json 里没有配对链接：服务未配置中转（DOU_RELAY）。"
+                        description: "这台 Mac 上的 Dou 还没打开远程连接，暂时配不了别的设备。打开后这里会自动出现二维码。"
                     )
-                    Button("再找一次") { link = Account.localPairing() ?? Account.savedRemote()?.pairingLink }
-                        .buttonStyle(.coss(.outline, size: .sm))
                 }
                 .padding(.bottom, 20)
                 .frame(width: 360, height: 300)
+                // Looks again by itself, so the code appears as soon as remote connection is on.
+                .task {
+                    while link == nil, !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(3))
+                        link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
+                    }
+                }
             }
         }
         .background(.surface)

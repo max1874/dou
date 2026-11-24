@@ -9,6 +9,8 @@ struct RoutineView: View {
     @Environment(\.dismiss) private var dismiss
     /// The switch's position while a pause or resume is on its way, until the schedule says so.
     @State private var enabling: Bool?
+    @State private var trial: Trial?
+    private enum Trial { case running, sent }
     @State private var deleting = false
     @State private var error: String?
 
@@ -38,12 +40,14 @@ struct RoutineView: View {
                 Text("启用").font(.dou(13))
                 Spacer()
                 Button("删除") { deleting = true }.buttonStyle(.pill)
-                Button("试跑") { act(.run) }.buttonStyle(.primaryPill)
+                Button(trial == .sent ? "已试跑" : "试跑") { run() }
+                    .buttonStyle(.primaryPill)
+                    .disabled(!(conversation.schedule?.sends ?? false) || trial != nil)
             }
             .rehearsal("启用") { enabling = job.paused; act(job.paused ? .resume : .pause) }
             .rehearsal("删除") { deleting = true }
             .rehearsal("确认删除") { act(.delete) }
-            .rehearsal("试跑") { act(.run) }
+            .rehearsal("试跑") { run() }
             .confirmationDialog("删除这条定时任务？", isPresented: $deleting, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { act(.delete) }
             } message: {
@@ -63,7 +67,7 @@ struct RoutineView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("执行记录").font(.dou(12)).foregroundStyle(Color.sub)
                 if job.runs.isEmpty {
-                    Text("还没到过点").font(.dou(12.5)).foregroundStyle(Color.faint)
+                    Text("还没跑过").font(.dou(12.5)).foregroundStyle(Color.faint)
                 }
                 ForEach(job.runs.reversed(), id: \.self) { run in
                     HStack(spacing: 8) {
@@ -83,7 +87,26 @@ struct RoutineView: View {
         .padding(.vertical, 4)
     }
 
-    /// The result arrives as a schedule event; only a refusal, such as a test run with Feishu off, is shown here.
+    /// A test run lands in Feishu, not on this screen, so the button says it went; it needs Feishu on.
+    private func run() {
+        guard let job else { return }
+        trial = .running
+        error = nil
+        Task {
+            do {
+                try await conversation.act(on: job, .run)
+                // Says it went for a moment, then can run again.
+                trial = .sent
+                try? await Task.sleep(for: .seconds(3))
+                trial = nil
+            } catch {
+                self.error = error.localizedDescription
+                trial = nil
+            }
+        }
+    }
+
+    /// The result arrives as a schedule event; only a refusal is shown here.
     private func act(_ action: JobAction) {
         guard let job else { return }
         error = nil

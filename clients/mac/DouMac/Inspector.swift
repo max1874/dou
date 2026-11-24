@@ -22,7 +22,7 @@ struct Inspector: View {
                     Image(systemName: "xmark").font(.system(size: 10.5, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
-                .help("隐藏检查器")
+                .help("关闭")
             }
             CossSeparator()
             content.frame(maxHeight: .infinity, alignment: .top)
@@ -36,7 +36,7 @@ struct Inspector: View {
         case .job: "定时任务"
         case .topic(let id):
             model.conversation.topics.first(where: { $0.id == id }).map { "\($0.name) 频道设置" } ?? "频道设置"
-        case nil: "检查器"
+        case nil: ""
         }
     }
 
@@ -54,7 +54,7 @@ struct Inspector: View {
             if let topic = model.conversation.topics.first(where: { $0.id == id }) {
                 TopicInspector(topic: topic).id(topic.id)
             } else {
-                CossEmpty(title: "这个 Topic 已经没有了", icon: "folder.badge.questionmark")
+                CossEmpty(title: "这个频道已经删掉了", icon: "folder.badge.questionmark")
             }
         case nil:
             CossEmpty(

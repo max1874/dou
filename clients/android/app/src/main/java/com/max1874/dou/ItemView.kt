@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,15 +89,27 @@ data class NoteReference(val path: String, val line: Int? = null)
  * without one, the lines it drew on quoted from the notes, then what it did or changed as quiet lines.
  */
 @Composable
-fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit, loadImage: suspend (String) -> ByteArray? = { null }) {
+fun ItemView(
+    item: Item,
+    undo: (Item, failed: () -> Unit) -> Unit,
+    open: (NoteReference) -> Unit,
+    retry: (Item, failed: () -> Unit) -> Unit = { _, _ -> },
+    loadImage: suspend (String) -> ByteArray? = { null },
+) {
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         if (item.kind == Item.Kind.NOTICE) {
             EventLine(if (item.entrance == Item.Entrance.SCHEDULE) "定时提醒 · ${item.text} · ${item.at.short()}" else item.text)
         } else {
-            if (item.entrance == Item.Entrance.SCHEDULE) EventLine("${item.prompt} · ${item.at.short()}") else Prompt(item, loadImage)
-            Reply(item, open)
+            // A scheduled task says which and when, like the Apple apps, instead of its raw "定时任务到点了（…）：" prompt.
+            if (item.entrance == Item.Entrance.SCHEDULE) {
+                val label = if (item.prompt.startsWith("定时任务试跑")) "定时任务试跑" else "定时任务"
+                Faint("$label · ${item.at.short()} · ${item.prompt.substringAfter('：').trim()}", maxLines = 2)
+            } else {
+                Prompt(item, loadImage)
+            }
+            Reply(item, open, retry)
             for (event in item.events) EventLine(event)
-            if (item.changes.isNotEmpty()) ChangeCard(item, { undo(item) }, open)
+            if (item.changes.isNotEmpty()) ChangeCard(item, { failed -> undo(item, failed) }, open)
         }
     }
 }
@@ -192,7 +206,7 @@ private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> B
 }
 
 @Composable
-private fun Reply(item: Item, open: (NoteReference) -> Unit) {
+private fun Reply(item: Item, open: (NoteReference) -> Unit, retry: (Item, failed: () -> Unit) -> Unit) {
     Column {
         when (item.status) {
             Item.Status.RUNNING -> Thinking(item)
@@ -211,6 +225,17 @@ private fun Reply(item: Item, open: (NoteReference) -> Unit) {
             }
         }
         if (item.status == Item.Status.STOPPED) Faint("已停止", Modifier.padding(top = 8.dp))
+        if (item.retryable) {
+            var retried by rememberSaveable(item.id + ":retried") { mutableStateOf(false) }
+            if (!retried) {
+                Box(Modifier.padding(top = 8.dp)) {
+                    LinkLike("再试一次") {
+                        retried = true
+                        retry(item) { retried = false }
+                    }
+                }
+            }
+        }
         if (item.citations.isNotEmpty()) NoteCitations(item.citations, open)
         if ((item.text.isNotEmpty() && item.status != Item.Status.RUNNING) || item.links.isNotEmpty()) {
             ReplyFooter(item)
@@ -225,7 +250,7 @@ private fun Thinking(item: Item) {
     val pulse by rememberInfiniteTransition(label = "pulse")
         .animateFloat(0.28f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
     val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "liveChevron")
-    val headline = if (item.background) "已转到后台" else item.steps.lastOrNull()?.label ?: "正在思考…"
+    val headline = if (item.background) "在后台做" else item.steps.lastOrNull()?.label ?: "正在思考…"
     val canExpand = item.steps.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -365,7 +390,7 @@ private fun ReplyFooter(item: Item) {
                             copied = true
                         }
                         .padding(4.dp)
-                        .semantics { contentDescription = if (copied) "已复制" else "复制回答" },
+                        .semantics { contentDescription = if (copied) "已复制" else "复制回复" },
                 ) {
                     if (copied) {
                         Icon(Icons.Filled.Check, contentDescription = null, tint = Dou.colors.ok, modifier = Modifier.size(16.dp))
@@ -511,11 +536,31 @@ private fun plainLine(line: String): String {
     return stripInlineMarkdown(text)
 }
 
-/** What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销. */
+/** What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销 (asked first). */
 @Composable
-private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Unit) {
+private fun ChangeCard(item: Item, undo: (failed: () -> Unit) -> Unit, open: (NoteReference) -> Unit) {
+    val files = item.changes.joinToString("、") { it.fileName }
+    // The agent words an undone change's commit "已撤销，提交 …".
+    val undone = item.commit.startsWith("已撤销")
+    var confirming by remember { mutableStateOf(false) }
+    var undoing by remember(item.commit) { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("撤销这次改动？") },
+            text = { Text("$files 会回到 Dou 改之前的样子。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    undoing = true
+                    undo { undoing = false }
+                }) { Text("撤销", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+        )
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        QuietLine("改了 " + item.changes.joinToString("、") { it.fileName }, Icons.Outlined.Edit, Modifier.weight(1f, fill = false))
+        QuietLine(if (undone) "已撤销对 $files 的改动" else "改了 $files", Icons.Outlined.Edit, Modifier.weight(1f, fill = false))
         var choosing by remember { mutableStateOf(false) }
         Box {
             LinkLike("查看") { if (item.changes.size == 1) open(NoteReference(item.changes[0])) else choosing = true }
@@ -528,7 +573,7 @@ private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Un
                 }
             }
         }
-        if (item.undoable) LinkLike("撤销", undo)
+        if (item.undoable && !undoing) LinkLike("撤销") { confirming = true }
     }
 }
 
