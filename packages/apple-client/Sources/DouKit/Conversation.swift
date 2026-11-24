@@ -105,6 +105,8 @@ public final class Conversation {
         switch event {
         case .item(let item):
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
+        case .remove(let id):
+            items.removeAll { $0.id == id }
         case .text(let task, let text):
             if let index = items.lastIndex(where: { $0.task == task }) { items[index].text += text }
         case .schedule(let schedule):

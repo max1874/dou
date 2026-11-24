@@ -171,6 +171,9 @@ public struct DouClient: Sendable {
                     for try await (type, data) in raw {
                         switch type {
                         case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
+                        case "remove":
+                            struct Removed: Decodable { var id: String }
+                            continuation.yield(.remove(id: try Self.decoder.decode(Removed.self, from: data).id))
                         case "schedule": continuation.yield(.schedule(try Self.decoder.decode(Schedule.self, from: data)))
                         case "topics":
                             struct Payload: Decodable { var topics: [Topic] }

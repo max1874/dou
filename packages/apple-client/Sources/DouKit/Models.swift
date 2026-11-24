@@ -91,6 +91,18 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.
     public var isInConversation: Bool { status == .running && !background }
     public var isActive: Bool { status == .running || status == .queued }
+
+    /// Whether this scheduled task was triggered as a manual test run.
+    public var isScheduledTest: Bool { entrance == .schedule && prompt.hasPrefix("定时任务试跑") }
+
+    /// The scheduled instruction without its `"定时任务到点了（…）："` wrapper.
+    public var scheduleInstruction: String {
+        guard entrance == .schedule else { return prompt }
+        if let range = prompt.range(of: "：") ?? prompt.range(of: ":") {
+            return String(prompt[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return prompt
+    }
 }
 
 public struct Step: Codable, Hashable, Sendable {
@@ -261,6 +273,8 @@ public struct Note: Codable, Hashable, Sendable {
 public enum Event: Sendable {
     /// One item, whole.
     case item(Item)
+    /// One item that should leave the feed (e.g. a silent NO_ALERT scheduled monitor).
+    case remove(id: String)
     /// The next piece of a reply being written.
     case text(task: Int, text: String)
     /// The scheduled jobs, whole, whenever they may have changed.

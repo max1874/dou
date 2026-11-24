@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent } from "./agent.ts";
+import { Agent, isSilentScheduled } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -50,6 +50,11 @@ function answer(task: Task) {
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
+
+// Silent-monitor scheduled jobs stay out of app feeds while running and when they return NO_ALERT,
+// surfacing only if they actually alert or fail (docs/schedule.md).
+const isHiddenFromApps = (task: Task) =>
+  isSilentScheduled(task) || (Boolean(task.origin?.startsWith("s-")) && !ended(task) && /\bNO_ALERT\b/u.test(task.prompt));
 
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
@@ -142,12 +147,15 @@ export async function serve(location: Location) {
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text });
-      apps?.publish("text", { task: task.id, text });
+      if (!isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
     },
     step: (task, { name, subject }) => {
       if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${[name, subject].filter(Boolean).join(" ")}\n` });
     },
-    changed: task => apps?.publish("item", item(task)),
+    changed: task => {
+      if (isSilentScheduled(task)) apps?.publish("remove", { id: "t" + task.id });
+      else if (!isHiddenFromApps(task)) apps?.publish("item", item(task));
+    },
     started: task => {
       broadcast({ type: "busy", id: task.id });
       broadcast({ type: "text", text: "Dou › " });
@@ -188,7 +196,7 @@ export async function serve(location: Location) {
       // Scheduled work answers no message: its result starts one. A task Max stopped sends nothing: he stopped it by a word
       // Dou answers, or by hand, and half a result after "stop" contradicts that answer.
       const key = "r-" + task.origin;
-      const silent = task.origin.startsWith("s-") && task.status === "已完成" && /^NO_ALERT\b/u.test(task.result.trim());
+      const silent = isSilentScheduled(task);
       (task.status === "已停止" || silent ? Promise.resolve()
         : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
         .then(() => {
@@ -425,7 +433,7 @@ export async function serve(location: Location) {
         feishu: Boolean(feishu),
         model: harness.name,
         topics: agent.topics(),
-        items: [...agent.list().map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
+        items: [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       // A message answers with the task it became, whose progress follows as events.
       message: async (text, pictures, topic) => {

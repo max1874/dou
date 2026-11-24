@@ -10,12 +10,26 @@ struct ItemView: View {
     var body: some View {
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
-            EventLine(text: "定时提醒 · \(item.text) · \(item.at.short)")
+            VStack(alignment: .leading, spacing: 6) {
+                ScheduleMeta(label: "定时提醒", time: item.at.short, instruction: nil)
+                ReplyText(text: item.text)
+            }
         case (.notice, _):
             EventLine(text: item.text)
+        case (_, .schedule):
+            VStack(alignment: .leading, spacing: 8) {
+                ScheduleMeta(
+                    label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
+                    time: item.at.short,
+                    instruction: item.scheduleInstruction
+                )
+                Reply(item: item)
+                ForEach(item.events, id: \.self) { EventLine(text: $0) }
+                if !item.changes.isEmpty { ChangeCard(item: item) }
+            }
         default:
             VStack(alignment: .leading, spacing: 24) {
-                if item.entrance == .schedule { EventLine(text: item.prompt) } else { Prompt(item: item) }
+                Prompt(item: item)
                 Reply(item: item)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item) }
@@ -24,19 +38,66 @@ struct ItemView: View {
     }
 }
 
+/// Quiet left-aligned eyebrow above a scheduled reminder or scheduled task reply;
+/// clicking a scheduled task's eyebrow optionally unfolds the underlying instruction.
+private struct ScheduleMeta: View {
+    let label: String
+    let time: String
+    let instruction: String?
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let instruction, !instruction.isEmpty {
+                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                    header(expandable: true)
+                }
+                .buttonStyle(.plain)
+                .help(expanded ? "收起任务指令" : "查看任务指令")
+                if expanded {
+                    Text(Markdown.inlinePlain(instruction))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.sub)
+                        .lineSpacing(2.5)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.card, in: .rect(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line.opacity(0.75), lineWidth: 0.75))
+                }
+            } else {
+                header(expandable: false)
+            }
+        }
+    }
+
+    private func header(expandable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.system(size: 10))
+            Text("\(label) · \(time)")
+            if expandable {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+            }
+        }
+        .font(.system(size: 11.5))
+        .foregroundStyle(.faint)
+        .contentShape(.rect)
+    }
+}
+
 /// Something that happened rather than something said.
 private struct EventLine: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Image(systemName: "clock").font(.system(size: 10))
-            Text(text)
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.sub)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        Text("\(Text(Image(systemName: "clock")).font(.system(size: 10))) \(text)")
+            .font(.system(size: 12))
+            .foregroundStyle(.sub)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 }
 

@@ -144,6 +144,10 @@ function committed(verb: string, done: { hash: string; added: number; removed: n
     .filter(Boolean).join(" · ");
 }
 
+export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result">): boolean {
+  return Boolean(task.origin?.startsWith("s-")) && task.status === "已完成" && /^`?NO_ALERT`?\b/u.test(task.result.trim());
+}
+
 export class Agent {
   readonly #workspace: Workspace;
   readonly #harnesses: HarnessRegistry;
@@ -671,7 +675,7 @@ export class Agent {
 
   #remember(task: Task) {
     const turn = this.#turn(task);
-    if (task.origin?.startsWith("s-") && task.status === "已完成" && /^NO_ALERT\b/u.test(task.result.trim())) {
+    if (isSilentScheduled(task)) {
       if (turn) {
         const idx = this.#store.value.history.indexOf(turn);
         if (idx >= 0) this.#store.value.history.splice(idx, 1);

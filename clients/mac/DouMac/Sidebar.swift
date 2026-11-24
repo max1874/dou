@@ -50,7 +50,7 @@ struct Sidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
                     DouRow(
-                        last: conversation.items.last { $0.topic == nil && $0.kind == .task && !$0.text.isEmpty },
+                        last: conversation.items.last { $0.topic == nil && ($0.kind == .task || $0.entrance == .schedule) && !$0.text.isEmpty },
                         isSelected: model.section == .dou
                     )
                     ForEach(conversation.topics) { topic in

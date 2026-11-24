@@ -9,22 +9,84 @@ struct ItemView: View {
     let open: (NoteReference) -> Void
 
     var body: some View {
-        if item.kind == .notice {
-            // A scheduled message that was sent, or a job changed from an app, already worded by the service.
-            EventLine(text: item.entrance == .schedule ? "定时提醒 · \(item.text) · \(item.at.short)" : item.text)
-        } else {
+        switch (item.kind, item.entrance) {
+        case (.notice, .schedule):
+            VStack(alignment: .leading, spacing: 6) {
+                ScheduleMeta(label: "定时提醒", time: item.at.short, instruction: nil)
+                MarkdownText(item.text)
+                    .font(.dou(15))
+                    .lineSpacing(4)
+                    .foregroundStyle(Color.ink)
+                    .textSelection(.enabled)
+            }
+        case (.notice, _):
+            EventLine(text: item.text)
+        case (_, .schedule):
+            VStack(alignment: .leading, spacing: 8) {
+                ScheduleMeta(
+                    label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
+                    time: item.at.short,
+                    instruction: item.scheduleInstruction
+                )
+                ReplyView(item: item, open: open)
+                ForEach(item.events, id: \.self) { EventLine(text: $0) }
+                if !item.changes.isEmpty { ChangeCard(item: item, open: open) }
+            }
+        default:
             VStack(alignment: .leading, spacing: 28) {
-                // Only Max's own messages sit in a bubble; a scheduled job's message came from the program.
-                if item.entrance == .schedule {
-                    EventLine(text: "\(item.prompt) · \(item.at.short)")
-                } else {
-                    PromptBubble(item: item)
-                }
+                PromptBubble(item: item)
                 ReplyView(item: item, open: open)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item, open: open) }
             }
         }
+    }
+}
+
+private struct ScheduleMeta: View {
+    let label: String
+    let time: String
+    let instruction: String?
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let instruction, !instruction.isEmpty {
+                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                    header(expandable: true)
+                }
+                .buttonStyle(.plain)
+                if expanded {
+                    Text(Markdown.inlinePlain(instruction))
+                        .font(.dou(12.5))
+                        .foregroundStyle(Color.sub)
+                        .lineSpacing(2.5)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.card, in: .rect(cornerRadius: 10))
+                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
+                }
+            } else {
+                header(expandable: false)
+            }
+        }
+    }
+
+    private func header(expandable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.dou(10))
+            Text("\(label) · \(time)")
+            if expandable {
+                Image(systemName: "chevron.right")
+                    .font(.dou(8.5, .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+            }
+        }
+        .font(.dou(11.5))
+        .foregroundStyle(Color.faint)
+        .contentShape(.rect)
     }
 }
 
