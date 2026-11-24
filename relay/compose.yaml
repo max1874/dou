@@ -1,4 +1,4 @@
-# The relay on the Lightsail machine (docs/relay.md). Caddy forwards relay.douxdou.click here; only Caddy can reach it.
+# The relay on the Lightsail machine (docs/relay.md). Caddy forwards relay.yourdou.com (and legacy relay.douxdou.click) here; only Caddy can reach it.
 services:
   relay:
     build: .

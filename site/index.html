@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dou — One person. One Dou.</title>
+  <meta name="description" content="Dou is a local-first personal agent that runs on your primary Mac, works directly with your notes, mail, and routines, and syncs to your other devices over end-to-end encryption.">
+  <link rel="canonical" href="https://yourdou.com/">
+  <link rel="alternate" hreflang="en" href="https://yourdou.com/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://yourdou.com/zh/">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="/">
+        <img src="/assets/logo.png" alt="Dou" width="28" height="28">
+        <span>Dou</span>
+      </a>
+      <nav class="links" aria-label="Primary">
+        <a href="/privacy">Privacy</a>
+        <a href="https://github.com/max1874/dou-agent" rel="noopener">GitHub</a>
+        <a href="/zh/" lang="zh-Hans">中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <div class="eyebrow">Local-first personal agent · macOS</div>
+      <h1>One person. One Dou.</h1>
+      <p class="lead">Dou lives on your primary Mac as a single, continuous personal agent—not a stack of disposable chat threads. It reads and updates your plain-text notes with verified citations, handles multi-account mail with a draft-before-send guard, runs your routines, and reaches your other devices over end-to-end encryption.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/max1874/dou-agent" rel="noopener">View on GitHub</a>
+        <a class="btn secondary" href="/privacy">Privacy Policy</a>
+      </div>
+    </div>
+
+    <section>
+      <h2>One agent, not another chat inbox</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Grounded in your files</h3>
+          <p>Answers cite exact file paths and line numbers from your local Markdown workspace. Note updates are committed to Git automatically so every change is one-click undoable.</p>
+        </div>
+        <div class="card">
+          <h3>Topics &amp; plugins</h3>
+          <p>Organize ongoing areas like Mail into dedicated Topics on the same Dou. Built-in plugins keep credentials in local mode-600 storage and require explicit confirmation before sending external email.</p>
+        </div>
+        <div class="card">
+          <h3>Local-first, reachable anywhere</h3>
+          <p>Your primary Mac runs Dou, its plugins, and scheduled routines. Your second Mac or iPhone connects directly over your home network and automatically falls back to an end-to-end encrypted relay away from home.</p>
+        </div>
+      </div>
+
+      <div class="diagram" aria-label="Dou architecture"><strong>Primary Mac (your Dou)</strong>  ── local notes, memory, routines, Mail &amp; channel plugins
+   │
+   ├── Home network ──────────▶ direct LAN connection to your other Mac / iPhone
+   └── Away from home ────────▶ <strong>wss://relay.yourdou.com</strong> (X25519 + ChaCha20-Poly1305)
+                                 forwards opaque encrypted frames; stores nothing</div>
+    </section>
+
+    <section>
+      <h2>Technical profile</h2>
+      <table class="specs">
+        <tbody>
+          <tr>
+            <th>Platforms</th>
+            <td>macOS 26+ native desktop app (SwiftUI) and iOS / Android companions; local core in TypeScript.</td>
+          </tr>
+          <tr>
+            <th>Data location</th>
+            <td>Notes stay in your local Git-backed folder. Conversation state and OAuth tokens stay on your primary Mac (mode <code>600</code>).</td>
+          </tr>
+          <tr>
+            <th>Email access</th>
+            <td>Optional Mail plugin supporting Gmail API OAuth2 (PKCE, <code>gmail.readonly</code> &amp; <code>gmail.compose</code>) and IMAP/SMTP. Structural cross-turn guard prevents sending a draft in the same turn it was created or read.</td>
+          </tr>
+          <tr>
+            <th>Relay server</th>
+            <td><code>wss://relay.yourdou.com</code> (Singapore). Zero-knowledge encrypted pipe—cannot read, modify, or store messages.</td>
+          </tr>
+          <tr>
+            <th>Status</th>
+            <td>Active personal use and open-source development at <a href="https://github.com/max1874/dou-agent" rel="noopener">max1874/dou-agent</a>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>Dou · yourdou.com</span>
+    <div class="f-links">
+      <a href="/privacy">Privacy Policy</a>
+      <a href="https://github.com/max1874/dou-agent" rel="noopener">GitHub</a>
+      <a href="mailto:hi@max1874.com">hi@max1874.com</a>
+    </div>
+  </footer>
+</body>
+</html>

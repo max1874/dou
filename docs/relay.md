@@ -12,7 +12,7 @@ From then on the phone reaches Dou directly on the home network and through the 
 ## Shape
 
 ```
-phone ──wss──▶ relay.douxdou.click (Lightsail, Singapore) ◀──wss── Dou service (Mac mini, connects out)
+phone ──wss──▶ relay.yourdou.com (Lightsail, Singapore) ◀──wss── Dou service (Mac mini, connects out)
       └──────────── end-to-end encrypted; the relay forwards opaque frames ────────────┘
 phone ──http──▶ 10.0.0.2:8686 (home network, unchanged)
 ```
@@ -31,7 +31,7 @@ The service keeps, in its private state (`relay.json`, mode 600):
 The pairing link, shown as the QR code and written to `app.json` for the Mac app:
 
 ```
-dou://pair?relay=wss://relay.douxdou.click&id=<relay id>&key=<X25519 public key, base64url>&lan=http://10.0.0.2:8686&token=<app token>
+dou://pair?relay=wss://relay.yourdou.com&id=<relay id>&key=<X25519 public key, base64url>&lan=http://10.0.0.2:8686&token=<app token>
 ```
 
 It is a password: whoever has it can talk to Dou. It is shown only on the Mac mini's screen, never sent anywhere.
