@@ -53,7 +53,7 @@ struct ConversationView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if !rows.isEmpty {
+                    if !rows.isEmpty && (hasMore || loadingOlder) {
                         HStack {
                             Spacer()
                             if loadingOlder {
@@ -74,11 +74,6 @@ struct ConversationView: View {
                                     }
                                 }
                                 .buttonStyle(.coss(.ghost, size: .xs))
-                            } else {
-                                Text("已加载全部历史记录")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.faint)
-                                    .padding(.vertical, 4)
                             }
                             Spacer()
                         }
@@ -126,9 +121,10 @@ struct ConversationView: View {
                 if new.content != old.content, old.visibleEnd >= old.content - 24 {
                     position.scrollTo(edge: .bottom)
                 }
-                if new.content > new.viewport + 80,
-                   new.visibleMinY < 80,
-                   old.visibleMinY >= 80,
+                // Near the top, or a thread too short to scroll at all, which would otherwise keep offering older entries
+                // it may not have.
+                let atTop = new.content > new.viewport + 80 && new.visibleMinY < 80 && old.visibleMinY >= 80
+                if atTop || (new.content > 0 && new.content <= new.viewport),
                    model.conversation.hasMoreHistory(in: topicId),
                    !model.conversation.loadingOlder {
                     Task { await model.conversation.loadOlder(in: topicId) }

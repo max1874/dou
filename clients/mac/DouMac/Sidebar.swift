@@ -11,10 +11,10 @@ struct Sidebar: View {
         let jobCount = conversation.schedule?.jobs.count ?? 0
         let scheduleErrors = conversation.schedule?.errors.count ?? 0
 
-        VStack(spacing: 14) {
+        VStack(spacing: 6) {
             // Room for the window's traffic lights, and something to drag the window by.
             Color.clear
-                .frame(height: 30)
+                .frame(height: 38)
                 .contentShape(.rect)
                 .gesture(WindowDragGesture())
 
@@ -44,7 +44,8 @@ struct Sidebar: View {
                     .foregroundStyle(.faint)
                     .frame(width: 40, height: 40)
                     .overlay(Circle().strokeBorder(.inputLine, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                    .contentShape(.circle)
+                    .frame(width: 54, height: 54)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .help("新建 Topic")
@@ -81,8 +82,9 @@ struct Sidebar: View {
     }
 }
 
-/// A face in the rail: a ring around the selected one.
+/// A face in the rail. Every face is the same size; the selected one sits on a soft rounded tile, like a sidebar row.
 private struct Face<Label: View>: View {
+    @State private var hovered = false
     let isSelected: Bool
     let help: String
     let action: () -> Void
@@ -91,11 +93,12 @@ private struct Face<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label
-                .padding(3)
-                .overlay(Circle().strokeBorder(isSelected ? .ink : .clear, lineWidth: 1.75))
-                .contentShape(.circle)
+                .frame(width: 54, height: 54)
+                .background(isSelected ? .selected : (hovered ? .frameBg : .clear), in: .rect(cornerRadius: 14, style: .continuous))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .help(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

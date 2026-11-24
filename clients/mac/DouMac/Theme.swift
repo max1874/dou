@@ -109,17 +109,18 @@ struct Logo: View {
     }
 }
 
-/// Crisp monochrome circular anchor for a Topic (e.g. Mail), high-contrast without boxy outlines.
+/// A Topic's face (e.g. Mail): an ink line glyph on a white circle with a hairline, the same weight as Dou's line-art portrait.
 struct TopicBadge: View {
     var icon: String
     var size: CGFloat
 
     var body: some View {
         Image(systemName: icon.isEmpty ? "folder" : icon)
-            .font(.system(size: size * 0.43, weight: .medium))
-            .foregroundStyle(.onInk)
+            .font(.system(size: size * 0.4, weight: .regular))
+            .foregroundStyle(Color(nsColor: .black).opacity(0.82))
             .frame(width: size, height: size)
-            .background(.ink, in: .circle)
+            .background(.white, in: .circle)
+            .overlay(Circle().strokeBorder(.line, lineWidth: 0.75))
             .accessibilityHidden(true)
     }
 }

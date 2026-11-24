@@ -86,7 +86,11 @@ export class Model {
         if (signal.aborted) throw error;
         failure = error;
       }
-      if (attempt === retryDelays.length) throw failure;
+      if (attempt === retryDelays.length) {
+        // fetch reports a connection that never opened as a bare TypeError("fetch failed"), and that text reaches Max as the answer.
+        if (!(failure instanceof TypeError)) throw failure;
+        throw new Error(`连不上模型服务 ${new URL(this.#endpoint).host}，这台 Mac 的网络或代理可能断了`, { cause: failure });
+      }
       await pause(retryDelays[attempt]!, signal);
     }
   }
