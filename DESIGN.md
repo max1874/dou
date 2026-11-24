@@ -33,6 +33,8 @@ This section is the **current visual source of truth**; it supersedes the sideba
 - **Sources are the quoted line**: each citation shows the note line itself (Markdown stripped) with "来自你的笔记 · <note> · 第 N 行"; two show, the rest behind "还有 N 处出处"; clicking opens the note at that line.
 - **What Dou did is a quiet line**: events and changes are left-aligned grey lines with a small mark, and 查看 / 撤销 as underlined words; the commit hash is in the tooltip.
 - **yourdou.com**: centered portrait, the name "Dou", one plain sentence, the GitHub button, then a real exchange with its quoted source as the proof; no slogan (`077ef30`).
+- **Phones** (`0cd4908` iPhone, `b1b1ff3` Android): no title; Dou's face in the top-left holds the connection and the background tasks, the schedule sits top-right; the same status line above the composer, quoted sources and quiet change lines; dark surfaces `#161616` on every platform.
+- Max's reply after seeing the shipped Mac app and site was "ok", taken as the go-ahead for the phones rather than an explicit visual verdict (2026-11-24).
 
 ## coss.com/ui Design System, Option A Restraint, Full History & Typography (Max, 2026-11-24)
 
