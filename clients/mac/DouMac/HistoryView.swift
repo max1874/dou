@@ -17,9 +17,24 @@ struct HistoryView: View {
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
 
+    private var activeItems: [Item] {
+        if !items.isEmpty || !query.isEmpty || selectedDay != nil || selectedTopic != nil { return items }
+        return model.conversation.cachedHistory?.items ?? []
+    }
+
+    private var activeDays: [String] {
+        days.isEmpty ? model.conversation.historyDays : days
+    }
+
+    private var activeTotal: Int {
+        total > 0 || !query.isEmpty || selectedDay != nil || selectedTopic != nil
+            ? total
+            : (model.conversation.cachedHistory?.total ?? 0)
+    }
+
     private var groupedByDay: [(day: String, items: [Item])] {
         var buckets: [String: [Item]] = [:]
-        for item in items {
+        for item in activeItems {
             let key = item.at.beijingDay
             buckets[key, default: []].append(item)
         }
@@ -33,11 +48,11 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             Bar {
                 Text("聊天记录").font(.system(size: 14, weight: .semibold))
-                if total > 0 {
-                    CossBadge(text: "\(total) 条", variant: .secondary)
+                if activeTotal > 0 {
+                    CossBadge(text: "\(activeTotal) 条", variant: .secondary)
                 }
-                if !days.isEmpty {
-                    Text("\(days.count) 天归档")
+                if !activeDays.isEmpty {
+                    Text("\(activeDays.count) 天归档")
                         .font(.system(size: 12))
                         .foregroundStyle(.faint)
                 }
@@ -84,11 +99,11 @@ struct HistoryView: View {
                     }
                 }
 
-                if !days.isEmpty {
+                if !activeDays.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             dayChip(title: "全部日期", day: nil)
-                            ForEach(days, id: \.self) { day in
+                            ForEach(activeDays, id: \.self) { day in
                                 dayChip(title: formatDayLabel(day), day: day)
                             }
                         }
@@ -102,13 +117,13 @@ struct HistoryView: View {
 
             if let error {
                 CossEmpty(title: "读取聊天记录失败", icon: "exclamationmark.triangle", description: error)
-            } else if loading && items.isEmpty {
+            } else if loading && activeItems.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("正在加载历史记录…").font(.system(size: 12.5)).foregroundStyle(.sub)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if items.isEmpty {
+            } else if activeItems.isEmpty {
                 CossEmpty(
                     title: query.isEmpty ? "这一天还没有记录" : "没有找到匹配的历史记录",
                     icon: "clock.arrow.circlepath",
@@ -138,12 +153,16 @@ struct HistoryView: View {
                 }
             }
         }
-        .onAppear {
+        .task {
             if !model.historyQuery.isEmpty {
                 query = model.historyQuery
                 model.historyQuery = ""
+            } else if let cached = model.conversation.cachedHistory, items.isEmpty {
+                items = cached.items
+                days = cached.days
+                total = cached.total
             }
-            Task { await reload() }
+            await reload()
         }
         .onChange(of: query) { _, _ in scheduleReload() }
         .onChange(of: selectedDay) { _, _ in Task { await reload() } }
@@ -281,7 +300,7 @@ private struct HistoryEntryPanel: View {
                     if expanded || !isLongReply {
                         ReplyText(text: item.text)
                     } else {
-                        Text(Markdown.plainSummary(item.text).isEmpty ? item.text : item.text)
+                        Text(Markdown.inlinePlain(item.text))
                             .font(.system(size: 13.5))
                             .foregroundStyle(.sub)
                             .lineSpacing(3.5)

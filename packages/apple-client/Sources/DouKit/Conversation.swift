@@ -18,6 +18,8 @@ public final class Conversation {
     public private(set) var loadingOlder = false
     /// Available archived Beijing dates (`YYYY-MM-DD`, newest first).
     public private(set) var historyDays: [String] = []
+    /// Cached latest page of full archived history so opening History (`⌘K`) renders immediately.
+    public private(set) var cachedHistory: HistoryPage?
     /// Persistent topic channels (e.g. Mail), kept current by the stream.
     public private(set) var topics: [Topic] = []
     /// Installed plugins and connected mail accounts, loaded on connect and refreshed on demand.
@@ -59,10 +61,13 @@ public final class Conversation {
                     let schedule = try await client.schedule()
                     let plugins = (try? await client.plugins()) ?? []
                     let accounts = (try? await client.mailAccounts()) ?? []
+                    let initialHistory = try? await client.history(limit: 100)
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
                     self.items = snapshot.items
                     self.exhaustedTopics = []
+                    self.cachedHistory = initialHistory
+                    self.historyDays = initialHistory?.days ?? []
                     self.topics = snapshot.topics
                     self.plugins = plugins
                     self.mailAccounts = accounts
@@ -70,11 +75,6 @@ public final class Conversation {
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
                     self.connection = .online
-                    Task { [weak self] in
-                        if let page = try? await client.history(limit: 1) {
-                            self?.historyDays = page.days
-                        }
-                    }
                     wait = .seconds(1)
                     for try await event in events { self.apply(event) }
                     self.connection = .offline("连接断了。")
