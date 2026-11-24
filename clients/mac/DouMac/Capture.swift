@@ -71,6 +71,7 @@ private struct CaptureModifier: ViewModifier {
             if let section = environment["DOU_CAPTURE_SECTION"] {
                 switch section {
                 case "dou": model.select(.dou)
+                case "history": model.select(.history)
                 case "schedule": model.select(.schedule)
                 case "plugins": model.select(.plugins)
                 default: model.select(.topic(section))

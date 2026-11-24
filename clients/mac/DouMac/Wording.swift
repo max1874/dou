@@ -90,4 +90,24 @@ extension Date {
         let weekday = ["日", "一", "二", "三", "四", "五", "六"][parts.weekday! - 1]
         return "\(parts.month!) 月 \(parts.day!) 日 周\(weekday) " + clock
     }
+
+    /// Beijing date string (`YYYY-MM-DD`) matching `src/memory.ts`.
+    var beijingDay: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let c = calendar.dateComponents([.year, .month, .day], from: self)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// Friendly Beijing day divider label (`今天`, `昨天`, or `11 月 22 日`).
+    var dayDivider: String {
+        let day = beijingDay
+        if day == Date.now.beijingDay { return "今天" }
+        if day == Date.now.addingTimeInterval(-86_400).beijingDay { return "昨天" }
+        let parts = day.split(separator: "-")
+        if parts.count == 3, let m = Int(parts[1]), let d = Int(parts[2]) {
+            return "\(m) 月 \(d) 日"
+        }
+        return day
+    }
 }

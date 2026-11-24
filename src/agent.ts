@@ -16,7 +16,7 @@ export type { Step };
 
 const maxSteps = 24;
 const maxBackground = 2;
-const maxRecent = 20;
+const maxRecent = 40;
 const maxPromptBytes = 12 << 10;
 const maxImages = 9;
 // Images from earlier turns the model still sees, so a question sent after its picture is about that picture.
@@ -692,7 +692,7 @@ export class Agent {
       // Interleaved turn: keep a compact pointer in the model's sliding window (full prompt is already in `turn`),
       // and archive one clean full-prompt turn in long-term memory (since `moving` was never archived).
       const at = Date.now();
-      this.#memory.keep({ at, prompt: turn.prompt, reply });
+      this.#memory.keep({ at, prompt: turn.prompt, reply, ...task.topic ? { topic: task.topic } : {} });
       this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at, ...task.topic ? { topic: task.topic } : {} });
     } else {
       this.#history({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {} });
@@ -709,7 +709,7 @@ export class Agent {
   }
 
   #history(turn: Omit<Turn, "size">) {
-    if (turn.reply) this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply: turn.reply });
+    if (turn.reply) this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply: turn.reply, ...turn.topic ? { topic: turn.topic } : {} });
     this.#pushHistory(turn);
   }
 
@@ -722,7 +722,7 @@ export class Agent {
   #answer(turn: Turn, reply: string) {
     turn.reply = reply;
     turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
-    this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply });
+    this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply, ...turn.topic ? { topic: turn.topic } : {} });
     this.#trim(turn.topic ?? "");
   }
 

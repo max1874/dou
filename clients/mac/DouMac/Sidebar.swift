@@ -1,8 +1,9 @@
 import DouKit
 import SwiftUI
 
-/// Calm Grok-Bot-style sidebar: top-right `+` to add a Topic, search, `Dou` + persistent Topics, transient active tasks,
-/// and bottom pinned utilities for scheduled jobs, plugins, and connection status.
+/// `coss.com/ui` styled sidebar: neutral-50 / deep charcoal surface, crisp search field with `⌘K`,
+/// calm `Dou` + persistent Topics list, transient active tasks, and pinned bottom utilities
+/// (`聊天记录`, `定时任务`, `插件`, connection status).
 struct Sidebar: View {
     @Environment(Model.self) private var model
 
@@ -10,12 +11,13 @@ struct Sidebar: View {
         @Bindable var model = model
         let conversation = model.conversation
         let active = conversation.items.filter(\.isActive)
+        let historyDays = conversation.historyDays.count
         let jobCount = conversation.schedule?.jobs.count ?? 0
         let pluginCount = conversation.plugins.count
         let scheduleErrors = conversation.schedule?.errors.count ?? 0
 
         VStack(alignment: .leading, spacing: 2) {
-            // Top bar aligned with traffic lights: draggable left space + `+` button on the right to create a Topic.
+            // Top bar aligned with traffic lights: draggable space + crisp ghost `+` button.
             HStack {
                 Color.clear
                     .frame(height: 28)
@@ -23,29 +25,34 @@ struct Sidebar: View {
                     .gesture(WindowDragGesture())
                 Button { model.showingNewTopic = true } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.sub)
-                        .frame(width: 26, height: 26)
-                        .contentShape(.rect)
+                        .font(.system(size: 12.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.coss(.ghost, size: .icon))
                 .help("新建 Topic")
                 .accessibilityLabel("新建 Topic")
             }
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.faint)
-                TextField("搜索", text: $model.search, prompt: Text("搜索").foregroundStyle(.faint))
-                    .textFieldStyle(.plain)
+            CossSearchField(placeholder: "搜索当前或按 ⌘K 查全部", text: $model.search, shortcutHint: "⌘K")
+                .padding(.bottom, model.search.isEmpty ? 10 : 6)
+
+            if !model.search.trimmingCharacters(in: .whitespaces).isEmpty {
+                Button {
+                    let q = model.search.trimmingCharacters(in: .whitespaces)
+                    model.search = ""
+                    model.openHistory(query: q)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
+                        Text("在全部聊天记录中搜索「\(model.search)」").lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.coss(.outline, size: .xs))
+                .padding(.bottom, 8)
             }
-            .font(.system(size: 13.5))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.selected, in: .rect(cornerRadius: 10))
-            .padding([.horizontal, .bottom], 2)
-            .padding(.bottom, 10)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
@@ -71,9 +78,18 @@ struct Sidebar: View {
             }
             .scrollIndicators(.hidden)
 
-            Rectangle().fill(.line.opacity(0.75)).frame(height: 1)
-                .padding(.horizontal, 4)
+            Rectangle().fill(.sidebarLine).frame(height: 1)
+                .padding(.horizontal, 2)
                 .padding(.vertical, 6)
+
+            UtilityRow(
+                icon: "clock.arrow.circlepath",
+                title: "聊天记录",
+                trailing: historyDays > 0 ? "\(historyDays) 天" : "",
+                isSelected: model.section == .history
+            ) {
+                model.select(.history)
+            }
 
             UtilityRow(
                 icon: scheduleErrors > 0 ? "exclamationmark.triangle" : "clock",
@@ -118,15 +134,17 @@ private struct GroupTitle: View {
 /// Dou itself: the logo with its online dot, and the last thing it said in the main thread.
 private struct DouRow: View {
     @Environment(Model.self) private var model
+    @State private var hovered = false
     let last: Item?
     let isSelected: Bool
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button { model.select(.dou) } label: {
             HStack(spacing: 10) {
-                Logo(size: 34, online: model.conversation.connection == .online)
+                Logo(size: 32, online: model.conversation.connection == .online)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Dou").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink)
+                    Text("Dou").font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink)
                     if let last {
                         Text(last.summary).font(.system(size: 12)).foregroundStyle(.sub).lineLimit(1)
                     }
@@ -142,12 +160,19 @@ private struct DouRow: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(isSelected ? .selected : .clear, in: .rect(cornerRadius: 12))
-            .contentShape(.rect)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .background(isSelected ? .card : (hovered ? .frameBg : .clear), in: shape)
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(.line, lineWidth: 0.75)
+                }
+            }
+            .shadow(color: isSelected ? .black.opacity(0.04) : .clear, radius: 1.5, y: 1)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -155,17 +180,19 @@ private struct DouRow: View {
 /// One persistent Topic row (e.g. Mail), mirroring DouRow's proportions.
 private struct TopicRow: View {
     @Environment(Model.self) private var model
+    @State private var hovered = false
     let topic: Topic
     let last: Item?
     let fallbackSubtitle: String
     let isSelected: Bool
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button { model.select(.topic(topic.id)) } label: {
             HStack(spacing: 10) {
-                TopicBadge(icon: topic.icon, size: 34)
+                TopicBadge(icon: topic.icon, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(topic.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
+                    Text(topic.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
                     Text(last?.summary ?? fallbackSubtitle)
                         .font(.system(size: 12))
                         .foregroundStyle(.sub)
@@ -182,18 +209,26 @@ private struct TopicRow: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(isSelected ? .selected : .clear, in: .rect(cornerRadius: 12))
-            .contentShape(.rect)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .background(isSelected ? .card : (hovered ? .frameBg : .clear), in: shape)
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(.line, lineWidth: 0.75)
+                }
+            }
+            .shadow(color: isSelected ? .black.opacity(0.04) : .clear, radius: 1.5, y: 1)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-/// Bottom pinned utility entry (`定时任务`, `插件`), matching Grok Bot's quiet footer.
+/// Bottom pinned utility entry (`聊天记录`, `定时任务`, `插件`), styled after `coss.com/ui` sidebar items.
 private struct UtilityRow: View {
+    @State private var hovered = false
     let icon: String
     let title: String
     let trailing: String
@@ -201,29 +236,37 @@ private struct UtilityRow: View {
     let action: () -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.sub)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isSelected ? .ink : .sub)
                     .frame(width: 16)
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(.ink)
+                    .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? .ink : .sub)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !trailing.isEmpty {
                     Text(trailing)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(isSelected ? .selected : .clear, in: .rect(cornerRadius: 9))
-            .contentShape(.rect)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6.5)
+            .background(isSelected ? .card : (hovered ? .frameBg : .clear), in: shape)
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(.line, lineWidth: 0.75)
+                }
+            }
+            .shadow(color: isSelected ? .black.opacity(0.04) : .clear, radius: 1, y: 0.5)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -255,8 +298,8 @@ private struct TaskRow: View {
                         .foregroundStyle(.faint)
                         .monospacedDigit()
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6.5)
                 .contentShape(.rect)
             }
         }
@@ -266,8 +309,7 @@ private struct TaskRow: View {
     }
 }
 
-/// Whether the window reaches Dou, and whether Dou's Feishu entrance is on; beside it, the way to pair a phone, which the
-/// app menu alone hid (Max, 2026-11-20: "哪里有连接到手机").
+/// Whether the window reaches Dou, and whether Dou's Feishu entrance is on; beside it, the way to pair a phone.
 private struct ConnectionLine: View {
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -275,24 +317,27 @@ private struct ConnectionLine: View {
     var body: some View {
         let conversation = model.conversation
         let (color, text): (Color, String) = switch conversation.connection {
-        case .connecting: (.orange, "正在连接 Dou…")
+        case .connecting: (.warning, "正在连接 Dou…")
         case .online: (.ok, "Dou 在线 · " + (conversation.feishu ? "飞书已开" : "飞书没开"))
-        case .offline(let reason): (.red, "连不上 Dou：\(reason)")
+        case .offline(let reason): (.danger, "连不上 Dou：\(reason)")
         }
-        HStack(spacing: 8) {
-            Circle().fill(color).frame(width: 7, height: 7)
+        HStack(spacing: 7) {
+            Circle().fill(color).frame(width: 6.5, height: 6.5)
             Text(text).lineLimit(1)
             Spacer(minLength: 0)
-            Button { openWindow(id: "pair") } label: { Image(systemName: "iphone") }
-                .buttonStyle(.borderless)
-                .help("连接手机…")
-                .accessibilityLabel("连接手机")
+            Button { openWindow(id: "pair") } label: {
+                Image(systemName: "iphone")
+                    .font(.system(size: 11.5))
+            }
+            .buttonStyle(.coss(.ghost, size: .icon))
+            .help("连接手机…")
+            .accessibilityLabel("连接手机")
         }
-        .font(.system(size: 12))
+        .font(.system(size: 11.5))
         .foregroundStyle(.sub)
         .help(text)
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
     }
 }

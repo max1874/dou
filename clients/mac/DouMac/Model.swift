@@ -6,6 +6,7 @@ import Observation
 enum Section: Hashable {
     case dou
     case topic(String)
+    case history
     case schedule
     case plugins
 }
@@ -44,8 +45,15 @@ final class Model {
     private(set) var lines: [LocalLine] = []
     /// Filters the conversation to the items that contain it.
     var search = ""
+    /// Pre-filled query when jumping into the full-archive History view.
+    var historyQuery = ""
 
     init() { connect() }
+
+    func openHistory(query: String = "") {
+        if !query.isEmpty { historyQuery = query }
+        section = .history
+    }
 
     /// The selected topic id when viewing a Topic thread, or nil for main Dou / utilities.
     var activeTopicId: String? {

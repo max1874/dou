@@ -26,6 +26,8 @@ struct DouMacApp: App {
                 }
             }
             CommandGroup(after: .sidebar) {
+                Button("聊天记录与搜索…") { model.openHistory() }
+                    .keyboardShortcut("k", modifiers: .command)
                 Button(model.showsInspector ? "隐藏检查器" : "显示检查器") { model.showsInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
@@ -68,23 +70,22 @@ struct NotRunningView: View {
             HStack(spacing: 8) {
                 TextField("粘贴 dou://pair?... 配对链接", text: $link)
                     .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(.field, in: .rect(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
+                    .cossInputChrome(radius: 8)
                     .onSubmit(connectRemote)
                 Button("连接", action: connectRemote)
-                    .buttonStyle(.primaryPill)
+                    .buttonStyle(.coss(.primary, size: .md))
                     .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .frame(maxWidth: 420)
 
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(.red)
+                Text(error).font(.system(size: 12)).foregroundStyle(.dangerFg)
             }
 
             Button("重新检测本机 Dou") { model.findAccount() }
-                .buttonStyle(.pill)
+                .buttonStyle(.coss(.outline, size: .sm))
         }
         .padding(36)
         .frame(minWidth: 560, minHeight: 380)

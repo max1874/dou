@@ -2,12 +2,19 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from
 import { join } from "node:path";
 import { when } from "./schedule.ts";
 
-export type Said = { at: number; prompt: string; reply: string };
+export type Said = {
+  at: number;
+  prompt: string;
+  reply: string;
+  topic?: string;
+  entrance?: "app" | "feishu" | "terminal" | "schedule";
+};
 
 const maxRecalled = 20;
 const maxTextChars = 1500;
 const beijing = 8 * 3600_000;
-const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
+const movingStub = "（这件事转到后台接着做，做完再说）";
+export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
 
 // Everything said to Dou and what it answered, kept for good: one JSON line per turn, a file per Beijing day, in the private
 // state. The model is shown only the newest turns; `dou-tool recall` reaches the rest, so nothing said is forgotten (AGENTS.md:
@@ -63,6 +70,41 @@ export class Memory {
       }
     }
     return { turns: found };
+  }
+
+  // All Beijing dates (YYYY-MM-DD, newest first) that have archived turns.
+  days(): string[] {
+    if (!existsSync(this.#directory)) return [];
+    return readdirSync(this.#directory)
+      .filter(name => /^\d{4}-\d\d-\d\d\.jsonl$/u.test(name))
+      .map(name => name.slice(0, 10))
+      .sort()
+      .reverse();
+  }
+
+  // Chronological archived turns across all days (or one specific YYYY-MM-DD day),
+  // omitting transient background placeholders and silent NO_ALERT monitor stubs.
+  entries(day?: string): (Said & { id: string })[] {
+    if (day && !/^\d{4}-\d\d-\d\d$/u.test(day)) return [];
+    const files = this.days()
+      .filter(d => !day || d === day)
+      .reverse();
+    const out: (Said & { id: string })[] = [];
+    for (const d of files) {
+      const lines = readFileSync(join(this.#directory, `${d}.jsonl`), "utf8").split("\n").filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        let said: Said;
+        try {
+          said = JSON.parse(lines[i]!);
+        } catch {
+          continue;
+        }
+        if (!said.at || !said.reply || said.reply === movingStub) continue;
+        if (/^`?NO_ALERT`?\b/u.test(said.reply.trim())) continue;
+        out.push({ ...said, id: `m-${d}-${i}` });
+      }
+    }
+    return out;
   }
 
   // Returns a chronological digest of one Beijing day's conversation for consolidating unwritten decisions into ~/AI.

@@ -12,6 +12,12 @@ public final class Conversation {
     }
 
     public private(set) var items: [Item] = []
+    /// Whether older archived history may still exist before the earliest loaded item per topic key ("" = main Dou).
+    public private(set) var exhaustedTopics: Set<String> = []
+    /// Whether older history is currently being fetched.
+    public private(set) var loadingOlder = false
+    /// Available archived Beijing dates (`YYYY-MM-DD`, newest first).
+    public private(set) var historyDays: [String] = []
     /// Persistent topic channels (e.g. Mail), kept current by the stream.
     public private(set) var topics: [Topic] = []
     /// Installed plugins and connected mail accounts, loaded on connect and refreshed on demand.
@@ -56,6 +62,7 @@ public final class Conversation {
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
                     self.items = snapshot.items
+                    self.exhaustedTopics = []
                     self.topics = snapshot.topics
                     self.plugins = plugins
                     self.mailAccounts = accounts
@@ -63,6 +70,11 @@ public final class Conversation {
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
                     self.connection = .online
+                    Task { [weak self] in
+                        if let page = try? await client.history(limit: 1) {
+                            self?.historyDays = page.days
+                        }
+                    }
                     wait = .seconds(1)
                     for try await event in events { self.apply(event) }
                     self.connection = .offline("连接断了。")
@@ -147,6 +159,43 @@ public final class Conversation {
         guard let client else { return }
         if let list = try? await client.plugins() { plugins = list }
         if let accounts = try? await client.mailAccounts() { mailAccounts = accounts }
+    }
+
+    public func hasMoreHistory(in topic: String?) -> Bool {
+        !exhaustedTopics.contains(topic ?? "")
+    }
+
+    /// Loads the next older page of archived conversation entries before the earliest loaded item in `topic`.
+    @discardableResult
+    public func loadOlder(in topic: String?) async -> Int {
+        let key = topic ?? ""
+        guard let client, !loadingOlder, !exhaustedTopics.contains(key) else { return 0 }
+        let earliest = items.first { $0.topic == topic }?.at
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await client.history(before: earliest, topic: key, limit: 30)
+            historyDays = page.days
+            let existingIds = Set(items.map(\.id))
+            let fresh = page.items.filter { !existingIds.contains($0.id) }
+            if !fresh.isEmpty {
+                items = (fresh + items).sorted { $0.at < $1.at }
+            }
+            if !page.hasMore || fresh.isEmpty {
+                exhaustedTopics.insert(key)
+            }
+            return fresh.count
+        } catch {
+            return 0
+        }
+    }
+
+    /// Queries full archived + live conversation history for the dedicated History view.
+    public func fetchHistory(query: String? = nil, day: String? = nil, topic: String? = nil, limit: Int = 100) async throws -> HistoryPage {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        let page = try await client.history(query: query, day: day, topic: topic, limit: limit)
+        historyDays = page.days
+        return page
     }
 
     public func stop(_ item: Item) async throws {

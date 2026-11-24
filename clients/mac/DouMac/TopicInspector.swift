@@ -14,7 +14,7 @@ let topicIconChoices = [
     "folder",
 ]
 
-/// Inspector panel for a Topic: edit name, icon and focus instructions, see connected mailboxes (for Mail), or delete.
+/// Inspector panel for a Topic styled with `coss.com/ui`.
 struct TopicInspector: View {
     @Environment(Model.self) private var model
     let topic: Topic
@@ -51,33 +51,33 @@ struct TopicInspector: View {
                     Spacer()
                     if dirty {
                         Button("保存") { save() }
-                            .buttonStyle(.primaryPill)
+                            .buttonStyle(.coss(.primary, size: .sm))
                             .disabled(saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("名称").font(.system(size: 12)).foregroundStyle(.sub)
+                    Text("名称").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
                     TextField("频道名称", text: $name)
                         .textFieldStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.field, in: .rect(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7.5)
+                        .cossInputChrome(radius: 8)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("图标").font(.system(size: 12)).foregroundStyle(.sub)
+                    Text("图标").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
                     HStack(spacing: 6) {
                         ForEach(topicIconChoices, id: \.self) { symbol in
                             let selected = icon == symbol
+                            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                             Button { icon = symbol } label: {
                                 Image(systemName: symbol)
-                                    .font(.system(size: 13))
+                                    .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(selected ? .onInk : .sub)
                                     .frame(width: 28, height: 28)
-                                    .background(selected ? .ink : .field, in: .circle)
-                                    .overlay(Circle().strokeBorder(selected ? .clear : .line))
+                                    .background(selected ? .ink : .card, in: shape)
+                                    .overlay(shape.strokeBorder(selected ? .ink : .inputLine, lineWidth: 0.75))
                             }
                             .buttonStyle(.plain)
                         }
@@ -85,55 +85,55 @@ struct TopicInspector: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("专属指令").font(.system(size: 12)).foregroundStyle(.sub)
+                    Text("专属指令").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
                     TextEditor(text: $instructions)
                         .font(.system(size: 12.5))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 88)
                         .padding(8)
-                        .background(.field, in: .rect(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
+                        .cossInputChrome(radius: 9)
                     Text("这个频道和主线共享同一个 Dou 与 ~/AI，只分开对话上下文。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.faint)
                 }
 
                 if topic.id == "mail" && !model.conversation.mailAccounts.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("已连接邮箱（mail 插件）").font(.system(size: 12)).foregroundStyle(.sub)
-                        VStack(spacing: 0) {
-                            ForEach(Array(model.conversation.mailAccounts.enumerated()), id: \.element.id) { index, account in
-                                HStack(spacing: 8) {
-                                    Text(account.email)
-                                        .font(.system(size: 12.5))
-                                        .lineLimit(1)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    Circle().fill(account.authorized ? .ok : .orange).frame(width: 6, height: 6)
-                                    Text(account.authorized ? "正常" : "待授权")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.sub)
-                                }
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7)
-                                if index < model.conversation.mailAccounts.count - 1 {
-                                    Rectangle().fill(.line).frame(height: 1)
+                    CossFrame {
+                        CossFrameHeader("已连接邮箱", description: "mail 插件") {
+                            CossBadge(text: "\(model.conversation.mailAccounts.count)", variant: .outline)
+                        }
+                        CossFramePanel(padding: EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(model.conversation.mailAccounts.enumerated()), id: \.element.id) { index, account in
+                                    HStack(spacing: 8) {
+                                        Text(account.email)
+                                            .font(.system(size: 12))
+                                            .lineLimit(1)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        CossBadge(
+                                            text: account.authorized ? "正常" : "待授权",
+                                            dot: account.authorized ? .ok : .warning,
+                                            variant: account.authorized ? .success : .warning
+                                        )
+                                    }
+                                    .padding(.vertical, 6)
+                                    if index < model.conversation.mailAccounts.count - 1 {
+                                        CossSeparator()
+                                    }
                                 }
                             }
                         }
-                        .background(.field, in: .rect(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.line))
                     }
                 }
 
                 if let error {
-                    Text(error).font(.system(size: 12)).foregroundStyle(.red)
+                    Text(error).font(.system(size: 12)).foregroundStyle(.dangerFg)
                 }
 
-                Divider()
+                CossSeparator()
 
                 Button("删除这个 Topic") { confirmingDelete = true }
-                    .buttonStyle(.pill)
-                    .foregroundStyle(.red)
+                    .buttonStyle(.coss(.destructiveOutline, size: .sm))
                     .confirmationDialog("删除「\(topic.name)」？", isPresented: $confirmingDelete) {
                         Button("删除", role: .destructive) {
                             Task { error = await model.deleteTopic(id: topic.id) }
@@ -143,7 +143,7 @@ struct TopicInspector: View {
                         Text("会从侧栏移除该频道；已经记进 ~/AI 和长期记忆里的内容都会保留。")
                     }
             }
-            .padding(20)
+            .padding(18)
         }
         .onChange(of: topic) { _, next in
             name = next.name

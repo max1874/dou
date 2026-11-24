@@ -23,3 +23,11 @@ Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a no
 ## App Icon (Max, 2026-11-24)
 
 Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in a grey Liquid Glass bezel with square corners poking out) with a native `AppIcon.icon` on warm white (`04-图标改前改后对比.png`). Kept that white-background icon for now; Max rejected all three dark-Dock alternatives shown in `05-深色图标方案对比.png` (B1 graphite background, B2 charcoal tile + white circle badge, B3 fog-grey paper: "刚刚的 logo 还是暂时先这样吧，我看你出的几个版本都不太好"). Do not bring those variants back.
+
+## coss.com/ui Design System & Full History (Max, 2026-11-24)
+
+Max decided to migrate both `Dou.app` (keeping pure native SwiftUI, porting the exact `coss.com/ui` design tokens and component library in `CossUI.swift`) and `yourdou.com` to the `coss.com/ui` design system, and requested removing the 20-item upward scroll cap + adding a dedicated Chat History entry point:
+
+- **Exact `coss.com/ui` tokens**: neutral ink (`#262626` / `#F5F5F5`), clean surface hierarchy (`#FFFFFF` / `#141414` background, `#FAFAFA` / `#101010` sidebar, `#FFFFFF` / `#191919` elevated cards), translucent alpha borders (`black 8%` / `white 7%`), subtle bottom `shadow-xs` + top highlight depth, `8px`–`10px` control radii, `CossFrame` double-bezel nested containers, `CossButtonStyle`, `CossBadge`, `CossKbd`, `CossSegmentedControl`, `CossSearchField`, `CossEmpty`, and `coss` `Composer`.
+- **No silent `NO_ALERT` noise & clean scheduled rows**: silent-monitor `NO_ALERT` jobs are hidden from app feeds while running and after completion; scheduled reminders and tasks render with quiet left-aligned `🕐 定时提醒 / 定时任务 · HH:MM` eyebrows (no centered multi-line raw prompt dumps).
+- **Full history pagination + `聊天记录` view**: `GET /v1/history` merges `memory/YYYY-MM-DD.jsonl` with live tasks/notices for infinite scroll-up loading in `ConversationView` and cross-day date-filtered full-text search in `HistoryView` (`⌘K` or sidebar `聊天记录`).

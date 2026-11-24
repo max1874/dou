@@ -12,6 +12,7 @@ import { StateError } from "./state.ts";
 // to show.
 export type Routes = {
   snapshot(): unknown;
+  history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
   message(text: string, images: Buffer[], topic?: string): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
@@ -65,6 +66,19 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
   const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
+  if (route === "GET /v1/history" && routes.history) {
+    const rawBefore = searchParams.get("before");
+    const rawLimit = searchParams.get("limit");
+    const before = rawBefore && /^\d+$/u.test(rawBefore) ? Number(rawBefore) : undefined;
+    const limit = rawLimit && /^\d+$/u.test(rawLimit) ? Math.min(Math.max(Number(rawLimit), 1), 100) : undefined;
+    return routes.history({
+      before,
+      q: searchParams.get("q") ?? undefined,
+      day: searchParams.get("day") ?? undefined,
+      topic: searchParams.get("topic") ?? undefined,
+      limit,
+    });
+  }
   if (route === "GET /v1/schedule") return routes.schedule();
   if (route === "GET /v1/topics" && routes.topics) return { topics: routes.topics.list() };
   if (route === "POST /v1/topics" && routes.topics) {

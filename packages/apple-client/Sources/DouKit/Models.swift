@@ -231,6 +231,21 @@ public struct Snapshot: Codable, Sendable {
     }
 }
 
+/// Paginated or searched conversation history from `GET /v1/history`.
+public struct HistoryPage: Codable, Sendable {
+    public var items: [Item]
+    public var hasMore: Bool
+    public var days: [String]
+    public var total: Int
+
+    public init(items: [Item] = [], hasMore: Bool = false, days: [String] = [], total: Int = 0) {
+        self.items = items
+        self.hasMore = hasMore
+        self.days = days
+        self.total = total
+    }
+}
+
 public struct Schedule: Codable, Sendable {
     /// Whether this Dou sends the jobs (its Feishu entrance is on).
     public var sends: Bool

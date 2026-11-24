@@ -1,7 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Dou's conversation for the selected thread (main Dou or a Topic), under the title bar and above the composer.
+/// Dou's conversation for the selected thread (main Dou or a Topic),
+/// with `coss.com/ui` chrome, Beijing date dividers, and automatic upward pagination into full archived history.
 struct ConversationView: View {
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
@@ -16,14 +17,21 @@ struct ConversationView: View {
             case .line(let line): line.id.uuidString
             }
         }
+        var at: Date {
+            switch self {
+            case .item(let item): item.at
+            case .line(let line): line.at
+            }
+        }
     }
 
     private var topicId: String? { model.activeTopicId }
     private var topic: Topic? { model.activeTopic }
+    private var trimmedQuery: String { model.search.trimmingCharacters(in: .whitespaces) }
 
     /// The active thread's items, filtered by the sidebar's search, with this window's local lines placed where they happened.
     private var rows: [Row] {
-        let query = model.search.trimmingCharacters(in: .whitespaces)
+        let query = trimmedQuery
         let topicLines = model.lines.filter { $0.topic == topicId }
         var lines = query.isEmpty ? topicLines[...] : []
         var rows: [Row] = []
@@ -47,6 +55,9 @@ struct ConversationView: View {
 
     var body: some View {
         @Bindable var model = model
+        let hasMore = model.conversation.hasMoreHistory(in: topicId)
+        let loadingOlder = model.conversation.loadingOlder
+
         VStack(spacing: 0) {
             Bar {
                 if let topic {
@@ -56,35 +67,85 @@ struct ConversationView: View {
                     Logo(size: 24)
                     Text("Dou").font(.system(size: 14, weight: .semibold))
                 }
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(.faint)
+                if !subtitle.isEmpty {
+                    CossBadge(text: subtitle, variant: .secondary)
+                }
                 Spacer()
+                Button { model.openHistory() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
+                        Text("聊天记录")
+                    }
+                }
+                .buttonStyle(.coss(.outline, size: .xs))
+                .help("查看全部历史记录与跨天搜索 (⌘K)")
+
                 if let topic {
                     Button { model.inspect(.topic(topic.id)) } label: {
-                        Label("频道设置", systemImage: "slider.horizontal.3")
-                            .labelStyle(.iconOnly).font(.system(size: 12)).foregroundStyle(.sub)
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 11.5, weight: .medium))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.coss(.ghost, size: .icon))
                     .help("频道设置")
                 }
                 Button { model.showsInspector.toggle() } label: {
-                    Label(model.showsInspector ? "隐藏检查器" : "显示检查器", systemImage: "sidebar.trailing")
-                        .labelStyle(.iconOnly).font(.system(size: 11)).foregroundStyle(.sub)
+                    Image(systemName: "sidebar.trailing")
+                        .font(.system(size: 11.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.coss(.ghost, size: .icon))
+                .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
             }
-            Rectangle().fill(.line).frame(height: 1)
+            CossSeparator()
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 28) {
+                    if trimmedQuery.isEmpty && !rows.isEmpty {
+                        HStack {
+                            Spacer()
+                            if loadingOlder {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
+                                    Text("正在加载更早记录…")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.sub)
+                                }
+                                .padding(.vertical, 4)
+                            } else if hasMore {
+                                Button {
+                                    Task { await model.conversation.loadOlder(in: topicId) }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "arrow.up.circle")
+                                            .font(.system(size: 11))
+                                        Text("加载更早的记录")
+                                    }
+                                }
+                                .buttonStyle(.coss(.outline, size: .xs))
+                            } else {
+                                Text("已加载全部历史记录")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.faint)
+                                    .padding(.vertical, 4)
+                            }
+                            Spacer()
+                        }
+                    }
+
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        let day = row.at.beijingDay
+                        let prevDay = index > 0 ? rows[index - 1].at.beijingDay : nil
+                        if row.at.timeIntervalSince1970 > 0 && day != prevDay {
+                            DaySeparator(label: row.at.dayDivider)
+                        }
                         switch row {
                         case .item(let item): ItemView(item: item)
                         case .line(let line): LocalLineView(line: line)
                         }
                     }
                 }
-                .frame(maxWidth: 680)
+                .frame(maxWidth: 700)
                 .padding(.horizontal, 28)
-                .padding(.top, 18)
+                .padding(.top, 16)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: height, alignment: .bottom)
@@ -93,26 +154,50 @@ struct ConversationView: View {
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
-            .onScrollGeometryChange(for: Extent.self) { Extent(content: $0.contentSize.height, visibleEnd: $0.visibleRect.maxY) } action: { old, new in
-                if new.content != old.content, old.visibleEnd >= old.content - 24 { position.scrollTo(edge: .bottom) }
+            .onScrollGeometryChange(for: Extent.self) {
+                Extent(
+                    content: $0.contentSize.height,
+                    visibleMinY: $0.visibleRect.minY,
+                    visibleEnd: $0.visibleRect.maxY,
+                    viewport: $0.containerSize.height
+                )
+            } action: { old, new in
+                if new.content != old.content, old.visibleEnd >= old.content - 24 {
+                    position.scrollTo(edge: .bottom)
+                }
+                // Auto-load older archived history when the user scrolls near the top of a scrollable thread.
+                if trimmedQuery.isEmpty,
+                   new.content > new.viewport + 80,
+                   new.visibleMinY < 80,
+                   old.visibleMinY >= 80,
+                   model.conversation.hasMoreHistory(in: topicId),
+                   !model.conversation.loadingOlder {
+                    Task { await model.conversation.loadOlder(in: topicId) }
+                }
             }
             .overlay {
                 if rows.isEmpty {
                     if model.conversation.connection == .online {
                         if let topic {
-                            ContentUnavailableView(
-                                topic.name,
-                                systemImage: topic.icon.isEmpty ? "folder" : topic.icon,
-                                description: Text(topic.instructions.isEmpty
+                            CossEmpty(
+                                title: topic.name,
+                                icon: topic.icon.isEmpty ? "folder" : topic.icon,
+                                description: topic.instructions.isEmpty
                                     ? "在这个频道里和 Dou 聊 \(topic.name) 相关的事，记忆与 ~/AI 互通。"
-                                    : topic.instructions)
+                                    : topic.instructions
                             )
                         } else {
-                            ContentUnavailableView("还没跟 Dou 说过话", systemImage: "bubble.left.and.bubble.right",
-                                                   description: Text("在下面问 Dou，或者让它记下点什么。"))
+                            CossEmpty(
+                                title: "还没跟 Dou 说过话",
+                                icon: "bubble.left.and.bubble.right",
+                                description: "在下面问 Dou，或者让它记下点什么。"
+                            )
                         }
                     } else {
-                        ProgressView("正在连接 Dou…")
+                        VStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text("正在连接 Dou…").font(.system(size: 12.5)).foregroundStyle(.sub)
+                        }
                     }
                 }
             }
@@ -121,9 +206,24 @@ struct ConversationView: View {
     }
 }
 
+private struct DaySeparator: View {
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CossSeparator()
+            CossBadge(text: label, variant: .outline)
+            CossSeparator()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 private struct Extent: Equatable {
     var content: CGFloat
+    var visibleMinY: CGFloat
     var visibleEnd: CGFloat
+    var viewport: CGFloat
 }
 
 private extension Item {
@@ -137,15 +237,28 @@ private struct LocalLineView: View {
     let line: LocalLine
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                if let command = line.command { Text(command).fontDesign(.monospaced).foregroundStyle(.sub) }
-                Text(line.text).textSelection(.enabled)
-            }
-        } icon: {
+        HStack(alignment: .top, spacing: 8) {
             Image(systemName: line.isError ? "exclamationmark.circle" : "terminal")
-                .foregroundStyle(line.isError ? .red : .sub)
+                .font(.system(size: 12))
+                .foregroundStyle(line.isError ? .dangerFg : .sub)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                if let command = line.command {
+                    Text(command).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.sub)
+                }
+                Text(line.text)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(line.isError ? .dangerFg : .ink)
+                    .textSelection(.enabled)
+            }
         }
-        .font(.system(size: 12))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(line.isError ? .danger.opacity(0.06) : .frameBg, in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(line.isError ? .danger.opacity(0.22) : .line, lineWidth: 0.75)
+        )
     }
 }

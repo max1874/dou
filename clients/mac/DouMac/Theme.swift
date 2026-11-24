@@ -1,50 +1,85 @@
 import AppKit
 import SwiftUI
 
-/// The colours of mockup v2 (`~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html`), light and dark. Dark is dark grey, never black.
-private enum Palette {
-    static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
+/// Exact `coss.com/ui` light & dark semantic tokens (coss.com/ui/docs/styling),
+/// using neutral ink tones and translucent alpha borders for crisp depth on every surface.
+enum CossPalette {
+    static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255,
-                           blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
         })
     }
 
-    static let surface = pair(0xffffff, 0x212121)
-    static let sidePanel = pair(0xf7f7f8, 0x181818)
-    static let line = pair(0xe5e5e5, 0x383838)
-    static let ink = pair(0x0d0d0d, 0xececec)
-    static let onInk = pair(0xffffff, 0x0d0d0d)
-    static let sub = pair(0x5d5d5d, 0xb4b4b4)
-    static let faint = pair(0x8f8f8f, 0x8e8e8e)
-    static let bubble = pair(0xf4f4f4, 0x2f2f2f)
-    static let composer = pair(0xffffff, 0x303030)
-    static let selected = pair(0xececee, 0x2e2e30)
-    static let card = pair(0xf9f9f9, 0x2a2a2a)
-    static let field = pair(0xffffff, 0x2a2a2a)
-    static let marked = pair(0xfff1b8, 0x4a4020)
-    static let ok = pair(0x34c759, 0x30d158)
+    static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((value >> 16) & 0xff) / 255,
+            green: CGFloat((value >> 8) & 0xff) / 255,
+            blue: CGFloat(value & 0xff) / 255,
+            alpha: alpha
+        )
+    }
+
+    static func pair(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        dynamic(light: hex(light, alpha: lightAlpha), dark: hex(dark, alpha: darkAlpha))
+    }
+
+    // Core surfaces (`--background`, `--sidebar`, `--card`, `--muted`)
+    static let surface = pair(0xffffff, 0x141414)          // white / 95% neutral-950 + 5% white
+    static let sidePanel = pair(0xfafafa, 0x101010)        // neutral-50 / 97% neutral-950 + 3% white
+    static let card = pair(0xffffff, 0x191919)             // white / 98% bg + 2% white
+    static let frameBg = pair(0x000000, 0xffffff, lightAlpha: 0.035, darkAlpha: 0.04)
+    static let selected = pair(0x000000, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.07)
+    static let bubble = pair(0x000000, 0xffffff, lightAlpha: 0.045, darkAlpha: 0.065)
+    static let composer = pair(0xffffff, 0x1b1b1b)
+    static let field = pair(0xffffff, 0x191919)
+
+    // Foregrounds (`--foreground`, `--primary-foreground`, `--muted-foreground`)
+    static let ink = pair(0x262626, 0xf5f5f5)              // neutral-800 / neutral-100
+    static let onInk = pair(0xfafafa, 0x262626)            // neutral-50 / neutral-800
+    static let sub = pair(0x686868, 0x8f8f8f)              // coss muted-foreground
+    static let faint = pair(0x8a8a8a, 0x6b6b6b)
+
+    // Translucent crisp borders (`--border`, `--input`, `--sidebar-border`)
+    static let line = pair(0x000000, 0xffffff, lightAlpha: 0.08, darkAlpha: 0.07)
+    static let inputLine = pair(0x000000, 0xffffff, lightAlpha: 0.11, darkAlpha: 0.10)
+    static let sidebarLine = pair(0x000000, 0xffffff, lightAlpha: 0.06, darkAlpha: 0.055)
+    static let topHighlight = pair(0xffffff, 0xffffff, lightAlpha: 0.5, darkAlpha: 0.06)
+
+    // Semantic status (`--success`, `--destructive`, `--warning`, `--info`)
+    static let ok = pair(0x10b981, 0x34d399)
+    static let okFg = pair(0x047857, 0x34d399)
+    static let danger = pair(0xef4444, 0xf87171)
+    static let dangerFg = pair(0xb91c1c, 0xf87171)
+    static let warning = pair(0xf59e0b, 0xfbbf24)
+    static let warningFg = pair(0xb45309, 0xfbbf24)
+    static let info = pair(0x3b82f6, 0x60a5fa)
+    static let marked = pair(0xfef3c7, 0x423615)
 }
 
 extension ShapeStyle where Self == Color {
-    /// The window and the composer.
-    static var surface: Color { Palette.surface }
-    static var sidePanel: Color { Palette.sidePanel }
-    static var line: Color { Palette.line }
-    /// Text and primary buttons.
-    static var ink: Color { Palette.ink }
-    static var onInk: Color { Palette.onInk }
-    static var sub: Color { Palette.sub }
-    static var faint: Color { Palette.faint }
-    static var bubble: Color { Palette.bubble }
-    static var composer: Color { Palette.composer }
-    static var selected: Color { Palette.selected }
-    static var card: Color { Palette.card }
-    static var field: Color { Palette.field }
-    /// A cited line in a note.
-    static var marked: Color { Palette.marked }
-    static var ok: Color { Palette.ok }
+    static var surface: Color { CossPalette.surface }
+    static var sidePanel: Color { CossPalette.sidePanel }
+    static var line: Color { CossPalette.line }
+    static var inputLine: Color { CossPalette.inputLine }
+    static var sidebarLine: Color { CossPalette.sidebarLine }
+    static var frameBg: Color { CossPalette.frameBg }
+    static var ink: Color { CossPalette.ink }
+    static var onInk: Color { CossPalette.onInk }
+    static var sub: Color { CossPalette.sub }
+    static var faint: Color { CossPalette.faint }
+    static var bubble: Color { CossPalette.bubble }
+    static var composer: Color { CossPalette.composer }
+    static var selected: Color { CossPalette.selected }
+    static var card: Color { CossPalette.card }
+    static var field: Color { CossPalette.field }
+    static var marked: Color { CossPalette.marked }
+    static var ok: Color { CossPalette.ok }
+    static var okFg: Color { CossPalette.okFg }
+    static var danger: Color { CossPalette.danger }
+    static var dangerFg: Color { CossPalette.dangerFg }
+    static var warning: Color { CossPalette.warning }
+    static var warningFg: Color { CossPalette.warningFg }
+    static var info: Color { CossPalette.info }
 }
 
 /// Dou's logo, the Feishu avatar: black line art on white in a circle, with an online dot where Dou's state shows.
@@ -60,7 +95,7 @@ struct Logo: View {
             .frame(width: size, height: size)
             .background(.white)
             .clipShape(.circle)
-            .overlay(Circle().strokeBorder(.line))
+            .overlay(Circle().strokeBorder(.inputLine, lineWidth: 0.75))
             .overlay(alignment: .bottomTrailing) {
                 if let online {
                     Circle()
@@ -75,62 +110,31 @@ struct Logo: View {
     }
 }
 
-/// A monochrome circular SF Symbol badge for a Topic (e.g. Mail), matching Dou's quiet ink palette in both light and dark.
+/// A crisp monochrome rounded-square icon tile for a Topic (coss.com/ui aesthetic).
 struct TopicBadge: View {
     var icon: String
     var size: CGFloat
 
     var body: some View {
         Image(systemName: icon.isEmpty ? "folder" : icon)
-            .font(.system(size: size * 0.44, weight: .medium))
-            .foregroundStyle(.onInk)
+            .font(.system(size: size * 0.43, weight: .medium))
+            .foregroundStyle(.ink)
             .frame(width: size, height: size)
-            .background(.ink, in: .circle)
+            .background(.card, in: .rect(cornerRadius: size * 0.28))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(.inputLine, lineWidth: 0.75))
+            .shadow(color: .black.opacity(0.05), radius: 1.5, y: 1)
             .accessibilityHidden(true)
     }
 }
 
-/// The mockup's small capsule buttons: outlined, or filled with ink for the one to press.
-struct PillButtonStyle: ButtonStyle {
-    var primary = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Pill(label: configuration.label, primary: primary, pressed: configuration.isPressed)
-    }
-
-    private struct Pill<Label: View>: View {
-        @Environment(\.isEnabled) private var isEnabled
-        let label: Label
-        let primary: Bool
-        let pressed: Bool
-
-        var body: some View {
-            label
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .foregroundStyle(primary ? .onInk : .ink)
-                .background(primary ? .ink : .surface, in: .capsule)
-                .overlay { if !primary { Capsule().strokeBorder(.line) } }
-                .contentShape(.capsule)
-                .opacity(pressed ? 0.6 : isEnabled ? 1 : 0.4)
-        }
-    }
-}
-
-extension ButtonStyle where Self == PillButtonStyle {
-    static var pill: Self { PillButtonStyle() }
-    static var primaryPill: Self { PillButtonStyle(primary: true) }
-}
-
-/// The 56-point bar at the top of the conversation and the inspector, which also moves the window.
+/// The 52-point bar at the top of the center pane and the inspector, which also drags the window.
 struct Bar<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: 10) { content }
             .padding(.horizontal, 20)
-            .frame(height: 56)
+            .frame(height: 52)
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
     }
 }

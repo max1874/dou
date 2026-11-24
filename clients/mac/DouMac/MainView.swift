@@ -10,20 +10,22 @@ struct MainView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             Sidebar()
-                .frame(width: 272)
-            Rectangle().fill(.line).frame(width: 1)
+                .frame(width: 268)
+            Rectangle().fill(.sidebarLine).frame(width: 1)
             switch model.section {
             case .dou, .topic:
                 ConversationView()
+            case .history:
+                HistoryView()
             case .schedule:
                 ScheduleView()
             case .plugins:
                 PluginsView()
             }
             if model.showsInspector {
-                Rectangle().fill(.line).frame(width: 1)
+                CossSeparator(axis: .vertical)
                 Inspector()
-                    .frame(width: 360)
+                    .frame(width: 364)
             }
         }
         .foregroundStyle(.ink)

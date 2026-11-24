@@ -24,7 +24,8 @@ import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images } from "./images.ts";
-import { Memory } from "./memory.ts";
+import { dayOf, Memory } from "./memory.ts";
+import type { Said } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
 
@@ -58,7 +59,7 @@ const isHiddenFromApps = (task: Task) =>
 
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
-const maxNotices = 20;
+const maxNotices = 40;
 
 // The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
 // pages, as the apps show them: addresses carry hundreds of characters of tracking parameters and titles run long.
@@ -84,6 +85,19 @@ const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["noti
   steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
   links: [], quote: null,
 });
+const archivedItem = (entry: Said & { id: string }) => {
+  const isScheduledNotice = entry.prompt.startsWith("（定时任务");
+  const isAppNotice = entry.prompt === "（在 app 里改了定时任务）";
+  const isScheduledTask = !isScheduledNotice && entry.prompt.startsWith("定时任务");
+  const kind = isScheduledNotice || isAppNotice ? "notice" : "task";
+  const entrance = isScheduledNotice || isScheduledTask ? "schedule" : isAppNotice ? "app" : (entry.entrance ?? "feishu");
+  return {
+    id: entry.id, task: null, kind, at: entry.at, prompt: kind === "notice" ? "" : entry.prompt,
+    status: "已完成", text: entry.reply, entrance, topic: entry.topic ?? null,
+    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, took: null, images: [],
+    links: [], quote: null,
+  };
+};
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
@@ -435,6 +449,32 @@ export async function serve(location: Location) {
         topics: agent.topics(),
         items: [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
+      history: ({ before, q, day, topic, limit = 40 }) => {
+        const live = [
+          ...agent.list().filter(task => !isHiddenFromApps(task)).map(item),
+          ...store.value.notices.map(noticeItem),
+        ];
+        const archived = memory.entries(day).map(archivedItem).filter(entry =>
+          !live.some(cur =>
+            Math.abs(cur.at - entry.at) < 3000 &&
+            (cur.prompt === entry.prompt || cur.text === entry.text || (cur.text.length > 0 && entry.text.startsWith(cur.text.slice(0, 40))))
+          )
+        );
+        const daySet = new Set<string>(memory.days());
+        for (const cur of live) if (cur.at > 0) daySet.add(dayOf(cur.at));
+        const days = [...daySet].sort().reverse();
+        const words = (q ?? "").trim().toLowerCase().split(/\s+/u).filter(Boolean);
+        let merged = [...archived, ...live]
+          .filter(cur => !day || (cur.at > 0 && dayOf(cur.at) === day))
+          .filter(cur => topic === undefined ? true : (topic === "" ? cur.topic === null : cur.topic === topic))
+          .filter(cur => !words.length || words.every(word => `${cur.prompt}\n${cur.text}`.toLowerCase().includes(word)))
+          .sort((left, right) => left.at - right.at);
+        const total = merged.length;
+        if (before !== undefined) merged = merged.filter(cur => cur.at < before);
+        const hasMore = merged.length > limit;
+        const page = hasMore ? merged.slice(-limit) : merged;
+        return { items: page, hasMore, days, total };
+      },
       // A message answers with the task it became, whose progress follows as events.
       message: async (text, pictures, topic) => {
         return { task: agent.send(text.trim(), app, await Promise.all(pictures.map(bytes => images.save(bytes))), undefined, topic).id };

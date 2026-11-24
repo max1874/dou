@@ -90,6 +90,21 @@ public struct DouClient: Sendable {
 
     public func snapshot() async throws -> Snapshot { try await call("GET", "/v1/snapshot") }
 
+    public func history(
+        before: Date? = nil,
+        query: String? = nil,
+        day: String? = nil,
+        topic: String? = nil,
+        limit: Int = 40
+    ) async throws -> HistoryPage {
+        var params: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { params.append(URLQueryItem(name: "before", value: String(Int64(before.timeIntervalSince1970 * 1000)))) }
+        if let query, !query.isEmpty { params.append(URLQueryItem(name: "q", value: query)) }
+        if let day, !day.isEmpty { params.append(URLQueryItem(name: "day", value: day)) }
+        if let topic { params.append(URLQueryItem(name: "topic", value: topic)) }
+        return try await call("GET", "/v1/history", query: params)
+    }
+
     public func schedule() async throws -> Schedule { try await call("GET", "/v1/schedule") }
 
     public func note(_ path: String) async throws -> Note {
