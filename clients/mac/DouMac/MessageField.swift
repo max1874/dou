@@ -39,15 +39,25 @@ struct MessageField: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         let width = proposal.width ?? 400
-        let measured = NSAttributedString(string: text.isEmpty ? " " : text + (text.hasSuffix("\n") ? " " : ""), attributes: [.font: nsFont])
-            .boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
-        return CGSize(width: width, height: min(ceil(measured.height), Self.maxHeight))
+        return CGSize(width: width, height: min(context.coordinator.height(of: text, font: nsFont, width: width), Self.maxHeight))
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MessageField
+        // SwiftUI asks for the size close to 200 times per layout; measuring a pasted 800-character message each time froze
+        // the window for two seconds (2026-11-24). Each width is measured once per text.
+        private var measured: (text: String, font: NSFont, heights: [CGFloat: CGFloat]) = ("", .systemFont(ofSize: 0), [:])
 
         init(_ parent: MessageField) { self.parent = parent }
+
+        func height(of text: String, font: NSFont, width: CGFloat) -> CGFloat {
+            if measured.text != text || measured.font != font { measured = (text, font, [:]) }
+            if let height = measured.heights[width] { return height }
+            let bounds = NSAttributedString(string: text.isEmpty ? " " : text + (text.hasSuffix("\n") ? " " : ""), attributes: [.font: font])
+                .boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
+            measured.heights[width] = ceil(bounds.height)
+            return ceil(bounds.height)
+        }
 
         func textDidChange(_ notification: Notification) {
             parent.text = (notification.object as! NSTextView).string
