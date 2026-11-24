@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// ChatGPT iOS neutral monochrome palette: pure white in light mode, warm charcoal #212121 in dark mode.
+/// The same neutral surfaces as the Mac app (direction C, `DESIGN.md`): white in light mode, #161616 in dark mode.
 extension Color {
-    static let canvas = Color(light: 0xffffff, dark: 0x212121)
-    static let line = Color(light: 0xe5e5e5, dark: 0x383838)
+    static let canvas = Color(light: 0xffffff, dark: 0x161616)
+    static let line = Color(light: 0xe5e5e5, dark: 0x2e2e2e)
     static let ink = Color(light: 0x0d0d0d, dark: 0xececec)
     static let onInk = Color(light: 0xffffff, dark: 0x0d0d0d)
     static let sub = Color(light: 0x5d5d5d, dark: 0xb4b4b4)
     static let faint = Color(light: 0x8f8f8f, dark: 0x8e8e8e)
-    static let bubble = Color(light: 0xf4f4f4, dark: 0x2f2f2f)
-    static let composer = Color(light: 0xffffff, dark: 0x303030)
-    static let card = Color(light: 0xf9f9f9, dark: 0x2a2a2a)
+    static let bubble = Color(light: 0xf4f4f4, dark: 0x262626)
+    static let composer = Color(light: 0xffffff, dark: 0x1e1e1e)
+    static let card = Color(light: 0xf9f9f9, dark: 0x1c1c1c)
     static let field = Color(light: 0xffffff, dark: 0x2a2a2a)
     static let ok = Color(light: 0x34c759, dark: 0x30d158)
 

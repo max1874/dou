@@ -2,8 +2,8 @@ import DouKit
 import SwiftUI
 import UIKit
 
-/// One entry of the conversation: Max's message in a bubble and Dou's reply beneath it without one, then what the reply
-/// changed; or a centred event line for what happened without Max asking.
+/// One entry of the conversation (direction C, `DESIGN.md`): Max's message in a bubble and Dou's reply beneath it without
+/// one, the lines it drew on quoted from the notes, then what it did or changed as quiet lines.
 struct ItemView: View {
     let item: Item
     let open: (NoteReference) -> Void
@@ -14,7 +14,7 @@ struct ItemView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ScheduleMeta(label: "定时提醒", time: item.at.short, instruction: nil)
                 MarkdownText(item.text)
-                    .font(.dou(15))
+                    .font(.dou(16))
                     .lineSpacing(4)
                     .foregroundStyle(Color.ink)
                     .textSelection(.enabled)
@@ -114,7 +114,7 @@ private struct PromptBubble: View {
             }
             if !item.prompt.isEmpty {
                 Text(item.prompt)
-                    .font(.dou(15))
+                    .font(.dou(16))
                     .lineSpacing(2.5)
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 16)
@@ -205,7 +205,7 @@ private struct ReplyView: View {
             }
             if !item.text.isEmpty {
                 MarkdownText(item.text)
-                    .font(.dou(15))
+                    .font(.dou(16))
                     .lineSpacing(4)
                     .foregroundStyle(item.status == .unfinished ? Color.sub : .ink)
                     .textSelection(.enabled)
@@ -214,16 +214,7 @@ private struct ReplyView: View {
                     }
             }
             if !item.citations.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(Array(item.citations.enumerated()), id: \.element.id) { index, citation in
-                        // A citation of the same note as the one before it shows only its line, as ":36".
-                        let short = index > 0 && item.citations[index - 1].path == citation.path
-                        CitationCapsule(citation: citation, short: short, first: index == 0) {
-                            open(NoteReference(path: citation.path, line: citation.line))
-                        }
-                    }
-                }
-                .padding(.top, 6)
+                Quotes(citations: item.citations, open: open).padding(.top, 6)
             }
             if (item.status == .done && !item.text.isEmpty) || !item.links.isEmpty {
                 HStack(spacing: 14) {
@@ -459,31 +450,54 @@ private struct SourcesSheet: View {
     }
 }
 
-private struct CitationCapsule: View {
-    let citation: Citation
-    let short: Bool
-    /// The first citation is the answer's main source, so its outline is drawn in ink.
-    let first: Bool
-    let action: () -> Void
+/// The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest behind one button;
+/// tapping a quote opens the note at that line.
+private struct Quotes: View {
+    let citations: [Citation]
+    let open: (NoteReference) -> Void
+    @State private var showsAll = false
 
     var body: some View {
-        Button(action: action) {
-            Text(verbatim: short ? ":\(citation.line)" : "\(citation.path.fileName):\(citation.line)")
-                .font(.dou(12.5, .medium))
-                .foregroundStyle(Color.ink)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Color.bubble, in: .capsule)
-                .overlay { if first { Capsule().strokeBorder(Color.ink.opacity(0.35), lineWidth: 0.75) } }
-                .contentShape(.capsule)
+        let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
+        let shown = showsAll ? unique : Array(unique.prefix(2))
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(shown) { citation in
+                let quote = Markdown.plainSummary(citation.quote)
+                let note = (citation.path.fileName as NSString).deletingPathExtension
+                Button { open(NoteReference(path: citation.path, line: citation.line)) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !quote.isEmpty {
+                            Text("“\(quote)”")
+                                .font(.dou(14.5))
+                                .foregroundStyle(Color.ink)
+                                .lineSpacing(3)
+                                .lineLimit(4)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Text("来自你的笔记 · \(note) · 第 \(citation.line) 行")
+                            .font(.dou(12))
+                            .foregroundStyle(Color.sub)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.bubble, in: .rect(cornerRadius: 14))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行")
+                .accessibilityHint(citation.quote)
+            }
+            if unique.count > shown.count {
+                Button("还有 \(unique.count - shown.count) 处出处") { withAnimation(.snappy) { showsAll = true } }
+                    .font(.dou(13, .medium))
+                    .foregroundStyle(Color.sub)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(citation.path) 第 \(citation.line) 行")
-        .accessibilityHint(citation.quote)
     }
 }
 
-/// The notes a task changed and what became of them in git, with a way to look and, while it can, to undo.
+/// What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销.
 private struct ChangeCard: View {
     let item: Item
     let open: (NoteReference) -> Void
@@ -492,32 +506,26 @@ private struct ChangeCard: View {
     @State private var error: String?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "pencil").font(.dou(13)).foregroundStyle(Color.sub)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.changes.map(\.fileName).joined(separator: "、"))
-                    .font(.dou(13, .semibold))
-                    .foregroundStyle(Color.ink)
-                if !item.commit.isEmpty { Text(item.commit).font(.dou(12)).foregroundStyle(Color.sub) }
-                if let error { Text(error).font(.dou(12)).foregroundStyle(.red) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if item.changes.count == 1 {
-                Button("查看") { open(NoteReference(path: item.changes[0])) }
-            } else {
-                Menu("查看") {
-                    ForEach(item.changes, id: \.self) { path in Button(path) { open(NoteReference(path: path)) } }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                QuietLine(text: "改了 " + item.changes.map(\.fileName).joined(separator: "、"), symbol: "pencil")
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+                if item.changes.count == 1 {
+                    Button("查看") { open(NoteReference(path: item.changes[0])) }
+                } else {
+                    Menu("查看") {
+                        ForEach(item.changes, id: \.self) { path in Button(path) { open(NoteReference(path: path)) } }
+                    }
+                }
+                if item.undoable {
+                    Button("撤销", action: undo).disabled(undoing).rehearsal("撤销", undo)
                 }
             }
-            if item.undoable {
-                Button("撤销", action: undo).disabled(undoing).rehearsal("撤销", undo)
-            }
+            .buttonStyle(.linkLike)
+            if let error { Text(error).font(.dou(12)).foregroundStyle(.red) }
         }
-        .buttonStyle(.pill)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.card, in: .rect(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.line) }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The card updates from the item's event once the revert is committed.
@@ -531,17 +539,43 @@ private struct ChangeCard: View {
     }
 }
 
-/// Something that happened without Max asking, centred and grey.
+/// Something Dou did ("已加定时任务 · …"), said quietly in the flow of the conversation.
 private struct EventLine: View {
     let text: String
 
     var body: some View {
-        Text("\(Text(Image(systemName: "clock")).font(.dou(10))) \(text)")
-            .font(.dou(12))
-            .foregroundStyle(Color.sub)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+        QuietLine(text: text, symbol: "checkmark").frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+private struct QuietLine: View {
+    let text: String
+    let symbol: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: symbol).font(.dou(10.5, .semibold))
+            Text(text)
+        }
+        .font(.dou(13))
+        .foregroundStyle(Color.sub)
+    }
+}
+
+/// An underlined word that acts, for actions inside a sentence-like line.
+private struct LinkLikeButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.dou(13.5, .medium))
+            .foregroundStyle(Color.ink)
+            .underline(color: Color.line)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(.rect)
+    }
+}
+
+private extension ButtonStyle where Self == LinkLikeButtonStyle {
+    static var linkLike: LinkLikeButtonStyle { LinkLikeButtonStyle() }
 }
 
 extension NoteReference {

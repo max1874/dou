@@ -29,6 +29,7 @@ struct ConversationView: View {
     @Environment(Conversation.self) private var conversation
     @State private var path: [Screen] = []
     @State private var sheet: Sheet?
+    @State private var position = ScrollPosition(idType: Item.ID.self)
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -38,12 +39,14 @@ struct ConversationView: View {
                         ItemView(item: item) { sheet = .note($0) }
                     }
                 }
+                .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 22)
                 .padding(.top, 20)
                 .padding(.bottom, 20)
             }
             // Opens at the newest message and stays there while a reply streams in.
+            .scrollPosition($position)
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -63,7 +66,7 @@ struct ConversationView: View {
                 .allowsHitTesting(false)
             }
             .overlay { placeholder }
-            .safeAreaBar(edge: .bottom) { Composer() }
+            .safeAreaBar(edge: .bottom) { Composer { sheet = .tasks } }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -87,8 +90,12 @@ struct ConversationView: View {
             switch conversation.connection {
             case .connecting: ProgressView()
             case .online:
-                ContentUnavailableView("还没跟 Dou 说过话", systemImage: "bubble.left.and.text.bubble.right",
-                                       description: Text("问 Dou 一件事，或者让它记下点什么。"))
+                // An empty conversation is the one place Dou's portrait shows large.
+                VStack(spacing: 0) {
+                    Logo(size: 80)
+                    Text("Dou").font(.dou(20, .semibold)).foregroundStyle(Color.ink).padding(.top, 14)
+                    Text("跟 Dou 说点什么，或者让它记下来。").font(.dou(14)).foregroundStyle(Color.sub).padding(.top, 6)
+                }
             case .offline:
                 // The reason sits above the composer, with the other errors.
                 ContentUnavailableView("连不上 Dou", systemImage: "wifi.exclamationmark", description: Text("正在重连。"))
@@ -104,13 +111,21 @@ struct ConversationView: View {
         }
     }
 
+    /// No title over the conversation (direction C, `DESIGN.md`): Dou's face, which holds the connection and the background
+    /// tasks, and the schedule.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button("连接", systemImage: "line.3.horizontal") { sheet = .account }
+            Menu {
+                Text("Dou · \(status)")
+                Button("后台任务", systemImage: "square.stack") { sheet = .tasks }
+                Button("连接", systemImage: "link") { sheet = .account }
+            } label: {
+                Logo(size: 30, online: conversation.connection == .online)
+            }
+            .accessibilityLabel("Dou · \(status)")
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("后台任务", systemImage: "list.bullet.rectangle") { sheet = .tasks }
-                .badge(conversation.tasks.count(where: \.isActive))
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) {
             NavigationLink(value: Screen.schedule) {
                 Label("定时任务", systemImage: "clock")
             }
@@ -139,11 +154,15 @@ struct ConversationView: View {
     #if DEBUG
     /// Reaches a state named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed at it without
     /// anyone tapping: `schedule`, `job` (the first job's routine), `tasks`, `account`, `note` (the newest citation) or
-    /// `note:<path>:<line>`. `DOU_SEND=<text>` sends a message first, to photograph Dou thinking.
+    /// `note:<path>:<line>`. `DOU_SEND=<text>` sends a message first, to photograph Dou thinking; `DOU_SCROLL=<text>` scrolls to the
+    /// first message that contains it.
     private func rehearse() async {
         let environment = ProcessInfo.processInfo.environment
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
         if let message = environment["DOU_SEND"], !message.isEmpty { _ = try? await conversation.send(message) }
+        if let text = environment["DOU_SCROLL"], let item = conversation.items.first(where: { $0.prompt.contains(text) }) {
+            position.scrollTo(id: item.id, anchor: .top)
+        }
         guard let show = environment["DOU_SHOW"], !show.isEmpty else { return }
         if let match = show.wholeMatch(of: /note:(.+):(\d+)/) {
             sheet = .note(NoteReference(path: String(match.1), line: Int(match.2)))
