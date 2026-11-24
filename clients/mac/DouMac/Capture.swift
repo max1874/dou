@@ -10,9 +10,9 @@ import SwiftUI
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
-/// - `DOU_CAPTURE_SEARCH=<text>` types it into the sidebar's search.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接手机 window and takes that instead.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
+/// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 enum Capture {
     #if DEBUG
@@ -86,7 +86,6 @@ private struct CaptureModifier: ViewModifier {
             if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
                 model.inspect(.note(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil))
             }
-            model.search = environment["DOU_CAPTURE_SEARCH"] ?? ""
         }
         if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init), kind == .main {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }

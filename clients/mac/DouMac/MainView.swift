@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Three columns, flat and edge to edge: Dou/Topics + bottom utilities, the active center view, and an inspector for whatever
-/// was clicked. Built from stacks rather than `NavigationSplitView`, whose floating glass sidebar the mockup does not have.
+/// Three columns, flat and edge to edge: a rail of faces (Dou, Topics, utilities), the active center view, and an inspector for
+/// whatever was clicked. Built from stacks rather than `NavigationSplitView`, whose floating glass sidebar the mockup does not have.
 struct MainView: View {
     @Environment(Model.self) private var model
 
@@ -10,7 +10,7 @@ struct MainView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             Sidebar()
-                .frame(width: 276)
+                .frame(width: 76)
             Rectangle().fill(.sidebarLine).frame(width: 1)
             switch model.section {
             case .dou, .topic:

@@ -28,7 +28,7 @@ struct LocalLine: Identifiable {
     var isError = false
 }
 
-/// The window's state around Dou's one conversation, its Topics, bottom utilities, inspector, and search.
+/// The window's state around Dou's one conversation, its Topics, bottom utilities and inspector.
 @Observable @MainActor
 final class Model {
     private(set) var account = Account.local() ?? Account.savedRemote()
@@ -43,8 +43,6 @@ final class Model {
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// Filters the conversation to the items that contain it.
-    var search = ""
     /// Pre-filled query when jumping into the full-archive History view.
     var historyQuery = ""
     /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.

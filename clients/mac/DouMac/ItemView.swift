@@ -2,9 +2,8 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// Calm, unboxed conversation item (`coss.com/ui/chat` + `DESIGN.md`):
-/// Max's message in a borderless soft-grey bubble, Dou's reply unboxed beneath it,
-/// quiet borderless citation chips, and a single flat change card (no nested frames).
+/// One exchange in the conversation (direction C, `DESIGN.md`): Max's message in a soft bubble, Dou's reply unboxed beneath it,
+/// the lines it drew on quoted from the notes, and what it did or changed as quiet lines with 查看 and 撤销.
 struct ItemView: View {
     let item: Item
 
@@ -86,15 +85,25 @@ private struct ScheduleMeta: View {
     }
 }
 
+/// Something Dou did ("已加定时任务 · …"), said quietly in the flow of the conversation.
 private struct EventLine: View {
     let text: String
 
     var body: some View {
-        Text("\(Text(Image(systemName: "clock")).font(.system(size: 10))) \(text)")
-            .font(.system(size: 12))
-            .foregroundStyle(.sub)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+        Label(text, systemImage: "checkmark")
+            .labelStyle(QuietLabel())
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct QuietLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            configuration.icon.font(.system(size: 10.5, weight: .semibold))
+            configuration.title
+        }
+        .douFont(13)
+        .foregroundStyle(.sub)
     }
 }
 
@@ -215,7 +224,7 @@ private struct Reply: View {
                 }
             }
             if !item.citations.isEmpty {
-                Citations(citations: item.citations).padding(.top, 4)
+                Quotes(citations: item.citations).padding(.top, 4)
             }
             if canCopy || !item.links.isEmpty {
                 HStack(spacing: 10) {
@@ -431,67 +440,74 @@ private struct SourcesPill: View {
     }
 }
 
-/// Quiet borderless citation capsules (soft muted fill, no hard box edges).
-private struct Citations: View {
-    @Environment(Model.self) private var model
+/// The answer's sources as the lines themselves, quoted from Max's notes: the proof is the thing to read, not a file name.
+/// The first few show; the rest wait behind one button. Clicking a quote opens the note at that line.
+private struct Quotes: View {
     let citations: [Citation]
+    @State private var showsAll = false
 
     var body: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(Array(citations.enumerated()), id: \.offset) { index, citation in
-                let samePath = index > 0 && citations[index - 1].path == citation.path
-                Button(samePath ? ":\(citation.line)" : "\((citation.path as NSString).lastPathComponent):\(citation.line)") {
-                    model.inspect(.note(path: citation.path, line: citation.line))
-                }
-                .buttonStyle(CitationStyle(isFirst: index == 0))
-                .help("\(citation.path) 第 \(citation.line) 行：\(citation.quote)")
-                .accessibilityLabel("引用 \(citation.path) 第 \(citation.line) 行：\(citation.quote)")
+        let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
+        let shown = showsAll ? unique : Array(unique.prefix(2))
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(shown) { QuoteBlock(citation: $0) }
+            if unique.count > shown.count {
+                Button("还有 \(unique.count - shown.count) 处出处") { withAnimation(.snappy) { showsAll = true } }
+                    .buttonStyle(.coss(.ghost, size: .xs))
             }
         }
     }
 }
 
-private struct CitationStyle: ButtonStyle {
-    let isFirst: Bool
+private struct QuoteBlock: View {
+    @Environment(Model.self) private var model
+    @State private var hovered = false
+    let citation: Citation
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.ink)
-            .fixedSize()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4.5)
-            .background(.frameBg, in: .capsule)
-            .overlay { if isFirst { Capsule().strokeBorder(.line, lineWidth: 0.75) } }
-            .contentShape(.capsule)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+    var body: some View {
+        let note = ((citation.path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let quote = Markdown.plainSummary(citation.quote)
+        Button { model.inspect(.note(path: citation.path, line: citation.line)) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                if !quote.isEmpty {
+                    Text("“\(quote)”")
+                        .douFont(14)
+                        .foregroundStyle(.ink)
+                        .lineSpacing(3)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                Text("来自你的笔记 · \(note) · 第 \(citation.line) 行")
+                    .douFont(12)
+                    .foregroundStyle(.sub)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovered ? .selected : .frameBg, in: .rect(cornerRadius: 12, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(citation.path)
+        .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行：\(citation.quote)")
     }
 }
 
-/// Single clean flat card (zero nested outer frame or icon box).
+/// What Dou changed in the notes, as one quiet line: the files, then 查看 and 撤销. The commit is in the tooltip.
 private struct ChangeCard: View {
     @Environment(Model.self) private var model
     let item: Item
 
     var body: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "pencil")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.sub)
-            VStack(alignment: .leading, spacing: 2.5) {
-                Text(item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
-                    .douFont(14, weight: .semibold)
-                    .foregroundStyle(.ink)
-                if !item.commit.isEmpty {
-                    Text(item.commit)
-                        .douFont(12.5)
-                        .foregroundStyle(.sub)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Label("改了 " + item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"), systemImage: "pencil")
+                .labelStyle(QuietLabel())
+                .lineLimit(1)
+                .help(item.commit)
             if item.changes.count == 1 {
                 Button("查看") { model.inspect(.note(path: item.changes[0], line: nil)) }
-                    .buttonStyle(.coss(.outline, size: .xs))
+                    .buttonStyle(LinkLike())
             } else {
                 Menu("查看") {
                     ForEach(item.changes, id: \.self) { path in
@@ -500,17 +516,26 @@ private struct ChangeCard: View {
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
-                .buttonStyle(.coss(.outline, size: .xs))
+                .buttonStyle(LinkLike())
+                .fixedSize()
             }
             if item.undoable {
                 Button("撤销") { Task { await model.undo(item) } }
-                    .buttonStyle(.coss(.outline, size: .xs))
+                    .buttonStyle(LinkLike())
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: 460, alignment: .leading)
-        .background(.card, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// An underlined word that acts, for actions inside a sentence-like line.
+private struct LinkLike: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .douFont(13, weight: .medium)
+            .foregroundStyle(.ink)
+            .underline(color: CossPalette.inputLine)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(.rect)
     }
 }

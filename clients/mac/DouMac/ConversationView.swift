@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Dou's conversation for the selected thread (main Dou or a Topic):
-/// calm, unboxed reading column with subtle Beijing date dividers and automatic upward pagination.
+/// Dou's conversation for the selected thread (main Dou or a Topic): no header bar, a calm reading column with Beijing date
+/// dividers and automatic upward pagination; Dou's portrait appears only while a thread is still empty.
 struct ConversationView: View {
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
@@ -26,14 +26,11 @@ struct ConversationView: View {
 
     private var topicId: String? { model.activeTopicId }
     private var topic: Topic? { model.activeTopic }
-    private var trimmedQuery: String { model.search.trimmingCharacters(in: .whitespaces) }
 
     private var rows: [Row] {
-        let query = trimmedQuery
-        let topicLines = model.lines.filter { $0.topic == topicId }
-        var lines = query.isEmpty ? topicLines[...] : []
+        var lines = model.lines.filter { $0.topic == topicId }[...]
         var rows: [Row] = []
-        for item in model.conversation.items where item.topic == topicId && (query.isEmpty || item.contains(query)) {
+        for item in model.conversation.items where item.topic == topicId {
             while let line = lines.first, line.at < item.at {
                 rows.append(.line(line))
                 lines.removeFirst()
@@ -43,61 +40,20 @@ struct ConversationView: View {
         return rows + lines.map(Row.line)
     }
 
-    private var subtitle: String {
-        let modelLabel = modelName(model.conversation.model)
-        if let topic, topic.id == "mail", !model.conversation.mailAccounts.isEmpty {
-            return "\(model.conversation.mailAccounts.count) 个邮箱 · \(modelLabel)"
-        }
-        return modelLabel
-    }
-
     var body: some View {
-        @Bindable var model = model
         let hasMore = model.conversation.hasMoreHistory(in: topicId)
         let loadingOlder = model.conversation.loadingOlder
 
         VStack(spacing: 0) {
-            Bar {
-                if let topic {
-                    TopicBadge(icon: topic.icon, size: 24)
-                    Text(topic.name).douFont(15, weight: .semibold)
-                } else {
-                    Logo(size: 24)
-                    Text("Dou").douFont(15, weight: .semibold)
-                }
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .douFont(12.5)
-                        .foregroundStyle(.faint)
-                }
-                Spacer()
-                Button { model.openHistory() } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .help("聊天记录与全文搜索 (⌘K)")
-
-                if let topic {
-                    Button { model.inspect(.topic(topic.id)) } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .buttonStyle(.coss(.ghost, size: .icon))
-                    .help("频道设置")
-                }
-                Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
-            }
-            CossSeparator()
+            // No header bar: just room to drag the window by.
+            Color.clear
+                .frame(height: 28)
+                .contentShape(.rect)
+                .gesture(WindowDragGesture())
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if trimmedQuery.isEmpty && !rows.isEmpty {
+                    if !rows.isEmpty {
                         HStack {
                             Spacer()
                             if loadingOlder {
@@ -140,6 +96,7 @@ struct ConversationView: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .frame(maxWidth: 720)
                 .padding(.horizontal, 28)
                 .padding(.top, 16)
@@ -148,6 +105,14 @@ struct ConversationView: View {
                 .frame(minHeight: height, alignment: .bottom)
             }
             .scrollPosition($position)
+            #if DEBUG
+            .task(id: rows.count) {
+                if let text = Capture.environment["DOU_CAPTURE_SCROLL"],
+                   case .item(let item)? = rows.first(where: { if case .item(let item) = $0 { item.prompt.contains(text) } else { false } }) {
+                    position.scrollTo(id: item.id, anchor: .top)
+                }
+            }
+            #endif
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
             .onScrollGeometryChange(for: Extent.self) {
@@ -161,8 +126,7 @@ struct ConversationView: View {
                 if new.content != old.content, old.visibleEnd >= old.content - 24 {
                     position.scrollTo(edge: .bottom)
                 }
-                if trimmedQuery.isEmpty,
-                   new.content > new.viewport + 80,
+                if new.content > new.viewport + 80,
                    new.visibleMinY < 80,
                    old.visibleMinY >= 80,
                    model.conversation.hasMoreHistory(in: topicId),
@@ -173,21 +137,7 @@ struct ConversationView: View {
             .overlay {
                 if rows.isEmpty {
                     if model.conversation.connection == .online {
-                        if let topic {
-                            CossEmpty(
-                                title: topic.name,
-                                icon: topic.icon.isEmpty ? "folder" : topic.icon,
-                                description: topic.instructions.isEmpty
-                                    ? "在这个频道里和 Dou 聊 \(topic.name) 相关的事，记忆与 ~/AI 互通。"
-                                    : topic.instructions
-                            )
-                        } else {
-                            CossEmpty(
-                                title: "还没跟 Dou 说过话",
-                                icon: "bubble.left.and.bubble.right",
-                                description: "在下面问 Dou，或者让它记下点什么。"
-                            )
-                        }
+                        Presence(topic: topic)
                     } else {
                         VStack(spacing: 10) {
                             ProgressView().controlSize(.small)
@@ -223,9 +173,39 @@ private struct Extent: Equatable {
     var viewport: CGFloat
 }
 
-private extension Item {
-    func contains(_ query: String) -> Bool {
-        ([prompt, text] + events).contains { $0.localizedCaseInsensitiveContains(query) }
+/// An empty thread: Dou's portrait (or the Topic's), its name, and what the thread is for. The only place the large face shows.
+private struct Presence: View {
+    @Environment(Model.self) private var model
+    let topic: Topic?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let topic {
+                TopicBadge(icon: topic.icon, size: 80)
+            } else {
+                Logo(size: 80)
+            }
+            Text(topic?.name ?? "Dou")
+                .douFont(20, weight: .semibold)
+                .padding(.top, 16)
+            Text(description)
+                .douFont(14)
+                .foregroundStyle(.sub)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+                .padding(.top, 6)
+            if let topic {
+                Button("频道设置") { model.inspect(.topic(topic.id)) }
+                    .buttonStyle(.coss(.ghost, size: .sm))
+                    .padding(.top, 12)
+            }
+        }
+        .padding(.bottom, 40)
+    }
+
+    private var description: String {
+        guard let topic else { return "跟 Dou 说点什么，或者让它记下来。" }
+        return topic.instructions.isEmpty ? "这里只说\(topic.name)的事。Dou 还是同一个 Dou。" : topic.instructions
     }
 }
 

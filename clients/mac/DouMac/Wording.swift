@@ -59,7 +59,7 @@ extension Schedule.Run {
 /// The note that holds the scheduled jobs (src/schedule.ts).
 let scheduleNote = "定时任务.md"
 
-/// The model's name as the title bar shows it: "deepseek-flash" is "DeepSeek Flash".
+/// The model's name as the Dou face's tooltip shows it: "deepseek-flash" is "DeepSeek Flash".
 func modelName(_ id: String) -> String {
     let known = ["deepseek": "DeepSeek", "gpt": "GPT", "glm": "GLM", "qwen": "Qwen", "kimi": "Kimi"]
     return id.split(separator: "-").map { known[$0.lowercased()] ?? $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")

@@ -11,23 +11,14 @@ struct Composer: View {
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var placeholder: String {
-        if let topic = model.activeTopic { return "在 \(topic.name) 里问 Dou" }
-        return "问 Dou"
+        if let topic = model.activeTopic { return "跟 Dou 说 \(topic.name) 的事" }
+        return "跟 Dou 说"
     }
 
     var body: some View {
         let fieldSize = round(15.5 * scale * 2) / 2
-        VStack(alignment: .trailing, spacing: 8) {
-            if let current = model.conversation.current(in: model.activeTopicId) {
-                Button { Task { await model.stop(current) } } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "stop.fill").font(.system(size: 8))
-                        Text("停止")
-                    }
-                }
-                .buttonStyle(.coss(.outline, size: .xs))
-                .keyboardShortcut(".", modifiers: .command)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            StatusLine()
 
             HStack(alignment: .bottom, spacing: 8) {
                 Image(systemName: "plus")
@@ -76,5 +67,59 @@ struct Composer: View {
         let message = text
         text = ""
         Task { if !(await model.send(message)) { text = message } }
+    }
+}
+
+/// What Dou is doing right now, just above where Max talks to it: the connection when it is not up, work running elsewhere
+/// (the background, another Topic), and a stop button for the task in this thread. Nothing at all when Dou is idle.
+private struct StatusLine: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        let conversation = model.conversation
+        let current = conversation.current(in: model.activeTopicId)
+        let elsewhere = conversation.items.filter { $0.isActive && $0.id != current?.id }
+        let status: (Color, String)? = switch conversation.connection {
+        case .connecting: (.warning, "正在连接 Dou…")
+        case .offline(let reason): (.danger, "连不上 Dou：\(reason)")
+        case .online: elsewhere.first.map { (.ok, line(for: $0, count: elsewhere.count)) }
+        }
+
+        if status != nil || current != nil {
+            HStack(spacing: 7) {
+                if let status {
+                    Button {
+                        if let item = elsewhere.first { model.select(item.topic.map(Section.topic) ?? .dou) }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Circle().fill(status.0).frame(width: 6.5, height: 6.5)
+                            Text(status.1).lineLimit(1)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+                if let current {
+                    Button { Task { await model.stop(current) } } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "stop.fill").font(.system(size: 8))
+                            Text("停止")
+                        }
+                    }
+                    .buttonStyle(.coss(.ghost, size: .xs))
+                    .keyboardShortcut(".", modifiers: .command)
+                }
+            }
+            .douFont(12.5)
+            .foregroundStyle(.sub)
+            .padding(.leading, 18)
+        }
+    }
+
+    private func line(for item: Item, count: Int) -> String {
+        let doing = item.status == .queued ? "排着队" : (item.background ? "在后台做" : "在做")
+        let more = count > 1 ? " · 还有 \(count - 1) 件" : ""
+        return "Dou \(doing)：\(item.prompt.split(separator: "\n").first.map(String.init) ?? "")\(more)"
     }
 }
