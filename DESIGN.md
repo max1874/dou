@@ -24,9 +24,19 @@ Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a no
 
 Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in a grey Liquid Glass bezel with square corners poking out) with a native `AppIcon.icon` on warm white (`04-图标改前改后对比.png`). Kept that white-background icon for now; Max rejected all three dark-Dock alternatives shown in `05-深色图标方案对比.png` (B1 graphite background, B2 charcoal tile + white circle badge, B3 fog-grey paper: "刚刚的 logo 还是暂时先这样吧，我看你出的几个版本都不太好"). Do not bring those variants back.
 
+## Direction C 在场 (Max, 2026-11-24)
+
+This section is the **current visual source of truth**; it supersedes the sidebar, header, citation and change-card rules below, and keeps their palette, typography scale, zoom, history and `NO_ALERT` rules.
+
+- **A rail of faces, not a list** (`a3362e1`): a 76 pt rail holds Dou's portrait (online dot), one circle per Topic, a dashed `+`, and 聊天记录 / 定时任务 / 插件 at the bottom. Names, connection, Feishu and model name live in tooltips; a Topic's settings in its context menu.
+- **No header bar over the conversation**: the column starts at the top. What Dou is doing elsewhere (background, another Topic, queued) and the 停止 button sit in one line just above the composer, and nothing shows when Dou is idle. The large portrait appears only in an empty thread (`Presence`).
+- **Sources are the quoted line**: each citation shows the note line itself (Markdown stripped) with "来自你的笔记 · <note> · 第 N 行"; two show, the rest behind "还有 N 处出处"; clicking opens the note at that line.
+- **What Dou did is a quiet line**: events and changes are left-aligned grey lines with a small mark, and 查看 / 撤销 as underlined words; the commit hash is in the tooltip.
+- **yourdou.com**: centered portrait, the name "Dou", one plain sentence, the GitHub button, then a real exchange with its quoted source as the proof; no slogan (`077ef30`).
+
 ## coss.com/ui Design System, Option A Restraint, Full History & Typography (Max, 2026-11-24)
 
-This section is the **current visual source of truth** and supersedes the 2026-11-19 surface palette, outlined-citation-border, and sidebar-schedule rules above (while retaining the three-pane split, no avatars in the conversation, user-only message bubble, and inspector structure).
+This section was the visual source of truth until direction C and supersedes the 2026-11-19 surface palette, outlined-citation-border, and sidebar-schedule rules above (while retaining the three-pane split, no avatars in the conversation, user-only message bubble, and inspector structure).
 
 Max decided to migrate both `Dou.app` (keeping pure native SwiftUI, porting the `coss.com/ui` design tokens and controls in `CossUI.swift`) and `yourdou.com` to the `coss.com/ui` design system, remove the 20-item upward scroll cap, add a dedicated Chat History entry point, and upgrade default typography to Chinese desktop/web standards:
 
