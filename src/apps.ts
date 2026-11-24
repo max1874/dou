@@ -145,7 +145,9 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   };
   const failed = (error: unknown) => {
     if (error instanceof StateError) fatal(error);
-    if (error instanceof NotFound) return { status: 404, body: { error: "找不到了，可能已经改名或删掉" } };
+    if (error instanceof NotFound || (error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return { status: 404, body: { error: "找不到了，可能已经改名或删掉" } };
+    }
     // Apps show this text to Max as is; an internal English message would mean nothing to him.
     const message = errorMessage(error);
     if (/\p{Script=Han}/u.test(message)) return { status: 400, body: { error: message } };
