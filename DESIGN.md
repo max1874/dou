@@ -19,3 +19,7 @@ Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a no
 - **Persistent Topics, still one Dou**: top-right `+` in the sidebar creates a fixed Topic (like Grok Bot's `+`, starting with `Mail`). Topics are dedicated views/channels on the same single Dou (same `~/AI` and long-term memory, per-topic conversation feed and sliding context window, optional focus instructions), never throwaway chats or separate agents.
 - **Calm sidebar**: the main area holds only `Dou` and user-created Topics (plus a transient "正在跑" strip only while tasks are active), leaving breathing room like Grok Bot.
 - **Bottom utilities**: `定时任务` (with count) and `插件` (with count) live pinned above the connection status line. Selecting `定时任务` opens a dedicated scannable manager in the center pane (filterable by 全部 / 启用 / 已暂停 + search, clicking any job opens the existing `JobInspector`); selecting `插件` shows installed plugins and connected accounts (e.g., `Mail`'s connected mailboxes).
+
+## App Icon (Max, 2026-11-24)
+
+Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in a grey Liquid Glass bezel with square corners poking out) with a native `AppIcon.icon` on warm white (`04-图标改前改后对比.png`). Kept that white-background icon for now; Max rejected all three dark-Dock alternatives shown in `05-深色图标方案对比.png` (B1 graphite background, B2 charcoal tile + white circle badge, B3 fog-grey paper: "刚刚的 logo 还是暂时先这样吧，我看你出的几个版本都不太好"). Do not bring those variants back.
