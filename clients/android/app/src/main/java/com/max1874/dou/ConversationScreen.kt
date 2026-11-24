@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -17,14 +16,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,9 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** Dou's one conversation, whichever entrance each message came from. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,41 +49,31 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
     val colors = Dou.colors
     Scaffold(
         topBar = {
+            // No title over the conversation (direction C, `DESIGN.md`): Dou's face, which holds the connection and the
+            // background tasks, and the schedule.
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Logo(36.dp, online = conversation.connection == Conversation.Connection.Online)
-                        Column {
-                            Text("Dou", style = MaterialTheme.typography.titleLarge)
-                            Text(status(conversation), style = MaterialTheme.typography.bodySmall, color = colors.sub)
+                    Box {
+                        var menu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { menu = true }, Modifier.semantics { contentDescription = "Dou · ${status(conversation)}" }) {
+                            Logo(32.dp, online = conversation.connection == Conversation.Connection.Online)
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Dou · ${status(conversation)}", color = colors.sub) }, onClick = {}, enabled = false)
+                            DropdownMenuItem(text = { Text("后台任务") }, onClick = {
+                                menu = false
+                                push(Route.Tasks)
+                            })
+                            DropdownMenuItem(text = { Text("连接设置") }, onClick = {
+                                menu = false
+                                push(Route.Settings)
+                            })
                         }
                     }
                 },
                 actions = {
                     IconButton(onClick = { push(Route.Jobs) }) {
                         Icon(painterResource(R.drawable.ic_schedule), contentDescription = "定时任务", modifier = Modifier.padding(2.dp))
-                    }
-                    IconButton(onClick = { push(Route.Tasks) }) {
-                        val active = conversation.tasks.count { it.isActive }
-                        BadgedBox(badge = {
-                            if (active > 0) {
-                                Badge(containerColor = colors.accent, contentColor = colors.onAccent) {
-                                    Text("$active", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }) {
-                            Icon(painterResource(R.drawable.ic_tasks), contentDescription = "后台任务")
-                        }
-                    }
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "更多") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("连接设置") }, onClick = {
-                                menu = false
-                                push(Route.Settings)
-                            })
-                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.win, scrolledContainerColor = colors.win),
@@ -99,19 +83,27 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            HorizontalDivider(thickness = 0.5.dp, color = colors.line.copy(alpha = 0.6f))
             Box(Modifier.weight(1f)) {
                 Messages(conversation, { item -> feedback.run { conversation.undo(item) } }, open)
                 if (conversation.items.isEmpty()) {
                     when (conversation.connection) {
                         Conversation.Connection.Connecting -> Placeholder(null)
-                        Conversation.Connection.Online -> Placeholder("还没跟 Dou 说过话", "问 Dou 一件事，或者让它记下点什么。")
+                        // An empty conversation is the one place Dou's portrait shows large.
+                        Conversation.Connection.Online -> Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Logo(80.dp)
+                            Text("Dou", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 14.dp))
+                            Text("跟 Dou 说点什么，或者让它记下来。", style = MaterialTheme.typography.bodyMedium, color = colors.sub, modifier = Modifier.padding(top = 6.dp))
+                        }
                         // The reason sits above the composer, with the other errors.
                         is Conversation.Connection.Offline -> Placeholder("连不上 Dou", "正在重连。")
                     }
                 }
             }
-            Composer(conversation, feedback, Modifier.navigationBarsPadding().imePadding())
+            Composer(conversation, feedback, { push(Route.Tasks) }, Modifier.navigationBarsPadding().imePadding())
         }
     }
 }

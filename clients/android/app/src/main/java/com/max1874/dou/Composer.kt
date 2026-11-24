@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,9 +61,12 @@ class Feedback(private val scope: CoroutineScope) {
     }
 }
 
-/** The message field, with the controls for the task Dou is working on in the conversation and the last action's line. */
+/**
+ * The message field, with one line above it for what Dou is doing (work elsewhere, the stop button for the task in the
+ * conversation) or for the last action's answer. [showTasks] opens the background tasks from that line.
+ */
 @Composable
-fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier = Modifier) {
+fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit, modifier: Modifier = Modifier) {
     var text by rememberSaveable { mutableStateOf("") }
     val colors = Dou.colors
 
@@ -83,17 +87,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
 
     Column(modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shown = feedback.line
-        val connection = conversation.connection
-        if (shown != null) {
-            LineView(shown) { feedback.line = null }
-        } else if (connection is Conversation.Connection.Offline) {
-            Notice(R.drawable.ic_wifi_off, "连不上 Dou：${connection.reason}", colors.sub)
-        }
-        conversation.current?.let { item ->
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("停止", icon = R.drawable.ic_stop) { feedback.run { conversation.stop(item) } }
-            }
-        }
+        if (shown != null) LineView(shown) { feedback.line = null } else StatusLine(conversation, feedback, showTasks)
         val canSend = text.isNotBlank() && conversation.client != null
         val shape = RoundedCornerShape(24.dp)
         Row(
@@ -121,7 +115,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
                 decorationBox = { field ->
                     Box {
                         if (text.isEmpty()) {
-                            Text("问 Dou", style = fieldStyle, color = colors.faint, maxLines = 1)
+                            Text("跟 Dou 说", style = fieldStyle, color = colors.faint, maxLines = 1)
                         }
                         field()
                     }
@@ -138,6 +132,41 @@ fun Composer(conversation: Conversation, feedback: Feedback, modifier: Modifier 
             }
         }
     }
+}
+
+/** The connection when it is not up, or work running outside this conversation; nothing when Dou is idle. */
+@Composable
+private fun StatusLine(conversation: Conversation, feedback: Feedback, showTasks: () -> Unit) {
+    val colors = Dou.colors
+    val current = conversation.current
+    val elsewhere = conversation.items.filter { it.isActive && it.id != current?.id }
+    val status: Pair<Color, String>? = when (val connection = conversation.connection) {
+        Conversation.Connection.Connecting -> Color(0xFFF59E0B) to "正在连接 Dou…"
+        is Conversation.Connection.Offline -> MaterialTheme.colorScheme.error to "连不上 Dou：${connection.reason}"
+        Conversation.Connection.Online -> elsewhere.firstOrNull()?.let { colors.ok to describe(it, elsewhere.size) }
+    }
+    if (status == null && current == null) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (status != null) {
+            Row(
+                Modifier.weight(1f).clickable(role = Role.Button, onClick = showTasks),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(Modifier.size(6.5.dp).background(status.first, CircleShape))
+                Text(status.second, style = MaterialTheme.typography.bodySmall, color = colors.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Box(Modifier.weight(1f))
+        }
+        current?.let { item -> Pill("停止", icon = R.drawable.ic_stop) { feedback.run { conversation.stop(item) } } }
+    }
+}
+
+private fun describe(item: Item, count: Int): String {
+    val doing = if (item.status == Item.Status.QUEUED) "排着队" else if (item.background) "在后台做" else "在做"
+    val more = if (count > 1) " · 还有 ${count - 1} 件" else ""
+    return "Dou $doing：${item.prompt.lineSequence().firstOrNull().orEmpty()}$more"
 }
 
 @Composable

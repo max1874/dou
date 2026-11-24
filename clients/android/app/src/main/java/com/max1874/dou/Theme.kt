@@ -28,12 +28,12 @@ private val LightColors = DouColors(
     field = Color(0xFFFFFFFF), ok = Color(0xFF34C759), hl = Color(0xFFFFF1B8),
 )
 
-// Neutral charcoal dark surface matching iOS & macOS.
+// The same neutral dark surface as the Mac and iPhone apps (direction C, `DESIGN.md`).
 private val DarkColors = DouColors(
-    win = Color(0xFF212121), line = Color(0xFF383838), text = Color(0xFFECECEC), sub = Color(0xFFB4B4B4),
-    faint = Color(0xFF8E8E8E), sel = Color(0xFF333336), user = Color(0xFF2F2F2F), userText = Color(0xFFECECEC),
-    chip = Color(0xFF2F2F2F), card = Color(0xFF2A2A2A), accent = Color(0xFFECECEC), onAccent = Color(0xFF0D0D0D),
-    field = Color(0xFF303030), ok = Color(0xFF30D158), hl = Color(0xFF4A4020),
+    win = Color(0xFF161616), line = Color(0xFF2E2E2E), text = Color(0xFFECECEC), sub = Color(0xFFB4B4B4),
+    faint = Color(0xFF8E8E8E), sel = Color(0xFF2A2A2C), user = Color(0xFF262626), userText = Color(0xFFECECEC),
+    chip = Color(0xFF262626), card = Color(0xFF1C1C1C), accent = Color(0xFFECECEC), onAccent = Color(0xFF0D0D0D),
+    field = Color(0xFF1E1E1E), ok = Color(0xFF30D158), hl = Color(0xFF4A4020),
 )
 
 private val LocalDouColors = staticCompositionLocalOf { LightColors }

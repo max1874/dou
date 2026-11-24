@@ -60,14 +60,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,8 +83,8 @@ import kotlinx.coroutines.withContext
 data class NoteReference(val path: String, val line: Int? = null)
 
 /**
- * One entry of the conversation: Max's message in a soft-grey pill, Dou's reply beneath it without one,
- * inline action row (copy + compact Sources pill), note citations, event lines, and the change card.
+ * One entry of the conversation (direction C, `DESIGN.md`): Max's message in a soft-grey pill, Dou's reply beneath it
+ * without one, the lines it drew on quoted from the notes, then what it did or changed as quiet lines.
  */
 @Composable
 fun ItemView(item: Item, undo: (Item) -> Unit, open: (NoteReference) -> Unit, loadImage: suspend (String) -> ByteArray? = { null }) {
@@ -457,57 +460,65 @@ private fun ReplyFooter(item: Item) {
     }
 }
 
-/** Borderless note citations that open the note at the quoted line. */
+/**
+ * The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest behind one button;
+ * tapping a quote opens the note at that line.
+ */
 @Composable
 private fun NoteCitations(citations: List<Citation>, open: (NoteReference) -> Unit) {
-    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        citations.forEachIndexed { index, citation ->
-            val samePath = index > 0 && citations[index - 1].path == citation.path
-            val label = if (samePath) ":${citation.line}" else "${citation.path.fileName}:${citation.line}"
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                Surface(
-                    onClick = { open(NoteReference(citation.path, citation.line)) },
-                    shape = CircleShape,
-                    color = Dou.colors.chip,
-                    modifier = Modifier.semantics { contentDescription = "引用 ${citation.path} 第 ${citation.line} 行：${citation.quote}" },
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Dou.colors.sub,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+    var showsAll by rememberSaveable(citations) { mutableStateOf(false) }
+    val unique = citations.distinct()
+    val shown = if (showsAll) unique else unique.take(2)
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (citation in shown) {
+            val quote = plainLine(citation.quote)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Dou.colors.chip)
+                    .clickable { open(NoteReference(citation.path, citation.line)) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                    .semantics { contentDescription = "出处：${citation.path} 第 ${citation.line} 行：${citation.quote}" },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (quote.isNotEmpty()) {
+                    Text("“$quote”", style = MaterialTheme.typography.bodyMedium, color = Dou.colors.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
+                Text(
+                    "来自你的笔记 · ${citation.path.fileName.substringBeforeLast('.')} · 第 ${citation.line} 行",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Dou.colors.sub,
+                )
             }
+        }
+        if (unique.size > shown.size) {
+            Text(
+                "还有 ${unique.size - shown.size} 处出处",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = Dou.colors.sub,
+                modifier = Modifier.clickable { showsAll = true }.padding(vertical = 4.dp),
+            )
         }
     }
 }
 
-/** The notes a task changed, what became of them in git, and the way back while there is one. */
+/** A note line as prose: table cells joined with " · ", list and heading marks and inline Markdown dropped. */
+private fun plainLine(line: String): String {
+    val trimmed = line.trim()
+    val text = if (trimmed.startsWith("|")) trimmed.split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+    else trimmed.replace(Regex("^(#+|[-*+]|\\d+[.)])\\s+"), "")
+    return stripInlineMarkdown(text)
+}
+
+/** What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销. */
 @Composable
 private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Dou.colors.card, RoundedCornerShape(14.dp))
-            .border(0.5.dp, Dou.colors.line, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(Icons.Outlined.Edit, contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                item.changes.joinToString("、") { it.fileName },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (item.commit.isNotEmpty()) Text(item.commit, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub)
-        }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        QuietLine("改了 " + item.changes.joinToString("、") { it.fileName }, Icons.Outlined.Edit, Modifier.weight(1f, fill = false))
         var choosing by remember { mutableStateOf(false) }
         Box {
-            Pill("查看") { if (item.changes.size == 1) open(NoteReference(item.changes[0])) else choosing = true }
+            LinkLike("查看") { if (item.changes.size == 1) open(NoteReference(item.changes[0])) else choosing = true }
             DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                 for (path in item.changes) {
                     DropdownMenuItem(text = { Text(path) }, onClick = {
@@ -517,27 +528,34 @@ private fun ChangeCard(item: Item, undo: () -> Unit, open: (NoteReference) -> Un
                 }
             }
         }
-        if (item.undoable) Pill("撤销", action = undo)
+        if (item.undoable) LinkLike("撤销", undo)
     }
 }
 
-/** Something that happened rather than something said, centred and grey. */
+/** Something Dou did ("已加定时任务 · …"), said quietly in the flow of the conversation. */
 @Composable
 private fun EventLine(text: String) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(12.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Dou.colors.sub,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+    QuietLine(text, Icons.Filled.Check, Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun QuietLine(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Icon(icon, contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(13.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** An underlined word that acts, for actions inside a sentence-like line. */
+@Composable
+private fun LinkLike(text: String, action: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+        fontWeight = FontWeight.Medium,
+        color = Dou.colors.text,
+        modifier = Modifier.clickable(role = Role.Button, onClick = action),
+    )
 }
 
 @Composable
