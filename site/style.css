@@ -57,8 +57,11 @@ a {
   color: inherit;
   text-decoration-color: var(--input);
   text-underline-offset: 3px;
-  transition: color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+  /* Press: 120 ms, the same as the apps (DESIGN.md, "Motion"). */
+  transition: color 0.12s ease-out, text-decoration-color 0.12s ease-out, background-color 0.12s ease-out,
+    border-color 0.12s ease-out, opacity 0.12s ease-out, transform 0.12s ease-out;
 }
+:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; border-radius: 4px; }
 a:hover { text-decoration-color: var(--foreground); }
 
 .wrap {
@@ -148,6 +151,7 @@ header {
   box-shadow: var(--shadow-xs), var(--primary-highlight);
 }
 .btn-primary:hover { opacity: 0.9; }
+.btn:active { transform: scale(0.985); transition-duration: 0.08s; }
 
 .btn-outline {
   background: var(--background);
@@ -360,6 +364,11 @@ footer {
 footer .f-links { display: flex; gap: 18px; }
 footer a { text-decoration: none; color: var(--muted-foreground); }
 footer a:hover { color: var(--foreground); }
+
+/* Reduce Motion: colours still change, nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .btn:active { transform: none; }
+}
 
 /* Mobile */
 @media (max-width: 720px) {
