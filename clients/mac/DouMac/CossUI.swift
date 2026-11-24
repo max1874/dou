@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Native SwiftUI port of the `coss.com/ui` component library:
-/// crisp translucent borders, subtle bottom shadows (`shadow-xs`), `Frame` double-bezel containers,
-/// tactile `Button` variants, `Badge`, `Kbd`, `SegmentedControl`, `SearchField`, and `Empty`.
+/// Restrained native SwiftUI port of `coss.com/ui`:
+/// crisp tactile buttons, borderless muted search/filter inputs, clean segmented tabs,
+/// minimal badges, and calm empty states — zero nested-box clutter.
 
 // MARK: - Button (`coss.com/ui/docs/components/button`)
 
@@ -77,7 +77,8 @@ struct CossButtonStyle: ButtonStyle {
         private var fg: Color {
             switch variant {
             case .primary: .onInk
-            case .outline, .secondary, .ghost: .ink
+            case .outline, .secondary: .ink
+            case .ghost: hovered ? .ink : .sub
             case .destructive: .white
             case .destructiveOutline: .dangerFg
             }
@@ -88,7 +89,7 @@ struct CossButtonStyle: ButtonStyle {
             case .primary:
                 pressed ? .ink.opacity(0.84) : (hovered ? .ink.opacity(0.92) : .ink)
             case .outline, .destructiveOutline:
-                pressed ? .selected : (hovered ? .frameBg : .card)
+                pressed ? .selected : (hovered ? .frameBg : .surface)
             case .secondary:
                 pressed ? .selected : (hovered ? .selected : .frameBg)
             case .ghost:
@@ -130,30 +131,13 @@ struct CossButtonStyle: ButtonStyle {
             .background(bg, in: shape)
             .overlay {
                 if borderColor != .clear {
-                    shape.strokeBorder(borderColor, lineWidth: 1)
-                }
-            }
-            .overlay(alignment: .top) {
-                if hasDepthShadow {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(variant == .primary ? (scheme == .dark ? 0.0 : 0.16) : (scheme == .dark ? 0.08 : 0.7)),
-                                    .clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .center
-                            ),
-                            lineWidth: 1
-                        )
-                        .padding(0.5)
+                    shape.strokeBorder(borderColor, lineWidth: 0.75)
                 }
             }
             .shadow(
-                color: hasDepthShadow ? .black.opacity(scheme == .dark ? 0.25 : 0.05) : .clear,
-                radius: 1.5,
-                y: 1
+                color: hasDepthShadow ? .black.opacity(scheme == .dark ? 0.2 : 0.04) : .clear,
+                radius: 1,
+                y: 0.5
             )
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.45)
@@ -171,72 +155,6 @@ extension ButtonStyle where Self == CossButtonStyle {
     static var primaryPill: Self { CossButtonStyle(variant: .primary, size: .sm) }
 }
 
-// MARK: - Frame (`coss.com/ui/docs/components/frame`)
-
-/// Signature `coss.com/ui` double-bezel container: a quiet muted outer frame holding elevated crisp panels.
-struct CossFrame<Content: View>: View {
-    var spacing: CGFloat = 6
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            content
-        }
-        .padding(5)
-        .background(.frameBg, in: .rect(cornerRadius: 15, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(.line.opacity(0.65), lineWidth: 0.75))
-    }
-}
-
-struct CossFrameHeader<Trailing: View>: View {
-    let title: String
-    var description: String? = nil
-    @ViewBuilder var trailing: Trailing
-
-    init(_ title: String, description: String? = nil, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.title = title
-        self.description = description
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.ink)
-                if let description, !description.isEmpty {
-                    Text(description)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.sub)
-                }
-            }
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7)
-    }
-}
-
-struct CossFramePanel<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
-    var padding: EdgeInsets = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            content
-        }
-        .padding(padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.card, in: shape)
-        .overlay(shape.strokeBorder(.line, lineWidth: 1))
-        .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.04), radius: 2, y: 1)
-    }
-}
-
 // MARK: - Badge (`coss.com/ui/docs/components/badge`)
 
 enum CossBadgeVariant {
@@ -246,12 +164,10 @@ enum CossBadgeVariant {
     case success
     case warning
     case destructive
-    case info
 }
 
 struct CossBadge: View {
     let text: String
-    var icon: String? = nil
     var dot: Color? = nil
     var variant: CossBadgeVariant = .secondary
     var monospaced = false
@@ -263,7 +179,6 @@ struct CossBadge: View {
         case .success: .okFg
         case .warning: .warningFg
         case .destructive: .dangerFg
-        case .info: .info
         }
     }
 
@@ -271,19 +186,10 @@ struct CossBadge: View {
         switch variant {
         case .default: .ink
         case .secondary: .frameBg
-        case .outline: .card
-        case .success: .ok.opacity(0.12)
-        case .warning: .warning.opacity(0.12)
-        case .destructive: .danger.opacity(0.12)
-        case .info: .info.opacity(0.12)
-        }
-    }
-
-    private var border: Color {
-        switch variant {
-        case .outline: .inputLine
-        case .secondary: .line.opacity(0.6)
-        default: .clear
+        case .outline: .clear
+        case .success: .ok.opacity(0.11)
+        case .warning: .warning.opacity(0.11)
+        case .destructive: .danger.opacity(0.11)
         }
     }
 
@@ -291,10 +197,7 @@ struct CossBadge: View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         HStack(spacing: 4) {
             if let dot {
-                Circle().fill(dot).frame(width: 6, height: 6)
-            }
-            if let icon {
-                Image(systemName: icon).font(.system(size: 10, weight: .medium))
+                Circle().fill(dot).frame(width: 5.5, height: 5.5)
             }
             Text(text)
                 .font(.system(size: 11, weight: .medium, design: monospaced ? .monospaced : .default))
@@ -303,40 +206,24 @@ struct CossBadge: View {
         }
         .foregroundStyle(fg)
         .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .padding(.vertical, 2.5)
         .background(bg, in: shape)
         .overlay {
-            if border != .clear {
-                shape.strokeBorder(border, lineWidth: 0.75)
+            if variant == .outline {
+                shape.strokeBorder(.line, lineWidth: 0.75)
             }
         }
     }
 }
 
-// MARK: - Kbd (`coss.com/ui/docs/components/kbd`)
-
-struct CossKbd: View {
-    let keys: String
-
-    var body: some View {
-        Text(keys)
-            .font(.system(size: 10.5, weight: .medium, design: .rounded))
-            .foregroundStyle(.sub)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(.card, in: .rect(cornerRadius: 5, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.inputLine, lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.04), radius: 0.5, y: 0.5)
-    }
-}
-
 // MARK: - SearchField & Input (`coss.com/ui/docs/components/input`)
 
+/// Borderless muted search input (matching coss.com/ui's quiet sidebar & toolbar feel).
 struct CossSearchField: View {
-    @Environment(\.colorScheme) private var scheme
     let placeholder: String
     @Binding var text: String
     var shortcutHint: String? = nil
+    var bordered = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -355,28 +242,31 @@ struct CossSearchField: View {
                 }
                 .buttonStyle(.plain)
             } else if let shortcutHint {
-                CossKbd(keys: shortcutHint)
+                Text(shortcutHint)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.faint)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(.field, in: shape)
-        .overlay(shape.strokeBorder(.inputLine, lineWidth: 1))
-        .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.03), radius: 1, y: 1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6.5)
+        .background(bordered ? .surface : .frameBg, in: shape)
+        .overlay {
+            if bordered {
+                shape.strokeBorder(.inputLine, lineWidth: 0.75)
+            }
+        }
     }
 }
 
-/// Modifier applying `coss.com/ui`'s crisp `Input` surface (white/charcoal card + translucent input border + subtle bottom shadow).
+/// Clean single-layer input border for forms in inspectors & modals.
 struct CossInputChrome: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
     var radius: CGFloat = 8
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background(.field, in: shape)
-            .overlay(shape.strokeBorder(.inputLine, lineWidth: 1))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.2 : 0.03), radius: 1, y: 1)
+            .background(.surface, in: shape)
+            .overlay(shape.strokeBorder(.inputLine, lineWidth: 0.75))
     }
 }
 
@@ -407,16 +297,11 @@ struct CossSegmentedControl<Option: Hashable>: View {
                         .foregroundStyle(selected ? .ink : .sub)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
-                        .background(selected ? .card : .clear, in: thumb)
-                        .overlay {
-                            if selected {
-                                thumb.strokeBorder(.line, lineWidth: 0.75)
-                            }
-                        }
+                        .background(selected ? .surface : .clear, in: thumb)
                         .shadow(
-                            color: selected ? .black.opacity(scheme == .dark ? 0.25 : 0.05) : .clear,
+                            color: selected ? .black.opacity(scheme == .dark ? 0.25 : 0.06) : .clear,
                             radius: 1.5,
-                            y: 1
+                            y: 0.5
                         )
                         .contentShape(thumb)
                 }
@@ -425,27 +310,23 @@ struct CossSegmentedControl<Option: Hashable>: View {
         }
         .padding(3)
         .background(.frameBg, in: .rect(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.line.opacity(0.6), lineWidth: 0.75))
     }
 }
 
 // MARK: - Empty State (`coss.com/ui/docs/components/empty`)
 
 struct CossEmpty: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     let icon: String
     var description: String? = nil
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.sub)
-                .frame(width: 42, height: 42)
-                .background(.card, in: .rect(cornerRadius: 11, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.inputLine, lineWidth: 1))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.05), radius: 2, y: 1)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(.faint)
+                .frame(width: 40, height: 40)
+                .background(.frameBg, in: .rect(cornerRadius: 10, style: .continuous))
 
             VStack(spacing: 4) {
                 Text(title)
@@ -465,7 +346,7 @@ struct CossEmpty: View {
     }
 }
 
-// MARK: - Separator (`coss.com/ui/docs/components/separator`)
+// MARK: - Separator
 
 struct CossSeparator: View {
     var axis: Axis = .horizontal

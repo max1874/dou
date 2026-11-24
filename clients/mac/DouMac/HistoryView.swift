@@ -2,14 +2,14 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// Dedicated full-archive conversation history view (`GET /v1/history`):
-/// searches across every archived Beijing day without the live snapshot's 40-item window limit,
-/// styled with `coss.com/ui` `CossFrame`, `CossSearchField`, `CossBadge`, and `CossEmpty`.
+/// Calm editorial full-archive conversation history view (`GET /v1/history`):
+/// hairline-divided date sections with zero nested boxes, instant preloaded open,
+/// cross-day full-text search, and one-click date jump pills.
 struct HistoryView: View {
     @Environment(Model.self) private var model
     @State private var query = ""
     @State private var selectedDay: String? = nil
-    @State private var selectedTopic: String? = nil // nil = all, "" = main Dou, otherwise topic id
+    @State private var selectedTopic: String? = nil
     @State private var items: [Item] = []
     @State private var days: [String] = []
     @State private var total = 0
@@ -49,27 +49,23 @@ struct HistoryView: View {
             Bar {
                 Text("聊天记录").font(.system(size: 14, weight: .semibold))
                 if activeTotal > 0 {
-                    CossBadge(text: "\(activeTotal) 条", variant: .secondary)
-                }
-                if !activeDays.isEmpty {
-                    Text("\(activeDays.count) 天归档")
+                    Text("\(activeTotal) 条 · \(activeDays.count) 天")
                         .font(.system(size: 12))
                         .foregroundStyle(.faint)
+                        .monospacedDigit()
                 }
                 Spacer()
                 Button {
                     Task { await reload() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "arrow.clockwise").font(.system(size: 11.5, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
                 .disabled(loading)
                 .help("刷新聊天记录")
 
                 Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing")
-                        .font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "sidebar.trailing").font(.system(size: 11.5, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
                 .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
@@ -78,7 +74,7 @@ struct HistoryView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    CossSearchField(placeholder: "搜索全部历史对话（跨天全文检索）…", text: $query)
+                    CossSearchField(placeholder: "搜索全部历史对话…", text: $query)
                     if !model.conversation.topics.isEmpty {
                         Menu {
                             Button("全部频道") { selectedTopic = nil }
@@ -89,29 +85,27 @@ struct HistoryView: View {
                             }
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: "line.3.horizontal.decrease")
-                                    .font(.system(size: 11))
+                                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10.5))
                                 Text(topicLabel)
                             }
                         }
                         .menuStyle(.button)
-                        .buttonStyle(.coss(.outline, size: .sm))
+                        .buttonStyle(.coss(.secondary, size: .sm))
                     }
                 }
 
                 if !activeDays.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            dayChip(title: "全部日期", day: nil)
+                            dayChip(title: "全部", day: nil)
                             ForEach(activeDays, id: \.self) { day in
                                 dayChip(title: formatDayLabel(day), day: day)
                             }
                         }
-                        .padding(.vertical, 1)
                     }
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 24)
             .padding(.vertical, 12)
             CossSeparator()
 
@@ -131,24 +125,38 @@ struct HistoryView: View {
                 )
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 28) {
                         ForEach(groupedByDay, id: \.day) { group in
-                            CossFrame {
-                                CossFrameHeader(formatDayHeader(group.day)) {
-                                    CossBadge(text: "\(group.items.count) 条", variant: .outline)
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(formatDayHeader(group.day))
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(.ink)
+                                    Text("\(group.items.count) 条")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.faint)
+                                        .monospacedDigit()
+                                    Spacer()
                                 }
-                                ForEach(group.items) { entry in
-                                    HistoryEntryPanel(
+                                .padding(.bottom, 10)
+
+                                CossSeparator()
+
+                                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, entry in
+                                    HistoryEntryRow(
                                         item: entry,
                                         topicName: entry.topic.flatMap { id in model.conversation.topics.first { $0.id == id }?.name }
                                     )
+                                    if index < group.items.count - 1 {
+                                        CossSeparator()
+                                    }
                                 }
                             }
                         }
                     }
-                    .frame(maxWidth: 740, alignment: .leading)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 20)
+                    .frame(maxWidth: 700, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 22)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
@@ -181,8 +189,14 @@ struct HistoryView: View {
             selectedDay = day
         } label: {
             Text(title)
+                .font(.system(size: 12, weight: active ? .medium : .regular))
+                .foregroundStyle(active ? .onInk : .sub)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(active ? .ink : .frameBg, in: .capsule)
+                .contentShape(.capsule)
         }
-        .buttonStyle(.coss(active ? .primary : .outline, size: .xs))
+        .buttonStyle(.plain)
     }
 
     private func scheduleReload() {
@@ -231,90 +245,90 @@ struct HistoryView: View {
     }
 }
 
-private struct HistoryEntryPanel: View {
+private struct HistoryEntryRow: View {
     let item: Item
     let topicName: String?
     @State private var expanded = false
     @State private var copied = false
 
-    private var isLongReply: Bool { item.text.count > 280 }
+    private var isLongReply: Bool { item.text.count > 260 }
 
-    private var entranceBadge: String {
-        switch (item.kind, item.entrance) {
+    private var metaLine: String {
+        let source = switch (item.kind, item.entrance) {
         case (.notice, .schedule): "定时提醒"
-        case (.notice, _): "系统事件"
+        case (.notice, _): "系统"
         case (_, .schedule): "定时任务"
         case (_, .feishu): "飞书"
         case (_, .app): "App"
         case (_, .terminal): "终端"
         }
+        if let topicName {
+            return "\(item.at.clock) · \(source) · \(topicName)"
+        }
+        return "\(item.at.clock) · \(source)"
     }
 
     var body: some View {
-        CossFramePanel(padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(item.at.clock)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.sub)
-                        .monospacedDigit()
-                    CossBadge(text: entranceBadge, variant: .secondary)
-                    if let topicName {
-                        CossBadge(text: topicName, variant: .outline)
-                    }
-                    Spacer()
-                    if !item.text.isEmpty {
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(item.text, forType: .string)
-                            copied = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.5))
-                                copied = false
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 10.5))
-                                Text(copied ? "已复制" : "复制")
-                            }
-                        }
-                        .buttonStyle(.coss(.ghost, size: .xs))
-                    }
-                }
-
-                if item.kind == .task, item.entrance != .schedule, !item.prompt.isEmpty {
-                    Text(item.prompt)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(.ink)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.frameBg, in: .rect(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.line.opacity(0.6), lineWidth: 0.75))
-                }
-
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text(metaLine)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.faint)
+                    .monospacedDigit()
+                Spacer()
                 if !item.text.isEmpty {
-                    if expanded || !isLongReply {
-                        ReplyText(text: item.text)
-                    } else {
-                        Text(Markdown.inlinePlain(item.text))
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(.sub)
-                            .lineSpacing(3.5)
-                            .lineLimit(4)
-                            .textSelection(.enabled)
-                    }
-                    if isLongReply {
-                        Button(expanded ? "收起全文" : "展开全文") {
-                            withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(item.text, forType: .string)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
                         }
-                        .buttonStyle(.coss(.outline, size: .xs))
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11))
+                            .foregroundStyle(copied ? .okFg : .faint)
                     }
+                    .buttonStyle(.coss(.ghost, size: .icon))
+                    .help(copied ? "已复制" : "复制回复")
+                }
+            }
+
+            if item.kind == .task, item.entrance != .schedule, !item.prompt.isEmpty {
+                Text(item.prompt)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.ink)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(.line).frame(width: 2)
+                    }
+            }
+
+            if !item.text.isEmpty {
+                if expanded || !isLongReply {
+                    ReplyText(text: item.text)
+                } else {
+                    Text(Markdown.inlinePlain(item.text))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.sub)
+                        .lineSpacing(3.5)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                }
+                if isLongReply {
+                    Button(expanded ? "收起" : "展开全文") {
+                        withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.sub)
+                    .padding(.top, 1)
                 }
             }
         }
+        .padding(.vertical, 14)
     }
 }

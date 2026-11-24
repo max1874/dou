@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Exact `coss.com/ui` light & dark semantic tokens (coss.com/ui/docs/styling),
-/// using neutral ink tones and translucent alpha borders for crisp depth on every surface.
+/// Restrained `coss.com/ui` semantic palette (coss.com/ui/docs/styling):
+/// neutral ink (`#262626` / `#F5F5F5`), clean surfaces, and translucent alpha hairlines.
 enum CossPalette {
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -24,26 +24,25 @@ enum CossPalette {
     }
 
     // Core surfaces (`--background`, `--sidebar`, `--card`, `--muted`)
-    static let surface = pair(0xffffff, 0x141414)          // white / 95% neutral-950 + 5% white
-    static let sidePanel = pair(0xfafafa, 0x101010)        // neutral-50 / 97% neutral-950 + 3% white
-    static let card = pair(0xffffff, 0x191919)             // white / 98% bg + 2% white
-    static let frameBg = pair(0x000000, 0xffffff, lightAlpha: 0.035, darkAlpha: 0.04)
-    static let selected = pair(0x000000, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.07)
-    static let bubble = pair(0x000000, 0xffffff, lightAlpha: 0.045, darkAlpha: 0.065)
-    static let composer = pair(0xffffff, 0x1b1b1b)
-    static let field = pair(0xffffff, 0x191919)
+    static let surface = pair(0xffffff, 0x161616)
+    static let sidePanel = pair(0xfafafa, 0x111111)
+    static let card = pair(0xfbfbfb, 0x1c1c1c)
+    static let frameBg = pair(0x000000, 0xffffff, lightAlpha: 0.04, darkAlpha: 0.045)
+    static let selected = pair(0x000000, 0xffffff, lightAlpha: 0.055, darkAlpha: 0.075)
+    static let bubble = pair(0x000000, 0xffffff, lightAlpha: 0.048, darkAlpha: 0.075)
+    static let composer = pair(0xffffff, 0x1e1e1e)
+    static let field = pair(0xffffff, 0x1c1c1c)
 
     // Foregrounds (`--foreground`, `--primary-foreground`, `--muted-foreground`)
-    static let ink = pair(0x262626, 0xf5f5f5)              // neutral-800 / neutral-100
-    static let onInk = pair(0xfafafa, 0x262626)            // neutral-50 / neutral-800
-    static let sub = pair(0x686868, 0x8f8f8f)              // coss muted-foreground
-    static let faint = pair(0x8a8a8a, 0x6b6b6b)
+    static let ink = pair(0x262626, 0xf2f2f2)
+    static let onInk = pair(0xfafafa, 0x1e1e1e)
+    static let sub = pair(0x666666, 0x949494)
+    static let faint = pair(0x8e8e8e, 0x6c6c6c)
 
-    // Translucent crisp borders (`--border`, `--input`, `--sidebar-border`)
-    static let line = pair(0x000000, 0xffffff, lightAlpha: 0.08, darkAlpha: 0.07)
-    static let inputLine = pair(0x000000, 0xffffff, lightAlpha: 0.11, darkAlpha: 0.10)
+    // Translucent hairlines (`--border`, `--input`, `--sidebar-border`)
+    static let line = pair(0x000000, 0xffffff, lightAlpha: 0.075, darkAlpha: 0.07)
+    static let inputLine = pair(0x000000, 0xffffff, lightAlpha: 0.105, darkAlpha: 0.10)
     static let sidebarLine = pair(0x000000, 0xffffff, lightAlpha: 0.06, darkAlpha: 0.055)
-    static let topHighlight = pair(0xffffff, 0xffffff, lightAlpha: 0.5, darkAlpha: 0.06)
 
     // Semantic status (`--success`, `--destructive`, `--warning`, `--info`)
     static let ok = pair(0x10b981, 0x34d399)
@@ -95,7 +94,7 @@ struct Logo: View {
             .frame(width: size, height: size)
             .background(.white)
             .clipShape(.circle)
-            .overlay(Circle().strokeBorder(.inputLine, lineWidth: 0.75))
+            .overlay(Circle().strokeBorder(.line, lineWidth: 0.75))
             .overlay(alignment: .bottomTrailing) {
                 if let online {
                     Circle()
@@ -110,7 +109,7 @@ struct Logo: View {
     }
 }
 
-/// A crisp monochrome rounded-square icon tile for a Topic (coss.com/ui aesthetic).
+/// Crisp monochrome circular anchor for a Topic (e.g. Mail), high-contrast without boxy outlines.
 struct TopicBadge: View {
     var icon: String
     var size: CGFloat
@@ -118,11 +117,9 @@ struct TopicBadge: View {
     var body: some View {
         Image(systemName: icon.isEmpty ? "folder" : icon)
             .font(.system(size: size * 0.43, weight: .medium))
-            .foregroundStyle(.ink)
+            .foregroundStyle(.onInk)
             .frame(width: size, height: size)
-            .background(.card, in: .rect(cornerRadius: size * 0.28))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(.inputLine, lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.05), radius: 1.5, y: 1)
+            .background(.ink, in: .circle)
             .accessibilityHidden(true)
     }
 }

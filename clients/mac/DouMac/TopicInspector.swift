@@ -14,7 +14,7 @@ let topicIconChoices = [
     "folder",
 ]
 
-/// Inspector panel for a Topic styled with `coss.com/ui`.
+/// Clean flat Topic inspector without nested gray frames.
 struct TopicInspector: View {
     @Environment(Model.self) private var model
     let topic: Topic
@@ -70,14 +70,12 @@ struct TopicInspector: View {
                     HStack(spacing: 6) {
                         ForEach(topicIconChoices, id: \.self) { symbol in
                             let selected = icon == symbol
-                            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                             Button { icon = symbol } label: {
                                 Image(systemName: symbol)
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(selected ? .onInk : .sub)
                                     .frame(width: 28, height: 28)
-                                    .background(selected ? .ink : .card, in: shape)
-                                    .overlay(shape.strokeBorder(selected ? .ink : .inputLine, lineWidth: 0.75))
+                                    .background(selected ? .ink : .frameBg, in: .circle)
                             }
                             .buttonStyle(.plain)
                         }
@@ -98,28 +96,26 @@ struct TopicInspector: View {
                 }
 
                 if topic.id == "mail" && !model.conversation.mailAccounts.isEmpty {
-                    CossFrame {
-                        CossFrameHeader("已连接邮箱", description: "mail 插件") {
-                            CossBadge(text: "\(model.conversation.mailAccounts.count)", variant: .outline)
-                        }
-                        CossFramePanel(padding: EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(model.conversation.mailAccounts.enumerated()), id: \.element.id) { index, account in
-                                    HStack(spacing: 8) {
-                                        Text(account.email)
-                                            .font(.system(size: 12))
-                                            .lineLimit(1)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                        CossBadge(
-                                            text: account.authorized ? "正常" : "待授权",
-                                            dot: account.authorized ? .ok : .warning,
-                                            variant: account.authorized ? .success : .warning
-                                        )
-                                    }
-                                    .padding(.vertical, 6)
-                                    if index < model.conversation.mailAccounts.count - 1 {
-                                        CossSeparator()
-                                    }
+                    CossSeparator()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("已连接邮箱（\(model.conversation.mailAccounts.count)）")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.sub)
+                        VStack(spacing: 0) {
+                            ForEach(Array(model.conversation.mailAccounts.enumerated()), id: \.element.id) { index, account in
+                                HStack(spacing: 8) {
+                                    Circle().fill(account.authorized ? .ok : .warning).frame(width: 6, height: 6)
+                                    Text(account.email)
+                                        .font(.system(size: 12))
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(account.authorized ? "正常" : "待授权")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.sub)
+                                }
+                                .padding(.vertical, 6)
+                                if index < model.conversation.mailAccounts.count - 1 {
+                                    CossSeparator()
                                 }
                             }
                         }

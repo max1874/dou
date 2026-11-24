@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import DouKit
 import SwiftUI
 
-/// 连接手机…: pairing link from `app.json` (or saved remote account) as a QR code, styled with `coss.com/ui`.
+/// 连接手机…: clean QR code pairing dialog.
 struct PairView: View {
     @State private var link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
     @State private var copied = false
@@ -12,16 +12,13 @@ struct PairView: View {
         Group {
             if let link, let code = Self.code(link) {
                 VStack(spacing: 16) {
-                    CossFrame {
-                        CossFramePanel(padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)) {
-                            Image(decorative: code, scale: 1)
-                                .interpolation(.none)
-                                .resizable()
-                                .frame(width: 224, height: 224)
-                                .padding(10)
-                                .background(.white, in: .rect(cornerRadius: 8, style: .continuous))
-                        }
-                    }
+                    Image(decorative: code, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 224, height: 224)
+                        .padding(14)
+                        .background(.white, in: .rect(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
                     VStack(spacing: 4) {
                         Text("用手机或另一台 Mac 扫码配对")
                             .font(.system(size: 13.5, weight: .semibold))
@@ -46,7 +43,7 @@ struct PairView: View {
                     }
                     .buttonStyle(.coss(.outline, size: .sm))
                 }
-                .padding(24)
+                .padding(28)
             } else {
                 VStack(spacing: 12) {
                     CossEmpty(

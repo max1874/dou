@@ -1,12 +1,11 @@
 import DouKit
 import SwiftUI
 
-/// Dou's conversation for the selected thread (main Dou or a Topic),
-/// with `coss.com/ui` chrome, Beijing date dividers, and automatic upward pagination into full archived history.
+/// Dou's conversation for the selected thread (main Dou or a Topic):
+/// calm, unboxed reading column with subtle Beijing date dividers and automatic upward pagination.
 struct ConversationView: View {
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
-    /// The scroll view's height, so a short conversation sits at the bottom, above the composer.
     @State private var height: CGFloat = 0
 
     private enum Row: Identifiable {
@@ -29,7 +28,6 @@ struct ConversationView: View {
     private var topic: Topic? { model.activeTopic }
     private var trimmedQuery: String { model.search.trimmingCharacters(in: .whitespaces) }
 
-    /// The active thread's items, filtered by the sidebar's search, with this window's local lines placed where they happened.
     private var rows: [Row] {
         let query = trimmedQuery
         let topicLines = model.lines.filter { $0.topic == topicId }
@@ -68,17 +66,17 @@ struct ConversationView: View {
                     Text("Dou").font(.system(size: 14, weight: .semibold))
                 }
                 if !subtitle.isEmpty {
-                    CossBadge(text: subtitle, variant: .secondary)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.faint)
                 }
                 Spacer()
                 Button { model.openHistory() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock.arrow.circlepath").font(.system(size: 11))
-                        Text("聊天记录")
-                    }
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.coss(.outline, size: .xs))
-                .help("查看全部历史记录与跨天搜索 (⌘K)")
+                .buttonStyle(.coss(.ghost, size: .icon))
+                .help("聊天记录与全文搜索 (⌘K)")
 
                 if let topic {
                     Button { model.inspect(.topic(topic.id)) } label: {
@@ -107,20 +105,19 @@ struct ConversationView: View {
                                     ProgressView().controlSize(.mini)
                                     Text("正在加载更早记录…")
                                         .font(.system(size: 11.5))
-                                        .foregroundStyle(.sub)
+                                        .foregroundStyle(.faint)
                                 }
                                 .padding(.vertical, 4)
                             } else if hasMore {
                                 Button {
                                     Task { await model.conversation.loadOlder(in: topicId) }
                                 } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "arrow.up.circle")
-                                            .font(.system(size: 11))
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.up").font(.system(size: 10))
                                         Text("加载更早的记录")
                                     }
                                 }
-                                .buttonStyle(.coss(.outline, size: .xs))
+                                .buttonStyle(.coss(.ghost, size: .xs))
                             } else {
                                 Text("已加载全部历史记录")
                                     .font(.system(size: 11.5))
@@ -143,14 +140,13 @@ struct ConversationView: View {
                         }
                     }
                 }
-                .frame(maxWidth: 700)
+                .frame(maxWidth: 680)
                 .padding(.horizontal, 28)
                 .padding(.top, 16)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: height, alignment: .bottom)
             }
-            // Opens at the newest content, and while the end is in view, stays with it as messages arrive and replies stream in.
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
@@ -165,7 +161,6 @@ struct ConversationView: View {
                 if new.content != old.content, old.visibleEnd >= old.content - 24 {
                     position.scrollTo(edge: .bottom)
                 }
-                // Auto-load older archived history when the user scrolls near the top of a scrollable thread.
                 if trimmedQuery.isEmpty,
                    new.content > new.viewport + 80,
                    new.visibleMinY < 80,
@@ -212,7 +207,9 @@ private struct DaySeparator: View {
     var body: some View {
         HStack(spacing: 12) {
             CossSeparator()
-            CossBadge(text: label, variant: .outline)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.faint)
             CossSeparator()
         }
         .padding(.vertical, 2)
@@ -232,7 +229,6 @@ private extension Item {
     }
 }
 
-/// A `/command`'s reply or an error: this window's own, gone when it closes.
 private struct LocalLineView: View {
     let line: LocalLine
 
@@ -253,12 +249,8 @@ private struct LocalLineView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(line.isError ? .danger.opacity(0.06) : .frameBg, in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(line.isError ? .danger.opacity(0.22) : .line, lineWidth: 0.75)
-        )
     }
 }

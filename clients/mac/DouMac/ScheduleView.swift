@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Dedicated full-pane manager for Dou's scheduled jobs, built with `coss.com/ui`
-/// `CossSegmentedControl`, `CossSearchField`, `CossFrame`, `CossBadge`, and `CossEmpty`.
+/// Clean full-width manager for Dou's scheduled jobs: segmented filter, borderless search,
+/// and a crisp flat hairline-divided list (no cramped outer frames).
 struct ScheduleView: View {
     @Environment(Model.self) private var model
     @State private var filter: Filter = .all
@@ -36,14 +36,13 @@ struct ScheduleView: View {
         VStack(spacing: 0) {
             Bar {
                 Text("定时任务").font(.system(size: 14, weight: .semibold))
-                CossBadge(text: "\(jobs.count) 条", variant: .secondary)
-                Text("\(activeCount) 启用 · \(pausedCount) 暂停")
+                Text("共 \(jobs.count) 条 · \(activeCount) 启用 · \(pausedCount) 暂停")
                     .font(.system(size: 12))
                     .foregroundStyle(.faint)
+                    .monospacedDigit()
                 Spacer()
                 Button { model.showsInspector.toggle() } label: {
-                    Image(systemName: "sidebar.trailing")
-                        .font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "sidebar.trailing").font(.system(size: 11.5, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
                 .help(model.showsInspector ? "隐藏检查器" : "显示检查器")
@@ -63,19 +62,16 @@ struct ScheduleView: View {
                 Spacer()
 
                 CossSearchField(placeholder: "筛选定时任务…", text: $query)
-                    .frame(width: 220)
+                    .frame(width: 210)
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
             CossSeparator()
 
             if let errors = model.conversation.schedule?.errors, !errors.isEmpty {
                 HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.warningFg)
-                    Text("\(scheduleNote) 有 \(errors.count) 行读不懂，这些行不会触发")
-                        .foregroundStyle(.warningFg)
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(.warningFg)
+                    Text("\(scheduleNote) 有 \(errors.count) 行读不懂，这些行不会触发").foregroundStyle(.warningFg)
                     Spacer()
                 }
                 .font(.system(size: 12))
@@ -93,24 +89,15 @@ struct ScheduleView: View {
                 )
             } else {
                 ScrollView {
-                    CossFrame(spacing: 0) {
-                        CossFramePanel(padding: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)) {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(visibleJobs.enumerated()), id: \.element.id) { index, job in
-                                    ScheduleRow(job: job, isSelected: model.focus == .job(job.id)) {
-                                        model.inspect(.job(job.id))
-                                    }
-                                    if index < visibleJobs.count - 1 {
-                                        CossSeparator().padding(.horizontal, 10)
-                                    }
-                                }
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(visibleJobs) { job in
+                            ScheduleRow(job: job, isSelected: model.focus == .job(job.id)) {
+                                model.inspect(.job(job.id))
                             }
                         }
                     }
-                    .frame(maxWidth: 780, alignment: .leading)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 18)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
             }
         }
@@ -124,7 +111,7 @@ private struct ScheduleRow: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: job.paused ? "pause.fill" : "clock")
@@ -147,13 +134,13 @@ private struct ScheduleRow: View {
                 CossBadge(text: job.action == "做" ? "Dou" : "飞书", variant: .secondary)
 
                 Text(job.paused ? "已暂停" : (job.next?.monthDay ?? "—"))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12))
                     .foregroundStyle(job.paused ? .faint : .sub)
                     .monospacedDigit()
                     .frame(minWidth: 46, alignment: .trailing)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9.5)
             .background(isSelected ? .selected : (hovered ? .frameBg : .clear), in: shape)
             .contentShape(shape)
         }

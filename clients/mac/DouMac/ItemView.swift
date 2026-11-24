@@ -2,9 +2,9 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// One entry of the conversation styled with `coss.com/ui`:
-/// Max's message in a crisp bordered neutral bubble, Dou's reply unboxed beneath it,
-/// `coss` outline citation badges, and `CossFrame` change cards.
+/// Calm, unboxed conversation item (`coss.com/ui/chat` + `DESIGN.md`):
+/// Max's message in a borderless soft-grey bubble, Dou's reply unboxed beneath it,
+/// quiet borderless citation chips, and a single flat change card (no nested frames).
 struct ItemView: View {
     let item: Item
 
@@ -29,7 +29,7 @@ struct ItemView: View {
                 if !item.changes.isEmpty { ChangeCard(item: item) }
             }
         default:
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
                 Prompt(item: item)
                 Reply(item: item)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
@@ -39,8 +39,6 @@ struct ItemView: View {
     }
 }
 
-/// Quiet left-aligned eyebrow above a scheduled reminder or scheduled task reply;
-/// clicking a scheduled task's eyebrow optionally unfolds the underlying instruction.
 private struct ScheduleMeta: View {
     let label: String
     let time: String
@@ -61,10 +59,10 @@ private struct ScheduleMeta: View {
                         .foregroundStyle(.sub)
                         .lineSpacing(2.5)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.card, in: .rect(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.line, lineWidth: 1))
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(.line).frame(width: 2)
+                        }
                 }
             } else {
                 header(expandable: false)
@@ -74,10 +72,8 @@ private struct ScheduleMeta: View {
 
     private func header(expandable: Bool) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.system(size: 10))
-            Text("\(label) · \(time)")
-                .monospacedDigit()
+            Image(systemName: "clock").font(.system(size: 10))
+            Text("\(label) · \(time)").monospacedDigit()
             if expandable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .semibold))
@@ -90,7 +86,6 @@ private struct ScheduleMeta: View {
     }
 }
 
-/// Something that happened rather than something said.
 private struct EventLine: View {
     let text: String
 
@@ -103,7 +98,6 @@ private struct EventLine: View {
     }
 }
 
-/// Max's message, with where it came from when that was not this app.
 private struct Prompt: View {
     let item: Item
 
@@ -128,16 +122,14 @@ private struct Prompt: View {
                 MessageImages(names: item.ownImages)
             }
             if !item.prompt.isEmpty {
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 Text(item.prompt)
                     .font(.system(size: 14.5))
                     .lineSpacing(3.5)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 9.5)
                     .foregroundStyle(.ink)
-                    .background(.bubble, in: shape)
-                    .overlay(shape.strokeBorder(.line, lineWidth: 0.75))
+                    .background(.bubble, in: .rect(cornerRadius: 18, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -164,7 +156,7 @@ private struct MessageImageThumbnail: View {
     @State private var failed = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         Group {
             if let image {
                 Image(nsImage: image)
@@ -172,15 +164,13 @@ private struct MessageImageThumbnail: View {
                     .scaledToFit()
                     .frame(maxWidth: 220, maxHeight: 200)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(.line, lineWidth: 0.75))
             } else if failed {
                 Label("图片不可用", systemImage: "photo")
                     .font(.system(size: 12))
                     .foregroundStyle(.sub)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(.card, in: .rect(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.line))
+                    .background(.frameBg, in: .rect(cornerRadius: 10, style: .continuous))
             } else {
                 shape
                     .fill(.frameBg)
@@ -207,7 +197,7 @@ private struct Reply: View {
         VStack(alignment: .leading, spacing: 10) {
             switch item.status {
             case .queued:
-                CossBadge(text: "排队中", icon: "clock", variant: .secondary)
+                Text("排队中").font(.system(size: 13)).foregroundStyle(.sub)
             case .running:
                 Thinking(item: item)
                 if !item.text.isEmpty { ReplyText(text: item.text).padding(.top, 4) }
@@ -221,14 +211,14 @@ private struct Reply: View {
                     ReplyText(text: item.text)
                 }
                 if item.status == .stopped {
-                    CossBadge(text: "已停止", variant: .secondary)
+                    Text("已停止").font(.system(size: 13)).foregroundStyle(.sub)
                 }
             }
             if !item.citations.isEmpty {
                 Citations(citations: item.citations).padding(.top, 4)
             }
             if canCopy || !item.links.isEmpty {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     if canCopy { copyButton }
                     if !item.links.isEmpty {
                         SourcesPill(links: item.links, isPresented: $showingSources)
@@ -251,7 +241,7 @@ private struct Reply: View {
     private var copyButton: some View {
         Button(action: copy) {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.5, weight: .light))
                 .foregroundStyle(copied ? .okFg : .sub)
         }
         .buttonStyle(.coss(.ghost, size: .icon))
@@ -270,7 +260,6 @@ private struct Reply: View {
     }
 }
 
-/// Live tool/thinking status: pulsing dot + current step, expandable when multiple steps ran.
 private struct Thinking: View {
     let item: Item
     @State private var expanded = false
@@ -313,7 +302,6 @@ private struct Thinking: View {
     }
 }
 
-/// A finished task's tool steps, folded behind "搜了 2 次网页 · 15.5 s ›" and expanding into an activity timeline.
 private struct StepsFold: View {
     let item: Item
     @State private var isExpanded = false
@@ -322,8 +310,7 @@ private struct StepsFold: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.snappy) { isExpanded.toggle() } } label: {
                 HStack(spacing: 4) {
-                    Text(item.stepsLine)
-                        .monospacedDigit()
+                    Text(item.stepsLine).monospacedDigit()
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9.5, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -341,7 +328,6 @@ private struct StepsFold: View {
     }
 }
 
-/// Vertical activity timeline for tool calls: clean hairline rail + semantic icons + compact subjects.
 private struct StepTimeline: View {
     let steps: [Step]
 
@@ -364,15 +350,11 @@ private struct StepTimeline: View {
         .padding(.leading, 12)
         .padding(.vertical, 2)
         .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(.line)
-                .frame(width: 1.5)
-                .padding(.leading, 3)
+            Rectangle().fill(.line).frame(width: 1.5).padding(.leading, 3)
         }
     }
 }
 
-/// Crisp `coss.com/ui` outline button opening a popover with every cited webpage's title and domain.
 private struct SourcesPill: View {
     let links: [WebLink]
     @Binding var isPresented: Bool
@@ -386,26 +368,23 @@ private struct SourcesPill: View {
     var body: some View {
         Button { isPresented.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: "globe")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.sub)
-                Text(label)
-                    .lineLimit(1)
+                Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(.sub)
+                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(.ink).lineLimit(1)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4.5)
+            .background(.frameBg, in: .capsule)
+            .contentShape(.capsule)
         }
-        .buttonStyle(.coss(.outline, size: .xs))
+        .buttonStyle(.plain)
         .accessibilityLabel("查看 \(links.count) 个网页来源")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("网页来源")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.ink)
-                    Spacer()
-                    CossBadge(text: "\(links.count)", variant: .secondary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                Text("网页来源")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.sub)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 CossSeparator()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -419,7 +398,7 @@ private struct SourcesPill: View {
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.sub)
                                         .frame(width: 24, height: 24)
-                                        .background(.frameBg, in: .rect(cornerRadius: 7, style: .continuous))
+                                        .background(.frameBg, in: .circle)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(link.title.isEmpty ? link.site : link.title)
                                             .font(.system(size: 12.5, weight: .medium))
@@ -447,12 +426,12 @@ private struct SourcesPill: View {
             }
             .frame(width: 320)
             .frame(maxHeight: 340)
-            .background(.card)
+            .background(.surface)
         }
     }
 }
 
-/// The quoted note sources, rendered as crisp `coss.com/ui` outline badges opening the note at its line.
+/// Quiet borderless citation capsules (soft muted fill, no hard box edges).
 private struct Citations: View {
     @Environment(Model.self) private var model
     let citations: [Citation]
@@ -473,70 +452,65 @@ private struct Citations: View {
 }
 
 private struct CitationStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var scheme
     let isFirst: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         configuration.label
-            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.ink)
             .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.card, in: shape)
-            .overlay(shape.strokeBorder(isFirst ? .ink.opacity(0.32) : .inputLine, lineWidth: 0.75))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.2 : 0.03), radius: 1, y: 0.5)
-            .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.65 : 1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4.5)
+            .background(.frameBg, in: .capsule)
+            .overlay { if isFirst { Capsule().strokeBorder(.line, lineWidth: 0.75) } }
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
-/// Signature `coss.com/ui` `Frame` change card: muted outer bezel + elevated white/charcoal panel + crisp outline actions.
+/// Single clean flat card (zero nested outer frame or icon box).
 private struct ChangeCard: View {
     @Environment(Model.self) private var model
     let item: Item
 
     var body: some View {
-        CossFrame {
-            CossFramePanel(padding: EdgeInsets(top: 11, leading: 13, bottom: 11, trailing: 13)) {
-                HStack(spacing: 10) {
-                    Image(systemName: "pencil")
+        HStack(spacing: 11) {
+            Image(systemName: "pencil")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.sub)
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.ink)
+                if !item.commit.isEmpty {
+                    Text(item.commit)
                         .font(.system(size: 12))
                         .foregroundStyle(.sub)
-                        .frame(width: 26, height: 26)
-                        .background(.frameBg, in: .rect(cornerRadius: 7, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.ink)
-                        if !item.commit.isEmpty {
-                            Text(item.commit)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.sub)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if item.changes.count == 1 {
-                        Button("查看") { model.inspect(.note(path: item.changes[0], line: nil)) }
-                            .buttonStyle(.coss(.outline, size: .xs))
-                    } else {
-                        Menu("查看") {
-                            ForEach(item.changes, id: \.self) { path in
-                                Button(path) { model.inspect(.note(path: path, line: nil)) }
-                            }
-                        }
-                        .menuStyle(.button)
-                        .menuIndicator(.hidden)
-                        .buttonStyle(.coss(.outline, size: .xs))
-                    }
-                    if item.undoable {
-                        Button("撤销") { Task { await model.undo(item) } }
-                            .buttonStyle(.coss(.outline, size: .xs))
-                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if item.changes.count == 1 {
+                Button("查看") { model.inspect(.note(path: item.changes[0], line: nil)) }
+                    .buttonStyle(.coss(.outline, size: .xs))
+            } else {
+                Menu("查看") {
+                    ForEach(item.changes, id: \.self) { path in
+                        Button(path) { model.inspect(.note(path: path, line: nil)) }
+                    }
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.coss(.outline, size: .xs))
+            }
+            if item.undoable {
+                Button("撤销") { Task { await model.undo(item) } }
+                    .buttonStyle(.coss(.outline, size: .xs))
+            }
         }
-        .frame(maxWidth: 480, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(.card, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
     }
 }
