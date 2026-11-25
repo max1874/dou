@@ -14,7 +14,6 @@ import type { Citation, Workspace } from "./workspace.ts";
 
 export type { Step };
 
-const maxSteps = 60;
 const maxBackground = 2;
 const maxRecent = 40;
 const maxPromptBytes = 12 << 10;
@@ -621,7 +620,6 @@ export class Agent {
           DOU_TASK_TOKEN: token,
           PATH: this.#binDir,
         },
-        maxSteps,
       }, {
         onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: activeHarness.id, attempt: task.attempts, images: task.images, messages }),
         onStepStart: step => {

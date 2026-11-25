@@ -5,10 +5,6 @@ import { formatSkillsPrompt, loadSkillFile, skillToolDefinition } from "./skills
 import { errorMessage } from "./types.ts";
 import type { ExecMode, Link, Message, SdkCallbacks, SdkRequest, SdkResult, SkillMeta, Tool } from "./types.ts";
 
-const defaultMaxSteps = 60;
-// The last step's prompt. Hitting the limit used to throw "split it smaller" and drop everything done, including things
-// created outside the notes (task 111, 2026-11-25: a Feishu Base and a shared form Max was never told about).
-const wrapUp = "（程序提示：这件事能用的步数到了，这一步不能再调用工具。现在直接告诉用户：已经做完了什么（在笔记之外建的、改的东西都写上能找到它的名字、链接或 ID），还剩什么没做，并说一声要继续就告诉你。不要让用户把事情拆小。）";
 const defaultMaxTokens = 16_384;
 const maxToolOutputChars = 48_000;
 
@@ -65,7 +61,6 @@ export async function runLoop(
   callbacks: SdkCallbacks = {},
   config: LoopConfig = {},
 ): Promise<SdkResult> {
-  const maxSteps = request.maxSteps ?? defaultMaxSteps;
   const skills = config.skills ?? [];
   const execEnabled = (config.execMode ?? "auto") !== "off";
   const skillsEnabled = skills.length > 0;
@@ -187,11 +182,10 @@ export async function runLoop(
   };
 
   const collectedLinks: Link[] = [];
-  for (let step = 1; step <= maxSteps; step++) {
+  // No step cap (Max, 2026-11-25: "先不要设置上限"); the caller's signal bounds a task.
+  for (let step = 1; ; step++) {
     signal.throwIfAborted();
     callbacks.onStepStart?.(step);
-    const last = step === maxSteps;
-    if (last) messages.push({ role: "user", content: wrapUp });
 
     const asked = performance.now();
     const { content, calls, usage, reasoning, server, links } = await model.complete(
@@ -213,8 +207,8 @@ export async function runLoop(
     }
 
     // The final answer is the last step's text; intermediate pre-tool text was streamed live.
-    if (!calls.length || last) {
-      if (!content.trim()) throw new Error(last ? "这件事的步数用完了，没来得及说做到了哪儿" : "模型这次什么也没回，可以再试一次");
+    if (!calls.length) {
+      if (!content.trim()) throw new Error("模型这次什么也没回，可以再试一次");
       return { text: content.trim(), links: collectedLinks };
     }
 
@@ -241,6 +235,4 @@ export async function runLoop(
       messages.push({ role: "tool", tool_call_id: call.id, content: bounded });
     }
   }
-
-  throw new Error("unreachable: the last step always returns");
 }

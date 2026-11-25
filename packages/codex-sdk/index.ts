@@ -14,7 +14,6 @@ export type HarnessRequest = {
   prompt: string | Part[];
   cwd: string;
   env: Record<string, string>;
-  maxSteps?: number;
 };
 
 export type HarnessCallbacks = {

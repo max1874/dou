@@ -52,7 +52,7 @@ A `Harness` implements:
 - `readonly name: string` — runtime/model label shown to clients (e.g. `"deepseek-flash"`).
 - `readonly capabilities?: { exec: boolean; skills: boolean }`
 - `run(signal, request, callbacks) -> Promise<HarnessResult>` — runs one turn to completion:
-  - **Input (`HarnessRequest`)**: `system`, `history` (canonical turns with text/images), `prompt` (text/images), `cwd`, `env` (task-scoped bridge env), `maxSteps`.
+  - **Input (`HarnessRequest`)**: `system`, `history` (canonical turns with text/images), `prompt` (text/images), `cwd`, `env` (task-scoped bridge env).
   - **Callbacks (`HarnessCallbacks`)**: `onStart`, `onStepStart`, `onText`, `onStep`, `onLink`, `onModel`, `onTool`, `onSideEffect`, and reserved `onApproval`.
   - **Output (`HarnessResult`)**: `{ text, links }` (or throws on failure/abort/timeout).
 
