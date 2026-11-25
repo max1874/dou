@@ -47,6 +47,8 @@ export type PluginContext = {
   action(name: string, spec: PluginActionSpec): void;
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
   effect(cleanup: () => Promise<void> | void): void;
+  // Saves new settings and applies them by reloading the plugin, as when Max changes them on the plugins page.
+  saveConfig(config: Record<string, unknown>): Promise<void>;
 };
 
 // Thrown by a plugin's apply when its settings are wrong; the message is shown to Max on the plugins page as is.
@@ -282,6 +284,9 @@ export class PluginHost {
         },
         effect: cleanup => {
           entry.cleanups.push(cleanup);
+        },
+        saveConfig: async config => {
+          await this.reload(name, { config });
         },
       };
       await entry.plugin.apply(ctx, validated);

@@ -169,6 +169,13 @@ public struct DouClient: Sendable {
         return reply.accounts
     }
 
+    /// Google's consent page for connecting a Gmail account; open it in a browser on the primary Mac.
+    public func connectGmail() async throws -> URL {
+        struct Reply: Decodable { var authUrl: URL }
+        let reply: Reply = try await call("POST", "/v1/plugins/mail/oauth/start")
+        return reply.authUrl
+    }
+
     public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
 
     /// Reverts the task's commit with a new one.

@@ -396,11 +396,12 @@ export class GmailDriver {
 // RFC 8252 ephemeral loopback OAuth2 PKCE (S256) flow for Gmail Desktop clients.
 export async function startGmailLoopbackAuth(opts: {
   client: GmailOAuthClient;
-  alias: string;
+  // The account's alias, or how to name it once Google says which address was authorized.
+  alias: string | ((email: string) => string);
   dataDir: string;
   loginHint?: string;
   timeoutMs?: number;
-}): Promise<{ authUrl: string; waitForResult: () => Promise<{ email: string; tokenFile: string }>; close: () => void }> {
+}): Promise<{ authUrl: string; waitForResult: () => Promise<{ email: string; alias: string }>; close: () => void }> {
   if (!opts.client.clientId || !opts.client.clientSecret) {
     throw new Error("Gmail OAuth clientId and clientSecret must be configured first");
   }
@@ -410,9 +411,9 @@ export async function startGmailLoopbackAuth(opts: {
   const tokenUrl = opts.client.tokenUrl ?? "https://oauth2.googleapis.com/token";
   const authEndpoint = opts.client.authUrl ?? "https://accounts.google.com/o/oauth2/v2/auth";
 
-  let resolveDone!: (value: { email: string; tokenFile: string }) => void;
+  let resolveDone!: (value: { email: string; alias: string }) => void;
   let rejectDone!: (error: unknown) => void;
-  const done = new Promise<{ email: string; tokenFile: string }>((resolve, reject) => {
+  const done = new Promise<{ email: string; alias: string }>((resolve, reject) => {
     resolveDone = resolve;
     rejectDone = reject;
   });
@@ -479,8 +480,8 @@ export async function startGmailLoopbackAuth(opts: {
         if (!profileRes.ok || !profile.emailAddress) {
           throw new Error(`Failed to fetch Gmail profile (${profileRes.status})`);
         }
-        const tokenFile = join(opts.dataDir, "tokens", `${opts.alias}.json`);
-        await writeAtomicJson(tokenFile, {
+        const alias = typeof opts.alias === "string" ? opts.alias : opts.alias(profile.emailAddress);
+        await writeAtomicJson(join(opts.dataDir, "tokens", `${alias}.json`), {
           access_token: tok.access_token,
           refresh_token: tok.refresh_token,
           expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
@@ -488,7 +489,7 @@ export async function startGmailLoopbackAuth(opts: {
         } satisfies StoredToken);
         page(res, 200, `已把 ${profile.emailAddress} 连到 Dou，可以关掉这个页面了。`);
         close();
-        resolveDone({ email: profile.emailAddress, tokenFile });
+        resolveDone({ email: profile.emailAddress, alias });
       } catch (error) {
         console.error("Gmail authorization failed:", error instanceof Error ? error.message : String(error));
         page(res, 500, failed);

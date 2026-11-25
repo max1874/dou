@@ -119,9 +119,47 @@ private struct PluginCard: View {
                 }
             }
 
+            if plugin.name == "mail" && plugin.status == "active" {
+                ConnectGmail()
+            }
         }
         .padding(18)
         .background(.card, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
+    }
+}
+
+/// Adds a Gmail account, or authorizes one again: Google's consent page opens in the browser, and the list refreshes when
+/// Max comes back to Dou. Google sends the browser back to the Mac that runs Dou, so only that Mac offers it.
+private struct ConnectGmail: View {
+    @Environment(Model.self) private var model
+    @State private var failure: String?
+
+    var body: some View {
+        if model.isLocalAccount {
+            HStack(spacing: 10) {
+                Button("连接 Gmail 账号…") { Task { await connect() } }
+                    .buttonStyle(.coss(.outline, size: .sm))
+                    .disabled(model.conversation.connection != .online)
+                if let failure {
+                    Text(failure).douFont(12.5).foregroundStyle(.dangerFg)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await model.conversation.refreshPlugins() }
+            }
+        } else {
+            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").douFont(12.5).foregroundStyle(.sub)
+        }
+    }
+
+    private func connect() async {
+        guard let client = model.conversation.client else { return }
+        do {
+            NSWorkspace.shared.open(try await client.connectGmail())
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
     }
 }

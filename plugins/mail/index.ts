@@ -306,21 +306,28 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       return { accounts };
     });
 
-    ctx.route("POST", "/oauth/start", async req => {
-      const payload = (await req.body()) as { alias?: unknown; loginHint?: unknown } | null;
-      const alias = str(payload?.alias).toLowerCase();
-      if (!/^[a-z0-9][a-z0-9._-]{0,31}$/u.test(alias)) {
-        throw new Error("send { alias, loginHint? } with a valid lowercase alias");
-      }
-      const session = await startGmailLoopbackAuth({
-        client,
-        alias,
-        dataDir: ctx.dataDir,
-        loginHint: str(payload?.loginHint) || undefined,
-      });
+    // Connects a Gmail account from the apps: the browser opens Google's consent page, and whichever address Max picks
+    // there is added, or authorized again if it is already here. Runs on the primary Mac, where Google's redirect lands.
+    ctx.route("POST", "/oauth/start", async () => {
+      const aliasFor = (email: string) => {
+        for (const d of drivers.values()) if (d.account.email.toLowerCase() === email.toLowerCase()) return d.account.alias;
+        const base = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^[^a-z0-9]+/u, "").slice(0, 28) || "gmail";
+        let alias = base;
+        for (let n = 2; drivers.has(alias); n++) alias = `${base}-${n}`;
+        return alias;
+      };
+      const session = await startGmailLoopbackAuth({ client, alias: aliasFor, dataDir: ctx.dataDir });
       activeAuthSessions.add(session.close);
-      session.waitForResult().finally(() => activeAuthSessions.delete(session.close)).catch(() => {});
-      return { alias, authUrl: session.authUrl };
+      session.waitForResult()
+        .finally(() => activeAuthSessions.delete(session.close))
+        .then(
+          ({ email, alias }) => drivers.has(alias)
+            ? undefined
+            : ctx.saveConfig({ ...config, accounts: [...(config.accounts ?? []), { alias, email, provider: "gmail" }] }),
+          () => {}, // the auth flow has logged why
+        )
+        .catch(error => console.error("Dou could not save the new Gmail account:", error instanceof Error ? error.message : String(error)));
+      return { authUrl: session.authUrl };
     });
   },
 };
