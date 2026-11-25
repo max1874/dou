@@ -26,13 +26,13 @@ struct MainView: View {
                 }
             }
             // The pane narrows or widens at once, so a long conversation is laid out once rather than on every frame, and its
-            // centred column glides to where it now sits as a transform, beside the inspector sliding in.
-            .keyframeAnimator(initialValue: 0, trigger: model.showsInspector) { pane, shift in
-                pane.offset(x: shift)
-            } keyframes: { _ in
-                MoveKeyframe(Motion.reduced ? 0 : (model.showsInspector ? 1 : -1) * (Self.inspectorWidth + 1) / 2)
-                SpringKeyframe(0, duration: Motion.panel.duration, spring: Spring(duration: Motion.panel.duration, bounce: 0))
+            // centred column glides to where it now sits as a transform, beside the inspector sliding in. Only the glide is
+            // animated, never the pane's own content. The schedule fills the pane from its left edge, which stays put.
+            .animation(Motion.reduced ? nil : Motion.panel.animation) { pane in
+                pane.modifier(Glide(open: model.showsInspector, distance: model.section == .schedule ? 0 : (Self.inspectorWidth + 1) / 2))
             }
+            // A narrow window leaves the column little margin, and the glide never draws over the rail.
+            .clipped()
             // The animation sits on a stack that is always there, so the pane's arrival is animated and nothing beside it is.
             HStack(spacing: 0) {
                 if model.showsInspector {
@@ -55,5 +55,29 @@ struct MainView: View {
         .sheet(isPresented: $model.showingNewTopic) {
             NewTopicSheet()
         }
+    }
+}
+
+/// Keeps the centre pane where the inspector's slide has it. `progress` runs from 0 (closed) to 1 (open) and is what animates;
+/// the layout has already moved to `open`, so the offset is the gap between the two. Turned back midway, the spring carries
+/// on from where it is.
+private struct Glide: ViewModifier, Animatable {
+    var progress: Double
+    let open: Bool
+    let distance: CGFloat
+
+    init(open: Bool, distance: CGFloat) {
+        progress = open ? 1 : 0
+        self.open = open
+        self.distance = distance
+    }
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.offset(x: ((open ? 1 : 0) - progress) * distance)
     }
 }

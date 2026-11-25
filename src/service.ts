@@ -473,7 +473,9 @@ export async function serve(location: Location) {
           .filter(cur => !words.length || words.every(word => `${cur.prompt}\n${cur.text}`.toLowerCase().includes(word)))
           .sort((left, right) => left.at - right.at);
         const total = merged.length;
-        if (before !== undefined) merged = merged.filter(cur => cur.at < before);
+        // The page ends at the same moment as the earliest item the app has, so another item from that millisecond is not
+        // skipped; the apps drop the one they already show by its ID.
+        if (before !== undefined) merged = merged.filter(cur => cur.at <= before);
         const hasMore = merged.length > limit;
         const page = hasMore ? merged.slice(-limit) : merged;
         return { items: page, hasMore, days, total };
