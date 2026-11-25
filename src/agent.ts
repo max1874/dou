@@ -379,7 +379,6 @@ export class Agent {
     this.#store.save();
     this.#events.changed(task);
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600_000)]);
     const timer = task.background ? undefined : setTimeout(() => {
       if (this.#foreground !== task) return;
       this.#overdue = task;
@@ -389,7 +388,8 @@ export class Agent {
         this.#fatal(error);
       }
     }, backgroundAfter);
-    const done = this.#run(signal, task, () => clearTimeout(timer)).catch(this.#fatal).finally(() => this.#running.delete(task.id));
+    // No time or step limit (Max, 2026-11-25: "你要相信现在的 LLM 的能力"); only a stop ends a task early.
+    const done = this.#run(controller.signal, task, () => clearTimeout(timer)).catch(this.#fatal).finally(() => this.#running.delete(task.id));
     this.#running.set(task.id, { controller, done });
   }
 
@@ -404,7 +404,7 @@ export class Agent {
       if (error instanceof StateError) throw error;
       status = "未完成";
       if (task.status !== "已停止") {
-        task.result = (error as Error)?.name === "TimeoutError" ? "这件事做了 10 分钟还没做完，已经停下。" : errorMessage(error);
+        task.result = errorMessage(error);
       }
     }
     settled();
