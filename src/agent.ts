@@ -14,7 +14,7 @@ import type { Citation, Workspace } from "./workspace.ts";
 
 export type { Step };
 
-const maxSteps = 24;
+const maxSteps = 60;
 const maxBackground = 2;
 const maxRecent = 40;
 const maxPromptBytes = 12 << 10;
