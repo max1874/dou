@@ -2,8 +2,9 @@
 // measured on the same messages before and after instead of judged from the next complaint.
 //
 // It is not Max's Dou: the real service runs on a copy of the notes with no remote, checked out as the notes were when each
-// message was said, with the conversation as it was just before it, a live model, no Feishu, and commands that would act
-// outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real state and notes.
+// message was said, with the conversation as it was just before it and its clock set to that moment, a live model, no
+// Feishu, and commands that would act outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real
+// state and notes.
 //
 // Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
 //
@@ -14,8 +15,8 @@
 //       { "images": ["….jpg"], "was": 982 }, { "text": "这个是6号", "gap": 7 }, { "text": "6号箱里有什么", "later": true }] }] }
 // `at` picks the notes (the last commit before it) and the conversation (what was said before it). A message with `gap` is
 // said that many seconds after the one before, without waiting for an answer; one without is said once the one before is
-// answered; one marked `later` is a later task, which no longer has the earlier ones of its case in view, only the notes and
-// what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's. `afterCommit` is what the notes repository does on
+// answered; one marked `later` is a later task, two days on, which no longer has the earlier ones of its case in view, only
+// the notes and what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's. `afterCommit` is what the notes repository does on
 // its own after a push (Max's regenerates its index), run on the copy after each commit.
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -60,6 +61,15 @@ for (const line of readFileSync(set.env, "utf8").split("\n")) {
 const said = readdirSync(set.memory).filter(name => name.endsWith(".jsonl")).sort()
   .flatMap(name => readFileSync(join(set.memory, name), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Said));
 const day = (time: number) => new Date(time + 8 * 3600_000).toISOString().slice(0, 10);
+// The service is told it is the moment the message was said: with today's clock it answered a message of three days ago as
+// one repeated three days later ("你三天前就记过了").
+const clock = join(rig, "clock.mjs");
+writeFileSync(clock, `const offset = Number(process.env.REPLAY_CLOCK), Real = Date;
+globalThis.Date = class Date extends Real {
+  constructor(...args) { if (args.length) super(...args); else super(Real.now() + offset); }
+  static now() { return Real.now() + offset; }
+};\n`);
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { rmSync(rig, { recursive: true, force: true }); process.exit(1); });
 const port = 18000 + Math.floor(Math.random() * 1000);
 let token = "";
 const api = async (method: string, path: string, body?: object) => (await fetch(`http://127.0.0.1:${port}${path}`, {
@@ -97,10 +107,11 @@ function seed(at: number, nextID: number) {
     schedule: {}, outbox: [], notices: [], stranded: [] }), { mode: 0o600 });
 }
 
-async function launch() {
-  const service = spawn(process.execPath, [join(code, "src/client.ts"), "--serve", "--workspace", notes], {
+async function launch(now: number) {
+  const service = spawn(process.execPath, ["--import", clock, join(code, "src/client.ts"), "--serve", "--workspace", notes], {
     stdio: ["pipe", "ignore", "inherit"],
-    env: { HOME: homedir(), PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly", ...model },
+    env: { HOME: homedir(), PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly",
+      REPLAY_CLOCK: String(now - Date.now()), ...model },
   });
   for (let tries = 0; tries < 100; tries++) {
     await delay(200);
@@ -150,7 +161,7 @@ try {
     git("checkout", "--quiet", "--force", "--detach", commit);
     git("clean", "--quiet", "-fd");
     seed(at, 1000);
-    let service = await launch();
+    let service = await launch(at);
     // The lines this case has added to the notes so far, by file: a later answer drawn from the notes cites one of them.
     const recorded = new Map<string, string>();
     try {
@@ -162,7 +173,7 @@ try {
           const kept = readdirSync(join(state, "memory")).map(name => [name, readFileSync(join(state, "memory", name), "utf8")] as const);
           seed(at, nextID);
           for (const [name, text] of kept) writeFileSync(join(state, "memory", name), text, { mode: 0o600 });
-          service = await launch();
+          service = await launch(at + 2 * 86_400_000);
         }
         // Messages said without waiting for an answer may become one task.
         const steps = [first];
@@ -188,11 +199,12 @@ try {
             if (set.afterCommit) {
               try {
                 execFileSync(set.afterCommit[0]!, set.afterCommit.slice(1), { cwd: notes, stdio: "ignore" });
-                git("add", "-A");
-                if (git("status", "--short")) git("commit", "--quiet", "-m", "What the notes repository regenerates after a push");
-              } catch (error) {
-                console.log(`!! ${set.afterCommit.join(" ")} failed on the copy: ${(error as Error).message.split("\n")[0]}`);
+              } catch {
+                console.log(`!! what the notes regenerate after a push failed partway on the copy of ${each.at.slice(0, 10)}`);
               }
+              // Whatever it wrote is committed, as the real one's is: left changed, it would be Dou's to find and report.
+              git("add", "-A");
+              if (git("status", "--short")) git("commit", "--quiet", "-m", "What the notes repository regenerates after a push");
             }
           }
           const row: Row = { id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
