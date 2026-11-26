@@ -16,6 +16,7 @@ import SwiftUI
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
+/// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
 /// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
@@ -70,7 +71,8 @@ private struct CaptureModifier: ViewModifier {
     private func prepare(_ window: NSWindow) async {
         let environment = Capture.environment
         // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
-        let size = kind == .main ? NSSize(width: 1428, height: 848) : window.frame.size
+        let asked = environment["DOU_CAPTURE_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
+        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1428, height: 848)
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }

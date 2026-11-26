@@ -69,7 +69,7 @@ struct ConversationView: View {
                                 HStack(spacing: 6) {
                                     ProgressView().controlSize(.mini)
                                     Text("正在加载更早记录…")
-                                        .font(.system(size: 11.5))
+                                        .douFont(11.5)
                                         .foregroundStyle(.faint)
                                 }
                                 .padding(.vertical, 4)
@@ -78,7 +78,7 @@ struct ConversationView: View {
                                     Task { await model.conversation.loadOlder(in: topicId) }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "arrow.up").font(.system(size: 10))
+                                        Image(systemName: "arrow.up").douFont(10)
                                         Text("加载更早的记录")
                                     }
                                 }
@@ -190,7 +190,7 @@ struct ConversationView: View {
                         } else {
                             VStack(spacing: 10) {
                                 ProgressView().controlSize(.small)
-                                Text("正在连接 Dou…").font(.system(size: 12.5)).foregroundStyle(.sub)
+                                Text("正在连接 Dou…").douFont(12.5).foregroundStyle(.sub)
                             }
                         }
                     }
@@ -272,11 +272,11 @@ private struct LocalLineView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Label(line.text, systemImage: "exclamationmark.circle")
-                .font(.system(size: 13))
+                .douFont(13)
                 .foregroundStyle(.dangerFg)
                 .textSelection(.enabled)
             Button { withMotion(.presence) { model.dismiss(line) } } label: {
-                Image(systemName: "xmark").font(.system(size: 9.5, weight: .medium))
+                Image(systemName: "xmark").douFont(9.5, weight: .medium)
             }
             .buttonStyle(.coss(.ghost, size: .icon))
             .help("关掉")

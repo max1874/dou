@@ -95,7 +95,7 @@ private struct CopyUnderPointer: ViewModifier {
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .contentTransition(.symbolEffect(.replace))
-                            .font(.system(size: 12.5, weight: .light))
+                            .douFont(12.5, weight: .light)
                             .foregroundStyle(copied ? .okFg : .sub)
                             .motion(.swap, value: copied)
                     }
@@ -153,7 +153,7 @@ private struct ScheduleMeta: View {
                 .help(expanded ? "收起任务指令" : "查看任务指令")
                 if expanded {
                     Text(Markdown.inlinePlain(instruction))
-                        .font(.system(size: 12.5))
+                        .douFont(12.5)
                         .foregroundStyle(.sub)
                         .lineSpacing(2.5)
                         .textSelection(.enabled)
@@ -171,11 +171,11 @@ private struct ScheduleMeta: View {
 
     private func header(expandable: Bool) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "clock").font(.system(size: 10))
+            Image(systemName: "clock").douFont(10)
             Text(time.map { "\(label) · \($0)" } ?? label).monospacedDigit()
             if expandable {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .douFont(8.5, weight: .semibold)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
         }
@@ -199,7 +199,7 @@ private struct EventLine: View {
 private struct QuietLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            configuration.icon.font(.system(size: 10.5, weight: .semibold))
+            configuration.icon.douFont(10.5, weight: .semibold)
             configuration.title
         }
         .douFont(13)
@@ -276,7 +276,7 @@ private struct MessageImageThumbnail: View {
                     .clipShape(shape)
             } else if failed {
                 Label("图片不可用", systemImage: "photo")
-                    .font(.system(size: 12))
+                    .douFont(12)
                     .foregroundStyle(.sub)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -311,7 +311,7 @@ private struct Reply: View {
         VStack(alignment: .leading, spacing: 10) {
             switch item.status {
             case .queued:
-                Text("排队中").font(.system(size: 13)).foregroundStyle(.sub)
+                Text("排队中").douFont(13).foregroundStyle(.sub)
             case .running:
                 Thinking(item: item)
                 if !item.text.isEmpty { ReplyText(text: item.text).padding(.top, 4) }
@@ -320,7 +320,7 @@ private struct Reply: View {
                 if item.status == .unfinished {
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Label("未完成：\(item.text)", systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 13.5))
+                            .douFont(13.5)
                             .foregroundStyle(.dangerFg)
                         if item.retryable && !retried {
                             Button("再试一次") {
@@ -334,7 +334,7 @@ private struct Reply: View {
                     ReplyText(text: item.text)
                 }
                 if item.status == .stopped {
-                    Text("已停止").font(.system(size: 13)).foregroundStyle(.sub)
+                    Text("已停止").douFont(13).foregroundStyle(.sub)
                 }
             }
             if !item.citations.isEmpty {
@@ -373,7 +373,7 @@ private struct Thinking: View {
                     Text(statusText).lineLimit(1).contentTransition(.opacity).motion(.swap, value: statusText)
                     if item.steps.count > 1 {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .douFont(9.5, weight: .semibold)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
                 }
@@ -399,7 +399,7 @@ private struct StepsFold: View {
                 HStack(spacing: 4) {
                     Text(item.stepsLine).monospacedDigit()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .douFont(10, weight: .semibold)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .contentShape(.rect)
@@ -423,11 +423,11 @@ private struct StepTimeline: View {
             ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                 HStack(spacing: 8) {
                     Image(systemName: step.symbolName)
-                        .font(.system(size: 11))
+                        .douFont(11)
                         .foregroundStyle(.faint)
                         .frame(width: 14)
                     Text(step.line)
-                        .font(.system(size: 12))
+                        .douFont(12)
                         .foregroundStyle(.sub)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -456,8 +456,8 @@ private struct SourcesPill: View {
     var body: some View {
         Button { isPresented.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(.sub)
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(.ink).lineLimit(1)
+                Image(systemName: "globe").douFont(11).foregroundStyle(.sub)
+                Text(label).douFont(12, weight: .medium).foregroundStyle(.ink).lineLimit(1)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4.5)
@@ -471,7 +471,7 @@ private struct SourcesPill: View {
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("网页来源")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .douFont(12.5, weight: .semibold)
                     .foregroundStyle(.sub)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -485,23 +485,23 @@ private struct SourcesPill: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: "globe")
-                                        .font(.system(size: 11.5))
+                                        .douFont(11.5)
                                         .foregroundStyle(.sub)
                                         .frame(width: 24, height: 24)
                                         .background(.frameBg, in: .circle)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(link.title.isEmpty ? link.site : link.title)
-                                            .font(.system(size: 12.5, weight: .medium))
+                                            .douFont(12.5, weight: .medium)
                                             .foregroundStyle(.ink)
                                             .lineLimit(2)
                                         Text(link.site)
-                                            .font(.system(size: 11.5))
+                                            .douFont(11.5)
                                             .foregroundStyle(.sub)
                                             .lineLimit(1)
                                     }
                                     Spacer(minLength: 6)
                                     Image(systemName: "arrow.up.right")
-                                        .font(.system(size: 10, weight: .medium))
+                                        .douFont(10, weight: .medium)
                                         .foregroundStyle(.faint)
                                 }
                                 .padding(.horizontal, 12)

@@ -202,7 +202,7 @@ struct ConversationView: View {
 
     #if DEBUG
     /// Reaches a state named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed at it without
-    /// anyone tapping: `schedule`, `job` (the first job's routine), `tasks`, `account`, `note` (the newest citation) or
+    /// anyone tapping: `schedule`, `job` (the first job's routine, or with `job:<text>` the job that contains it), `tasks`, `account`, `note` (the newest citation) or
     /// `note:<path>:<line>`. `DOU_SEND=<text>` sends a message first, to photograph Dou thinking; `DOU_SCROLL=<text>` scrolls to the
     /// first message that contains it.
     private func rehearse() async {
@@ -217,11 +217,14 @@ struct ConversationView: View {
             sheet = .note(NoteReference(path: String(match.1), line: Int(match.2)))
             return
         }
+        if show.hasPrefix("job") {
+            let text = show.dropFirst(4)
+            path = [.schedule]
+            if let job = conversation.schedule?.jobs.first(where: { text.isEmpty || $0.text.contains(text) }) { sheet = .job(job.key) }
+            return
+        }
         switch show {
         case "schedule": path = [.schedule]
-        case "job":
-            path = [.schedule]
-            if let job = conversation.schedule?.jobs.first { sheet = .job(job.key) }
         case "tasks": sheet = .tasks
         case "account": sheet = .account
         case "note":

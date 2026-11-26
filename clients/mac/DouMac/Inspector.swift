@@ -11,7 +11,7 @@ struct Inspector: View {
             Bar {
                 if model.previous != nil {
                     Button(action: model.back) {
-                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
+                        Image(systemName: "chevron.left").douFont(11, weight: .medium)
                     }
                     .buttonStyle(.coss(.ghost, size: .icon))
                     .padding(.leading, -8)
@@ -25,7 +25,7 @@ struct Inspector: View {
                 }
                 Spacer(minLength: 8)
                 Button { model.showsInspector = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 10.5, weight: .medium))
+                    Image(systemName: "xmark").douFont(10.5, weight: .medium)
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
                 .help("关闭")

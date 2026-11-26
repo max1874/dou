@@ -45,13 +45,13 @@ struct TopicInspector: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     TopicBadge(icon: icon, size: 34)
-                    Text(topic.name).font(.system(size: 14, weight: .semibold))
+                    Text(topic.name).douFont(14, weight: .semibold)
                     Spacer()
                     Group {
                         if saving {
                             ProgressView().controlSize(.mini)
                         } else if saved {
-                            Text("已保存").font(.system(size: 12)).foregroundStyle(.faint)
+                            Text("已保存").douFont(12).foregroundStyle(.faint)
                         }
                     }
                     .transition(.opacity)
@@ -59,25 +59,25 @@ struct TopicInspector: View {
                 .motion(.swap, value: [saving, saved])
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("名称").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
+                    Text("名称").douFont(12, weight: .medium).foregroundStyle(.sub)
                     TextField("频道名称", text: $name)
                         .textFieldStyle(.plain)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7.5)
                         .cossInputChrome(radius: 8)
                     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("频道要有个名字，空着不会保存。").font(.system(size: 11.5)).foregroundStyle(.dangerFg)
+                        Text("频道要有个名字，空着不会保存。").douFont(11.5).foregroundStyle(.dangerFg)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("图标").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
+                    Text("图标").douFont(12, weight: .medium).foregroundStyle(.sub)
                     HStack(spacing: 6) {
                         ForEach(topicIconChoices, id: \.self) { symbol in
                             let selected = icon == symbol
                             Button { icon = symbol } label: {
                                 Image(systemName: symbol)
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .douFont(12.5, weight: .medium)
                                     .foregroundStyle(selected ? .onInk : .sub)
                                     .frame(width: 28, height: 28)
                                     .background(selected ? .ink : .frameBg, in: .circle)
@@ -89,15 +89,15 @@ struct TopicInspector: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Dou 在这里要注意什么").font(.system(size: 12, weight: .medium)).foregroundStyle(.sub)
+                    Text("Dou 在这里要注意什么").douFont(12, weight: .medium).foregroundStyle(.sub)
                     TextEditor(text: $instructions)
-                        .font(.system(size: 12.5))
+                        .douFont(12.5)
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 88)
                         .padding(8)
                         .cossInputChrome(radius: 9)
                     Text("Dou 在这个频道里会先照这段话做。它还是同一个 Dou，记得的事情都一样。")
-                        .font(.system(size: 11.5))
+                        .douFont(11.5)
                         .foregroundStyle(.faint)
                 }
 
@@ -105,18 +105,18 @@ struct TopicInspector: View {
                     CossSeparator()
                     VStack(alignment: .leading, spacing: 6) {
                         Text("已连接邮箱（\(model.conversation.mailAccounts.count)）")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .douFont(11.5, weight: .medium)
                             .foregroundStyle(.sub)
                         VStack(spacing: 0) {
                             ForEach(Array(model.conversation.mailAccounts.enumerated()), id: \.element.id) { index, account in
                                 HStack(spacing: 8) {
                                     Circle().fill(account.authorized ? .ok : .warning).frame(width: 6, height: 6)
                                     Text(account.email)
-                                        .font(.system(size: 12))
+                                        .douFont(12)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     Text(account.authorized ? "已连接" : "需要授权")
-                                        .font(.system(size: 11))
+                                        .douFont(11)
                                         .foregroundStyle(.sub)
                                 }
                                 .padding(.vertical, 6)
@@ -129,7 +129,7 @@ struct TopicInspector: View {
                 }
 
                 if let error {
-                    Text(error).font(.system(size: 12)).foregroundStyle(.dangerFg)
+                    Text(error).douFont(12).foregroundStyle(.dangerFg)
                 }
 
                 CossSeparator()
