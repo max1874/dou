@@ -137,11 +137,12 @@ const close = async (service: ChildProcess) => {
 
 const say = async ({ text = "", images = [] }: Step) => (await api("POST", "/v1/messages",
   { text, images: images.map(name => readFileSync(join(set.images, name)).toString("base64")) }) as { task: number }).task;
+// A task's status says it ended before its changes are committed; its trace says so after.
 const ended = async (id: number) => {
   for (let waited = 0; waited < 600; waited++) {
     await delay(1500);
-    const item = ((await api("GET", "/v1/snapshot")) as { items: Item[] }).items.find(item => item.task === id);
-    if (item && item.status !== "进行中" && item.status !== "排队中") return item;
+    if (!readdirSync(join(state, "trace")).some(name => readFileSync(join(state, "trace", name), "utf8").includes(`"task":${id},"kind":"end"`))) continue;
+    return ((await api("GET", "/v1/snapshot")) as { items: Item[] }).items.find(item => item.task === id)!;
   }
   throw new Error(`task ${id} did not end in 15 minutes`);
 };
