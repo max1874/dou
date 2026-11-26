@@ -2,16 +2,19 @@
 
 :root {
   color-scheme: light dark;
+  /* The apps' colours (DESIGN.md, "划线"): a white page, warm greys, ink, and one mark, the highlighter. */
   --background: #ffffff;
-  --foreground: #262626;
-  --card: #fafafa;
-  --primary: #262626;
-  --primary-foreground: #fafafa;
-  --secondary: rgb(0 0 0 / 4%);
-  --muted-foreground: #666666;
-  --faint: #8e8e8e;
-  --border: rgb(0 0 0 / 7.5%);
-  --input: rgb(0 0 0 / 11%);
+  --foreground: #1c1b1a;
+  --card: #faf9f7;
+  --bubble: #f3f1ed;
+  --mark: #ffefa6;
+  --primary: #1c1b1a;
+  --primary-foreground: #fafaf8;
+  --secondary: rgb(28 27 26 / 5%);
+  --muted-foreground: #66635d;
+  --faint: #76736d;
+  --border: rgb(28 27 26 / 9%);
+  --input: rgb(28 27 26 / 14%);
   --success: #10b981;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 5%);
   --primary-highlight: inset 0 1px 0 rgb(255 255 255 / 15%);
@@ -21,16 +24,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #141414;
-    --foreground: #f2f2f2;
-    --card: #1a1a1a;
-    --primary: #f2f2f2;
-    --primary-foreground: #1e1e1e;
-    --secondary: rgb(255 255 255 / 4.5%);
-    --muted-foreground: #949494;
-    --faint: #6c6c6c;
-    --border: rgb(255 255 255 / 7%);
-    --input: rgb(255 255 255 / 10%);
+    --background: #191817;
+    --foreground: #edebe7;
+    --card: #1f1e1d;
+    --bubble: #2b2a28;
+    --mark: #524417;
+    --primary: #edebe7;
+    --primary-foreground: #1c1b1a;
+    --secondary: rgb(255 255 255 / 6%);
+    --muted-foreground: #a5a29b;
+    --faint: #8f8c85;
+    --border: rgb(255 255 255 / 8%);
+    --input: rgb(255 255 255 / 12%);
     --success: #34d399;
     --shadow-xs: 0 1px 2px rgb(0 0 0 / 28%);
     --primary-highlight: none;
@@ -198,12 +203,11 @@ h1 {
   line-height: 1.7;
 }
 
+/* The exchange as the apps show it: the question in a bubble, the answer without one, then the line of the notes it came
+   from under the highlighter. */
 .exchange {
   margin: 56px auto 0;
-  max-width: 600px;
-  padding: 22px 24px;
-  border-radius: 18px;
-  background: var(--card);
+  max-width: 540px;
   text-align: left;
 }
 
@@ -211,31 +215,41 @@ h1 {
 
 .exchange .me {
   width: fit-content;
-  margin: 0 0 14px auto;
-  padding: 8px 15px;
+  margin: 0 0 18px auto;
+  padding: 8px 16px;
   border-radius: 18px;
-  background: var(--background);
-  font-size: 15px;
+  background: var(--bubble);
+  font-size: 15.5px;
 }
 
 .exchange .reply { font-size: 16px; line-height: 1.75; }
 
 .exchange blockquote {
-  margin: 12px 0 0;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--background);
-  font-size: 14px;
-  line-height: 1.6;
+  margin: 14px 0 0;
+  padding: 0 5px;
+  font-size: 15px;
+  line-height: 2;
+}
+
+.exchange mark {
+  background: var(--mark);
+  color: inherit;
+  padding: 3px 5px;
+  margin: 0 -5px;
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .exchange cite {
   display: block;
-  margin-top: 4px;
+  margin: 4px 0 0 -5px;
   font-style: normal;
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--muted-foreground);
 }
+.exchange cite b { font-weight: 550; color: var(--foreground); }
 
 /* Sections */
 section {
