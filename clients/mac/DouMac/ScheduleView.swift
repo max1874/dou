@@ -69,7 +69,15 @@ struct ScheduleView: View {
                         .padding(.top, 18)
                 }
 
-                if visible.isEmpty {
+                if model.conversation.schedule == nil {
+                    // Not heard from Dou yet: "no jobs" would be a claim nobody has checked.
+                    VStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("正在连接 Dou…").douFont(12.5).foregroundStyle(.sub)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 320)
+                } else if visible.isEmpty {
                     CossEmpty(
                         title: jobs.isEmpty ? "还没有定时任务" : "没有找到这样的定时任务",
                         icon: "clock",

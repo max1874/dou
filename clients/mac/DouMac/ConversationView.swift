@@ -110,16 +110,22 @@ struct ConversationView: View {
                 .environment(\.hasMargin, size.width >= Self.column + 2 * (Self.margin + 8))
             }
             .scrollPosition($position)
-            // What scrolls up under the bar fades out instead of being cut off.
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [.surface, .surface.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 20)
-                    .allowsHitTesting(false)
+            // What scrolls under the bar, or down behind the composer, fades out instead of being cut off.
+            .overlay {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.surface, .surface.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                    Spacer(minLength: 0)
+                    LinearGradient(colors: [.surface.opacity(0), .surface], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                }
+                .allowsHitTesting(false)
             }
             #if DEBUG
             .task(id: rows.count) {
                 if let text = Capture.environment["DOU_CAPTURE_SCROLL"],
                    case .item(let item)? = rows.first(where: { if case .item(let item) = $0 { item.prompt.contains(text) } else { false } }) {
+                    // After the column has settled at its end, or following the end takes it straight back.
+                    try? await Task.sleep(for: .milliseconds(800))
+                    following = false
                     position.scrollTo(id: item.id, anchor: .top)
                 }
             }
