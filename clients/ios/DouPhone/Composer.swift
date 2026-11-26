@@ -46,6 +46,8 @@ struct Composer: View {
             .padding(.trailing, 8)
             .padding(.vertical, 6)
             .background(Color.composer, in: .capsule)
+            // The shadow lifts the field off a white page; on the dark one only the edge shows where it is.
+            .overlay { Capsule().strokeBorder(Color.line) }
             .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
         }
         .padding(.horizontal, 22)
