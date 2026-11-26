@@ -84,7 +84,7 @@ function decodeBase64Url(input: string): string {
   return Buffer.from(padded, "base64").toString("utf8");
 }
 
-async function writeAtomicJson(file: string, data: unknown): Promise<void> {
+export async function writeAtomicJson(file: string, data: unknown): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });

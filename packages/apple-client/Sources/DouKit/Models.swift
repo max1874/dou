@@ -163,7 +163,7 @@ public struct Step: Codable, Hashable, Sendable {
         "搜索": "搜网页", "打开": "看网页", "查找": "在网页里找",
     ]
     private static let mailVerbs = [
-        "accounts": "看邮箱", "list": "看邮件", "search": "搜邮件", "read": "读邮件",
+        "accounts": "看邮箱", "drafts": "看草稿", "list": "看邮件", "search": "搜邮件", "read": "读邮件",
         "draft-reply": "起草回复", "draft-new": "起草邮件", "update-draft": "改草稿", "send-draft": "发邮件",
     ]
 }

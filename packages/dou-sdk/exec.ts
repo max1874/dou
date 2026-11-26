@@ -18,6 +18,10 @@ const hardBlockedPatterns: { pattern: RegExp; reason: string }[] = [
   { pattern: /\/\.ssh\/id_|\/\.aws\/credentials\b/u, reason: "accessing SSH private keys or cloud credentials is blocked" },
 ];
 
+// A sweep of the whole home folder reaches Music, Photos and Desktop, and macOS answers with a permission prompt on the
+// primary Mac (2026-11-26: `find ~ -maxdepth 3` asked for Apple Music access). Checked outside quotes, so a search phrase may say it.
+const homeSweep = /\b(?:find|fd|tree|du|rg|ls\s+-\S*R\S*|grep\s+-\S*[rR]\S*)\b[^\n;&|]*?\s(?:~|\$HOME|\/Users\/[^/\s]+)\/?(?=\s|$)/u;
+
 // Clearly read-only single commands / subcommands (must contain no redirection, subshell mutation, or chaining with writes).
 const readOnlyPrefixes = [
   /^cd(?:\s+[^;&|]+)?$/u,
@@ -26,7 +30,7 @@ const readOnlyPrefixes = [
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
   /^dou-tool\s+(?:cite|recall|schedule|digest|--help|-h)\b/u,
-  /^dou-tool\s+[a-z][a-z0-9-]*\s+(?:accounts|list|search|read|get|status|show|info|fetch|check|help|--help|-h)\b/u,
+  /^dou-tool\s+[a-z][a-z0-9-]*\s+(?:accounts|drafts|list|search|read|get|status|show|info|fetch|check|help|--help|-h)\b/u,
   /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,
   /^lark-cli\s+[a-z-]+\s+\+?[a-z-]*(?:list|get|search|read|show|info|fetch|query|check|export|view|agenda|status)\b/u,
   /^lark-cli\s+[a-z-]+\s+.*(?:--help|-h|--dry-run)\b/u,
@@ -113,6 +117,9 @@ export function classifyCommand(command: string): ExecClassification {
     if (pattern.test(trimmed)) return { kind: "blocked", reason };
   }
   const syntaxOnly = stripQuotedText(trimmed).replace(harmlessRedirects, " ").trim();
+  if (homeSweep.test(syntaxOnly)) {
+    return { kind: "blocked", reason: "searching the whole home folder reaches macOS-protected folders and pops a permission prompt; search a specific folder" };
+  }
   if (shellWriteOperators.test(syntaxOnly) || /\$\(|`/u.test(syntaxOnly)) return { kind: "mutating" };
   // Split pipelines / `&&` segments outside quotes and consider readonly only if every segment matches a known read-only prefix.
   const segments = splitShellSegments(trimmed).map(seg => seg.replace(harmlessRedirects, " ").trim()).filter(Boolean);

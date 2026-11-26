@@ -36,6 +36,7 @@ private val verbs = mapOf(
 /** The mail plugin's tools, named `mail.<action>`. */
 private val mailVerbs = mapOf(
     "accounts" to "看邮箱",
+    "drafts" to "看草稿",
     "list" to "看邮件",
     "search" to "搜邮件",
     "read" to "读邮件",

@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PluginSetupError, type DouPlugin } from "../../src/plugins.ts";
-import { GmailDriver, startGmailLoopbackAuth } from "./gmail.ts";
-import type { GmailAccountConfig, GmailOAuthClient, MailSummary } from "./gmail.ts";
+import { GmailDriver, startGmailLoopbackAuth, writeAtomicJson } from "./gmail.ts";
+import type { GmailAccountConfig, GmailOAuthClient, MailDraftResult, MailSummary } from "./gmail.ts";
 import { ImapDriver } from "./imap.ts";
 import type { ImapAccountConfig } from "./imap.ts";
 
@@ -13,6 +15,11 @@ export type MailPluginConfig = {
 };
 
 type AnyDriver = GmailDriver | ImapDriver;
+
+type PendingDraft = Pick<MailDraftResult, "account" | "draftId" | "to" | "subject" | "body"> & { savedAt: string };
+
+const draftSavedNote = "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit " +
+  "confirmation before send-draft; in that later message `dou-tool mail drafts` gives this draft's id again.";
 
 function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -100,12 +107,23 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       }
     }
 
-    function trackDraft(account: string, draftId: string, taskId: number) {
-      draftTasks.set(`${account}:${draftId}`, taskId);
+    // Drafts Dou saved that Max has not yet told it to send. A draft's id lives only in the task that made it, so
+    // without this list "send it" in his next message has to search and read mail to find the draft, which trips the
+    // send guard. Kept on disk so a restart between the two messages loses nothing.
+    const pendingFile = join(ctx.dataDir, "pending-drafts.json");
+    let pending: PendingDraft[] = [];
+    try { pending = JSON.parse(readFileSync(pendingFile, "utf8")); } catch {}
+
+    async function rememberDraft(account: string, draft: MailDraftResult, taskId: number) {
+      draftTasks.set(`${account}:${draft.draftId}`, taskId);
       if (draftTasks.size > 200) {
         const oldest = draftTasks.keys().next().value;
         if (oldest !== undefined) draftTasks.delete(oldest);
       }
+      const { draftId, to, subject, body } = draft;
+      pending = [...pending.filter(p => p.account !== account || p.draftId !== draftId),
+        { account, draftId, to, subject, body, savedAt: new Date().toISOString() }].slice(-50);
+      await writeAtomicJson(pendingFile, pending);
     }
 
     ctx.effect(() => {
@@ -226,8 +244,8 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = driver instanceof GmailDriver
           ? await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
           : await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
-        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
-        return { ...draft, note: "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit confirmation before send-draft." };
+        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
+        return { ...draft, note: draftSavedNote };
       },
     });
 
@@ -244,8 +262,8 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = driver instanceof GmailDriver
           ? await driver.createDraft({ to, cc: str(args.cc), subject, body }, callCtx.signal)
           : await driver.createDraft({ to, cc: str(args.cc), subject, body });
-        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
-        return { ...draft, note: "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit confirmation before send-draft." };
+        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
+        return { ...draft, note: draftSavedNote };
       },
     });
 
@@ -261,8 +279,18 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = driver instanceof GmailDriver
           ? await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
           : await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
-        trackDraft(driver.account.alias, draft.draftId, callCtx.taskId);
+        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
         return draft;
+      },
+    });
+
+    ctx.action("drafts", {
+      description: "List the drafts Dou saved that wait for the user's go-ahead; find the draft to send here, never by searching or reading mail",
+      usage: "dou-tool mail drafts [--account <alias>]",
+      readonly: true,
+      async execute(args) {
+        const account = str(args.account) && resolveAccount(args.account).account.alias;
+        return { drafts: pending.filter(p => !account || p.account === account) };
       },
     });
 
@@ -277,21 +305,26 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         if (readTasks.has(callCtx.taskId)) {
           throw new Error(
             "Blocked by mail security guard: cannot send email in the same task that read external email. " +
-            "Show the draft to the user and ask for explicit confirmation in their next message.",
+            "Show the draft to the user and ask for explicit confirmation in their next message; " +
+            "then take its id from `dou-tool mail drafts` and send without searching or reading mail.",
           );
         }
         const key = `${driver.account.alias}:${draftId}`;
         if (draftTasks.get(key) === callCtx.taskId) {
           throw new Error(
             "Blocked by mail security guard: cannot create/edit and send a draft in the same task. " +
-            "Show the draft to the user and wait for explicit confirmation in their next message.",
+            "Show the draft to the user and wait for explicit confirmation in their next message; " +
+            "then take its id from `dou-tool mail drafts`.",
           );
         }
         // Max reads this if a restart interrupts the send; the draft id is in the trace's dou-tool call.
         callCtx.recordSideEffect(`从 ${driver.account.email} 发一封邮件`);
-        return driver instanceof GmailDriver
+        const sent = driver instanceof GmailDriver
           ? await driver.sendDraft(draftId, callCtx.signal)
           : await driver.sendDraft(draftId);
+        pending = pending.filter(p => p.account !== driver.account.alias || p.draftId !== draftId);
+        await writeAtomicJson(pendingFile, pending);
+        return sent;
       },
     });
 
