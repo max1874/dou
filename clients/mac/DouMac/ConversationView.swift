@@ -111,6 +111,8 @@ struct ConversationView: View {
             }
             #endif
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // Main Dou and every 频道 share this view, so another thread would otherwise open wherever the last one was left.
+            .onChange(of: topicId) { position.scrollTo(edge: .bottom) }
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
             .onScrollGeometryChange(for: Extent.self) {
                 Extent(
@@ -120,7 +122,9 @@ struct ConversationView: View {
                     viewport: $0.containerSize.height
                 )
             } action: { old, new in
-                if new.content != old.content, old.visibleEnd >= old.content - 24 {
+                // The viewport counts too: the status line that appears with a sent message shrinks it, and left alone that
+                // leaves the column short of its end, so the reply that follows no longer looks like one to follow.
+                if new.content != old.content || new.viewport != old.viewport, old.visibleEnd >= old.content - 24 {
                     let last = rows.last?.id
                     // A row appended to what was already here; not a thread opening, which shows at its end at once.
                     if last != newest, rows.contains(where: { $0.id == newest }) {
