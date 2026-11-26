@@ -1,0 +1,238 @@
+// Says a fixed set of real messages to Dou again and prints what comes back, so a change to how Dou answers or records is
+// measured on the same messages before and after instead of judged from the next complaint.
+//
+// It is not Max's Dou: the real service runs on a copy of the notes with no remote, checked out as the notes were when each
+// message was said, with the conversation as it was just before it, a live model, no Feishu, and commands that would act
+// outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real state and notes.
+//
+// Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
+//
+// The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/replay/set.json on the primary Mac):
+//   { "notes": "<the notes repository>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
+//     "images": "<directory of the images the messages carry>", "afterCommit": ["node", "scripts/md_map.ts", "--write"],
+//     "cases": [{ "id": "box-6", "kind": "record", "at": "2026-11-25T23:34:40+08:00", "say": [
+//       { "images": ["….jpg"], "was": 982 }, { "text": "这个是6号", "gap": 7 }, { "text": "6号箱里有什么", "later": true }] }] }
+// `at` picks the notes (the last commit before it) and the conversation (what was said before it). A message with `gap` is
+// said that many seconds after the one before, without waiting for an answer; one without is said once the one before is
+// answered; one marked `later` is a later task, which no longer has the earlier ones of its case in view, only the notes and
+// what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's. `afterCommit` is what the notes repository does on
+// its own after a push (Max's regenerates its index), run on the copy after each commit.
+import { execFileSync, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number };
+type Case = { id: string; kind: string; at: string; say: Step[] };
+type Replay = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
+type Said = { at: number; prompt: string; reply: string; topic?: string };
+type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
+  citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
+
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" } } });
+if (!positionals[0]) throw new Error("usage: node scripts/replay.ts <set.json> [--only id,id] [--code <checkout>]");
+const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Replay;
+const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..");
+const only = options.only?.split(",");
+const cases = set.cases.filter(({ id }) => !only || only.includes(id));
+
+const rig = mkdtempSync(join(tmpdir(), "dou-replay."));
+const notes = join(rig, "AI");
+execFileSync("git", ["clone", "--quiet", "--local", "--no-checkout", set.notes, notes]);
+const git = (...args: string[]) => execFileSync("git", ["-C", notes, ...args], { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
+const tip = git("rev-parse", "HEAD");
+// Nothing the copy commits can reach the real notes.
+git("remote", "remove", "origin");
+const base = join(rig, "s");
+const state = join(base, createHash("sha256").update(realpathSync(notes)).digest("hex").slice(0, 20));
+// Only the model settings: with the Feishu ones a second Dou would answer the user's chat.
+const model: Record<string, string> = {};
+for (const line of readFileSync(set.env, "utf8").split("\n")) {
+  const found = /^(?:export\s+)?(DOU_API_KEY|DOU_BASE_URL|DOU_MODEL)=(.*)$/u.exec(line.trim());
+  if (found) model[found[1]!] = found[2]!.replace(/^(['"])(.*)\1$/u, "$2");
+}
+const said = readdirSync(set.memory).filter(name => name.endsWith(".jsonl")).sort()
+  .flatMap(name => readFileSync(join(set.memory, name), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Said));
+const day = (time: number) => new Date(time + 8 * 3600_000).toISOString().slice(0, 10);
+const port = 18000 + Math.floor(Math.random() * 1000);
+let token = "";
+const api = async (method: string, path: string, body?: object) => (await fetch(`http://127.0.0.1:${port}${path}`, {
+  method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, ...body ? { body: JSON.stringify(body) } : {} })).json();
+
+// What the run cost: every request to the model is in the trace of the state about to be cleared.
+const spent = { calls: 0, prompt: 0, cached: 0, completion: 0 };
+function tally() {
+  let names: string[] = [];
+  try { names = readdirSync(join(state, "trace")); } catch {}
+  for (const line of names.flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))) {
+    const { kind, usage } = JSON.parse(line) as { kind: string; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number } };
+    if (kind !== "model") continue;
+    spent.calls++;
+    spent.prompt += usage?.prompt_tokens ?? 0;
+    spent.cached += usage?.prompt_cache_hit_tokens ?? 0;
+    spent.completion += usage?.completion_tokens ?? 0;
+  }
+}
+
+// The conversation as it stood before `at`: the newest turns Dou is shown, and everything memory can recall. `nextID` keeps
+// task numbers going when a case starts its later task.
+function seed(at: number, nextID: number) {
+  tally();
+  rmSync(base, { recursive: true, force: true });
+  mkdirSync(join(state, "memory"), { recursive: true, mode: 0o700 });
+  execFileSync("chmod", ["700", base, state]);
+  const before = said.filter(turn => turn.at < at);
+  for (const name of new Set(before.map(turn => day(turn.at)))) {
+    writeFileSync(join(state, "memory", name + ".jsonl"), before.filter(turn => day(turn.at) === name).map(turn => JSON.stringify(turn) + "\n").join(""), { mode: 0o600 });
+  }
+  const history = before.filter(turn => !turn.topic).slice(-20).map(turn => ({ ...turn, size: Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply) }));
+  while (history.reduce((bytes, turn) => bytes + turn.size, 0) > 24 << 10) history.shift();
+  writeFileSync(join(state, "state.json"), JSON.stringify({ version: 1, workspace: realpathSync(notes), history, nextID, tasks: [], topics: [],
+    schedule: {}, outbox: [], notices: [], stranded: [] }), { mode: 0o600 });
+}
+
+async function launch() {
+  const service = spawn(process.execPath, [join(code, "src/client.ts"), "--serve", "--workspace", notes], {
+    stdio: ["pipe", "ignore", "inherit"],
+    env: { HOME: homedir(), PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly", ...model },
+  });
+  for (let tries = 0; tries < 100; tries++) {
+    await delay(200);
+    try {
+      token = JSON.parse(readFileSync(join(state, "app.json"), "utf8")).token;
+      if ((await fetch(`http://127.0.0.1:${port}/v1/snapshot`, { headers: { Authorization: "Bearer " + token } })).ok) return service;
+    } catch {}
+  }
+  service.kill("SIGTERM");
+  throw new Error("the service did not start");
+}
+const close = async (service: ChildProcess) => {
+  const gone = new Promise(resolve => service.once("exit", resolve));
+  service.kill("SIGTERM");
+  await gone;
+};
+
+const say = async ({ text = "", images = [] }: Step) => (await api("POST", "/v1/messages",
+  { text, images: images.map(name => readFileSync(join(set.images, name)).toString("base64")) }) as { task: number }).task;
+const ended = async (id: number) => {
+  for (let waited = 0; waited < 600; waited++) {
+    await delay(1500);
+    const item = ((await api("GET", "/v1/snapshot")) as { items: Item[] }).items.find(item => item.task === id);
+    if (item && item.status !== "进行中" && item.status !== "排队中") return item;
+  }
+  throw new Error(`task ${id} did not end in 15 minutes`);
+};
+// How many characters of the reply stand word for word, eight or more in a row, in what the task added to the notes.
+function repeated(reply: string, added: string) {
+  const [text, note] = [reply, added].map(value => value.replace(/\s+/gu, ""));
+  let count = 0;
+  for (let from = 0; from < text!.length;) {
+    let length = 0;
+    while (from + length < text!.length && note!.includes(text!.slice(from, from + length + 1))) length++;
+    if (length >= 8) count += length;
+    from += Math.max(length, 1);
+  }
+  return count;
+}
+
+type Row = { id: string; kind: string; later: boolean; was?: number; item: Item; questions: number; echoed: number; fromNote: boolean };
+const rows: Row[] = [];
+try {
+  for (const each of cases) {
+    const at = Date.parse(each.at);
+    const commit = git("rev-list", "-1", `--before=${Math.floor(at / 1000)}`, tip);
+    git("checkout", "--quiet", "--force", "--detach", commit);
+    git("clean", "--quiet", "-fd");
+    seed(at, 1000);
+    let service = await launch();
+    // The lines this case has added to the notes so far, by file: a later answer drawn from the notes cites one of them.
+    const recorded = new Map<string, string>();
+    try {
+      for (let index = 0; index < each.say.length;) {
+        const first = each.say[index]!;
+        if (first.later) {
+          const { nextID } = JSON.parse(readFileSync(join(state, "state.json"), "utf8"));
+          await close(service);
+          const kept = readdirSync(join(state, "memory")).map(name => [name, readFileSync(join(state, "memory", name), "utf8")] as const);
+          seed(at, nextID);
+          for (const [name, text] of kept) writeFileSync(join(state, "memory", name), text, { mode: 0o600 });
+          service = await launch();
+        }
+        // Messages said without waiting for an answer may become one task.
+        const steps = [first];
+        const tasks = [await say(first)];
+        while (each.say[index + steps.length]?.gap !== undefined) {
+          const next = each.say[index + steps.length]!;
+          await delay(next.gap! * 1000);
+          steps.push(next);
+          tasks.push(await say(next));
+        }
+        index += steps.length;
+        for (const task of new Set(tasks)) {
+          const item = await ended(task);
+          const mine = steps.filter((_, position) => tasks[position] === task);
+          const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
+          let added = "";
+          if (hash) {
+            for (const path of item.changes) {
+              const lines = git("show", "--format=", "--unified=0", hash, "--", path).split("\n").filter(line => /^\+(?!\+\+ )/u.test(line)).map(line => line.slice(1)).join("\n");
+              recorded.set(path, (recorded.get(path) ?? "") + "\n" + lines);
+              added += lines + "\n";
+            }
+            if (set.afterCommit) {
+              try {
+                execFileSync(set.afterCommit[0]!, set.afterCommit.slice(1), { cwd: notes, stdio: "ignore" });
+                git("add", "-A");
+                if (git("status", "--short")) git("commit", "--quiet", "-m", "What the notes repository regenerates after a push");
+              } catch (error) {
+                console.log(`!! ${set.afterCommit.join(" ")} failed on the copy: ${(error as Error).message.split("\n")[0]}`);
+              }
+            }
+          }
+          const row: Row = { id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
+            was: mine.reduce<number | undefined>((sum, step) => step.was === undefined ? sum : (sum ?? 0) + step.was, undefined),
+            questions: (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length, echoed: repeated(item.text, added),
+            fromNote: item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote)) };
+          rows.push(row);
+          console.log(`\n━━━ ${each.id} · ${row.kind} · said ${each.at.slice(5, 16).replace("T", " ")} ━━━\n` +
+            `said: ${mine.map(step => JSON.stringify(step.text ?? "") + (step.images?.length ? ` + ${step.images.length} image(s)` : "")).join(" then ")}\n` +
+            `status: ${item.status} · ${Math.round((item.took ?? 0) / 1000)} s · ${item.steps.length} steps · reply ${item.text.length} chars` +
+            `${row.was === undefined ? "" : ` (the real reply was ${row.was})`} · questions ${row.questions} · word for word from what it recorded ${row.echoed} chars\n` +
+            `citations: ${item.citations.map(({ path, line }) => `${path}:${line}`).join(", ") || "none"}${first.later ? ` · cites what the case recorded: ${row.fromNote ? "yes" : "NO"}` : ""}` +
+            ` · web pages: ${item.links.length} · changes: ${item.changes.join(", ") || "none"} · ${item.commit || "no commit"}\n` +
+            (first.later ? item.citations.map(({ path, line, quote }) => `  原文 ${path}:${line} 「${quote}」\n`).join("") : "") +
+            `reply:\n${item.text}`);
+        }
+      }
+      const left = git("status", "--short");
+      if (left) console.log(`\n!! ${each.id} left the notes changed and uncommitted:\n${left}`);
+    } finally {
+      await close(service);
+    }
+  }
+
+  const pad = (value: unknown, width: number) => String(value ?? "").padEnd(width);
+  console.log("\n━━━ table ━━━\n" + ["case", "kind", "real", "reply", "?", "echo", "cites", "changed", "commit"].map((name, column) => pad(name, column ? 8 : 22)).join(""));
+  for (const { id, kind, was, item, questions, echoed, later, fromNote } of rows) {
+    console.log(pad(id, 22) + [kind, was ?? "-", item.status === "已完成" ? item.text.length : item.status, questions, echoed,
+      item.citations.length + (later ? fromNote ? " ✓" : " ✗" : ""), item.changes.length, /已提交/u.test(item.commit) ? "yes" : item.changes.length ? "NO" : "-"]
+      .map(value => pad(value, 8)).join(""));
+  }
+  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  for (const kind of new Set(rows.map(row => row.kind))) {
+    const group = rows.filter(row => row.kind === kind);
+    console.log(`${kind}: ${group.length} replies · median ${median(group.map(row => row.item.text.length))} chars` +
+      ` (really ${median(group.flatMap(row => row.was ?? []))}) · more than one question in ${group.filter(row => row.questions > 1).length}` +
+      ` · repeats 40+ chars of its note in ${group.filter(row => row.echoed >= 40).length}` +
+      (kind === "later" ? ` · answered from what the case recorded in ${group.filter(row => row.fromNote).length}` : ""));
+  }
+  tally();
+  console.log(`model: ${model.DOU_MODEL} · ${spent.calls} requests · ${spent.prompt} prompt tokens (${spent.cached} from cache) · ${spent.completion} completion tokens`);
+} finally {
+  rmSync(rig, { recursive: true, force: true });
+}
