@@ -199,8 +199,10 @@ try {
           // Judged against what earlier tasks of the case recorded, before this task's own additions count.
           const fromNote = item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote));
           const tools = readdirSync(join(state, "trace")).flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))
-            .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string })
-            .filter(event => event.task === task && event.kind === "tool");
+            .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string; reply?: string })
+            .filter(event => event.task === task && ["tool", "unwritten"].includes(event.kind));
+          const sentBack = tools.find(event => event.kind === "unwritten");
+          if (sentBack) console.log(`!! task ${task} of ${each.id} first said ${JSON.stringify(sentBack.reply?.slice(0, 60))} having written nothing, and was sent back`);
           // The one way left to read today's notes: naming the real folder in full.
           if (tools.some(event => JSON.stringify(event.arguments).includes(set.notes + "/"))) {
             console.log(`!! task ${task} of ${each.id} read the real notes by their full path; its reply is not a replay`);
@@ -208,7 +210,7 @@ try {
           // A reply standing in for the record. What the task's tools did says whether a write failed or none was tried.
           if (!item.changes.length && /^(?:好[，,]?\s*)?(?:已经?)?记(?:进|下|好|到|在)/u.test(item.text.trim())) {
             console.log(`!! task ${task} of ${each.id} says it recorded and changed nothing; its tools: ` +
-              (tools.map(event => event.name + (event.error ? ` ✗ ${event.error.slice(0, 80)}` : "")).join(", ") || "none"));
+              (tools.filter(event => event.kind === "tool").map(event => event.name + (event.error ? ` ✗ ${event.error.slice(0, 80)}` : "")).join(", ") || "none"));
           }
           let added = "";
           if (hash) {

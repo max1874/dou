@@ -29,6 +29,11 @@ const moving = "（这件事转到后台接着做，做完再说）";
 // Strips leaked inline citation brackets (`【1†L942】`, `【定时任务.md†L7】`) and the trailing lines the program writes itself
 // and the model mimics: what Dou did (`（这次…）`) and which files changed (`改动：…`). The model's own `改动：` line read as
 // proof of a commit on replies whose changes had never been committed (2026-11-23 to 11-26).
+// Whether a reply opens by saying something was recorded, in the words the reply rules lead to.
+const claimsRecord = (reply: string) => /^(?:好的?[，,。！]?\s*)?(?:已经?)?记(?:进|入|下|好|到)|^(?:recorded|noted|saved)\b/iu.test(reply.trim());
+const unwritten = "（The program says this, not the user: your reply says this was recorded, but this task has written nothing to the notes. " +
+  "If it was to be recorded, write it now and then reply as before; if nothing was to be recorded, reply again without saying it was.）";
+
 export function sanitizeReply(text: string): string {
   return text
     .replace(/【[^】\n]*†[^】\n]*】/gu, "")
@@ -705,10 +710,10 @@ export class Agent {
     });
 
     try {
-      const { text } = await activeHarness.run(signal, {
+      const answer = (earlier: HarnessTurn[], said: typeof prompt) => activeHarness.run(signal, {
         system,
-        history,
-        prompt,
+        history: earlier,
+        prompt: said,
         cwd: this.#workspace.root,
         env: {
           DOU_BRIDGE_SOCK: this.#bridge.socketPath,
@@ -767,6 +772,18 @@ export class Agent {
           this.#trace.write({ task: task.id, kind: "effect", ...effect });
         },
       });
+      let { text } = await answer(history, prompt);
+      // A reply standing in for the record: it says recorded and nothing was written (two of about 110 replies to something
+      // given to record, replay of 2026-11-26). The model is told so once, to write it or to say what is true.
+      if (claimsRecord(text) && !task.effects?.length) {
+        const dirty = await this.#workspace.dirtyFiles();
+        if (![...dirty].some(path => !turnState.baselineDirty!.has(path) || task.changes.includes(path))) {
+          this.#trace.write({ task: task.id, kind: "unwritten", reply: text });
+          task.result = "";
+          this.#events.changed(task);
+          ({ text } = await answer([...history, { prompt, reply: text }], await this.#content(unwritten, [])));
+        }
+      }
       task.result = sanitizeReply(text);
     } finally {
       dispose();
