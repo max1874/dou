@@ -9,6 +9,8 @@ struct ConversationView: View {
     @State private var height: CGFloat = 0
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
     @State private var newest: String?
+    /// Whether the column keeps to its end as rows arrive and replies grow: until Max scrolls up away from it.
+    @State private var following = true
 
     private enum Row: Identifiable {
         case item(Item), line(LocalLine)
@@ -111,8 +113,11 @@ struct ConversationView: View {
             }
             #endif
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            // Main Dou and every 频道 share this view, so another thread would otherwise open wherever the last one was left.
-            .onChange(of: topicId) { position.scrollTo(edge: .bottom) }
+            // Main Dou and every 频道 share this view, so another thread opens at its end, not wherever the last one was left.
+            .onChange(of: topicId) {
+                following = true
+                position.scrollTo(edge: .bottom)
+            }
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
             .onScrollGeometryChange(for: Extent.self) {
                 Extent(
@@ -122,17 +127,27 @@ struct ConversationView: View {
                     viewport: $0.containerSize.height
                 )
             } action: { old, new in
-                // The viewport counts too: the status line that appears with a sent message shrinks it, and left alone that
-                // leaves the column short of its end, so the reply that follows no longer looks like one to follow.
-                if new.content != old.content || new.viewport != old.viewport, old.visibleEnd >= old.content - 24 {
-                    let last = rows.last?.id
-                    // A row appended to what was already here; not a thread opening, which shows at its end at once.
-                    if last != newest, rows.contains(where: { $0.id == newest }) {
-                        withMotion(.panel) { position.scrollTo(edge: .bottom) }
-                    } else {
-                        position.scrollTo(edge: .bottom)
+                if new.content == old.content && new.viewport == old.viewport {
+                    // Only scrolling moves the column with nothing else changed. Up and away from the end lets it rest there and
+                    // back at the end follows again; a glide down to the end never stops it following.
+                    if new.visibleEnd >= new.content - 24 {
+                        following = true
+                    } else if new.visibleEnd < old.visibleEnd {
+                        following = false
                     }
+                } else if following {
+                    // Rows arrived, a reply grew, or the status line took room: keep to the end. Measuring the distance to the
+                    // end instead failed whenever the status line shrank the view past the margin first.
+                    let last = rows.last?.id
+                    let glide = last != newest && rows.contains(where: { $0.id == newest })
                     newest = last
+                    Task { @MainActor in
+                        if glide {
+                            withMotion(.panel) { position.scrollTo(edge: .bottom) }
+                        } else {
+                            position.scrollTo(edge: .bottom)
+                        }
+                    }
                 }
                 // Near the top, or a thread too short to scroll at all, which would otherwise keep offering older entries
                 // it may not have.
