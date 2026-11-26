@@ -62,6 +62,8 @@ const isHiddenFromApps = (task: Task) =>
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
 const maxNotices = 40;
+// What stands in the conversation for the user's message when Dou reports what it found wrong on its own.
+const selfCheck = "（Dou 自检）";
 
 // The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
 // pages, as the apps show them: addresses carry hundreds of characters of tracking parameters and titles run long.
@@ -91,7 +93,8 @@ const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["noti
   links: [], quote: null,
 });
 const archivedItem = (entry: Said & { id: string }) => {
-  const isScheduledNotice = entry.prompt.startsWith("（定时任务");
+  // What Dou found on its own is shown as its scheduled messages are: a message it started.
+  const isScheduledNotice = entry.prompt.startsWith("（定时任务") || entry.prompt === selfCheck;
   const isAppNotice = entry.prompt === "（在 app 里改了定时任务）";
   const isScheduledTask = !isScheduledNotice && entry.prompt.startsWith("定时任务");
   const kind = isScheduledNotice || isAppNotice ? "notice" : "task";
@@ -196,6 +199,7 @@ export async function serve(location: Location) {
       else if (task.origin) answerAll();
       else if (clients.size) agent.deliver([task]);
       idle();
+      void check();
     },
   }, fail, plugins);
 
@@ -224,9 +228,10 @@ export async function serve(location: Location) {
       const silent = isSilentScheduled(task);
       (task.status === "已停止" || silent ? Promise.resolve()
         : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
-        .then(() => {
+        .then(refused => {
           agent.deliver([task]);
           for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
+          if (refused) tell("x-" + key, `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」的回复飞书没有收下（${refused}），你在飞书里看不到它；完整的回复在 Dou app 里。`);
         }, error => console.error("Dou could not answer on Feishu yet:", errorMessage(error)))
         .catch(fail)
         .finally(() => sending.delete(task.id));
@@ -240,9 +245,10 @@ export async function serve(location: Location) {
       if (!feishu || flushing.has(item.key)) continue;
       flushing.add(item.key);
       feishu.send(item.text, item.key)
-        .then(() => {
+        .then(refused => {
           store.value.outbox = store.value.outbox.filter(other => other.key !== item.key);
           store.save();
+          if (refused && !item.key.startsWith("x-")) tell("x-" + item.key, `有一条消息飞书没有收下（${refused}）：${item.text.slice(0, 60)}`);
         }, error => console.error("Dou could not send a scheduled message yet:", errorMessage(error)))
         .catch(fail)
         .finally(() => flushing.delete(item.key));
@@ -252,9 +258,36 @@ export async function serve(location: Location) {
   // schedule from an app is only kept.
   const notify = (key: string, text: string, entrance?: "app") => {
     const notice = { key, at: Date.now(), text, ...entrance ? { entrance } : {} };
-    if (!entrance) store.value.outbox.push({ key, text });
+    if (!entrance && !feishuOff) store.value.outbox.push({ key, text });
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
     apps?.publish("item", noticeItem(notice));
+  };
+  // What Dou finds wrong on its own is said where its scheduled messages go, on Feishu and in the apps, and kept in the
+  // conversation, so "what was that about" has its context. A message Feishu refused for good used to count as delivered.
+  const tell = (key: string, text: string) => {
+    notify(key, text);
+    agent.record(selfCheck, text);
+    flush();
+  };
+  // Dou checks on itself whenever it has nothing left to do. A file changed in the notes then is no task's work in progress:
+  // no commit will take it, it reaches no other device and it cannot be undone. From 2026-11-23 to 11-26 three files sat like
+  // that while each reply called them recorded, and only Max reading the chat found it. Each file is reported once.
+  const check = async () => {
+    const quiet = () => !closing && agent.list().every(ended);
+    if (!quiet()) return;
+    try {
+      const paths = await workspace.stranded();
+      if (!quiet()) return;
+      const known = store.value.stranded;
+      store.value.stranded = paths;
+      if (paths.some(path => !known.includes(path))) {
+        tell("k-" + digest(paths.join("\n") + Date.now()), `自检发现笔记里有 ${paths.length} 个文件改过但没有提交：` +
+          `${paths.slice(0, 6).join("、")}${paths.length > 6 ? " 等" : ""}。现在没有事在做，不是写到一半；这些改动还没同步到别的设备，也撤销不了。`);
+      } else if (paths.length !== known.length) store.save();
+    } catch (error) {
+      if (error instanceof StateError) return fail(error);
+      console.error("Dou could not check the notes for uncommitted changes:", errorMessage(error));
+    }
   };
   // The schedule as the apps show it, sent to them whenever it may have changed.
   const scheduleData = async () => {
@@ -547,6 +580,7 @@ export async function serve(location: Location) {
     }, fail);
     await agent.resume();
     await openFeishu();
+    void check();
     await stopped;
   } finally {
     shutdown();

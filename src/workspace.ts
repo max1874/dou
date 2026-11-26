@@ -316,6 +316,13 @@ export class Workspace {
     return this.#serial(async () => new Set((await this.#statusEntries()).map(e => e.path)));
   }
 
+  // What is changed and in no commit: files git tracks, and notes it has never seen. With no task running these are nobody's
+  // work in progress, so no commit will take them.
+  stranded(): Promise<string[]> {
+    return this.#serial(async () => (await this.#statusEntries())
+      .filter(({ code, path }) => code !== "??" || isWorkspaceNotePath(path)).map(({ path }) => path));
+  }
+
   async #restore(path: string, untracked: boolean) {
     if (untracked) await rm(join(this.#root, path), { force: true });
     else await this.#git("checkout", "--", path);

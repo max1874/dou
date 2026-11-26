@@ -177,8 +177,8 @@ export class Feishu {
     }
   }
 
-  // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply or
-  // refused it for good (the message is gone, say); rejects when it may succeed later.
+  // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, or
+  // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later.
   reply(to: string, text: string, key: string) {
     return this.#post(content => this.#client.im.v1.message.reply({
       path: { message_id: to }, data: { msg_type: "post", content, uuid: key } }), text);
@@ -203,6 +203,7 @@ export class Feishu {
       refused = reason(error);
     }
     console.error("Feishu refused Dou's reply:", refused);
+    return refused;
   }
 
   // Marks a message as being worked on, so the user sees it arrived; `done` takes the mark off once it is answered. A
