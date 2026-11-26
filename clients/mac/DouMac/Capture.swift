@@ -198,6 +198,9 @@ private struct WindowReader: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             guard let window else { return }
+            // A capture leaves no trace in the window position the installed app remembers.
+            window.isRestorable = false
+            window.setFrameAutosaveName("")
             window.alphaValue = 0
             window.ignoresMouseEvents = true
             window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))

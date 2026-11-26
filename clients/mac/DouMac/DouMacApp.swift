@@ -5,7 +5,13 @@ import SwiftUI
 struct DouMacApp: App {
     @State private var model = Model()
 
-    init() { Capture.configure() }
+    init() {
+        // The window comes back where it was left through its saved frame alone. macOS's own restored window state is keyed
+        // by the bundle identifier, so a development build that had moved its window off-screen left the installed app
+        // opening off-screen too.
+        UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
+        Capture.configure()
+    }
 
     var body: some Scene {
         // One conversation window: there is one Dou and one conversation.
