@@ -196,6 +196,8 @@ try {
           const item = await ended(task);
           const mine = steps.filter((_, position) => tasks[position] === task);
           const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
+          // Judged against what earlier tasks of the case recorded, before this task's own additions count.
+          const fromNote = item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote));
           // The one way left to read today's notes: naming the real folder in full.
           if (readdirSync(join(state, "trace")).some(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean)
             .map(line => JSON.parse(line) as { task: number; kind: string; arguments?: unknown })
@@ -223,7 +225,7 @@ try {
           const row: Row = { id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
             was: mine.reduce<number | undefined>((sum, step) => step.was === undefined ? sum : (sum ?? 0) + step.was, undefined),
             questions: (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length, echoed: repeated(item.text, added),
-            fromNote: item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote)) };
+            fromNote };
           rows.push(row);
           console.log(`\n━━━ ${each.id} · ${row.kind} · said ${each.at.slice(5, 16).replace("T", " ")} ━━━\n` +
             `said: ${mine.map(step => JSON.stringify(step.text ?? "") + (step.images?.length ? ` + ${step.images.length} image(s)` : "")).join(" then ")}\n` +
