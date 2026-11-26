@@ -195,6 +195,7 @@ export async function runLoop(
       text => { if (text) callbacks.onText?.(text); },
       defaultMaxTokens,
       search => callbacks.onStep?.(search),
+      reason => callbacks.onWaiting?.(reason),
     );
     callbacks.onModel?.({ step, ms: Math.round(performance.now() - asked), usage, content, calls, links });
     signal.throwIfAborted();

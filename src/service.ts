@@ -79,7 +79,7 @@ const item = (task: Task) => ({
   entrance: entrance(task),
   topic: task.topic ?? null,
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
-  events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
+  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
   links: task.links ?? [], quote: task.quote ?? null,
   // Sending the words again is safe only when nothing happened yet and the words are all there was; a schedule reruns itself.
   retryable: task.status === "未完成" && !task.changes.length && !task.effects?.length && !task.images?.length && !task.quote
@@ -170,6 +170,12 @@ export async function serve(location: Location) {
     },
     step: (task, { name, subject }) => {
       if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${[name, subject].filter(Boolean).join(" ")}\n` });
+    },
+    // Said once where the message was asked; the apps show it under the task for as long as it lasts.
+    waiting: task => {
+      if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${task.waiting}\n` });
+      if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
+        .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
     changed: task => {
       if (isSilentScheduled(task)) apps?.publish("remove", { id: "t" + task.id });

@@ -23,6 +23,8 @@ type Chunk = {
 };
 
 const retryDelays = [1_000, 2_000, 4_000];
+// How often a request that cannot reach the model service at all tries again once those are spent.
+const offlineDelay = 10_000;
 
 // The message of every error thrown here is what Max reads when a task fails, so it says in his words what happened and
 // whether trying again helps; the technical reason goes to the log.
@@ -73,14 +75,20 @@ export class Model {
     this.#key = key;
   }
 
-  // Nothing has reached the caller yet, so a rate limit, a server error or a dropped connection is safe to send again.
-  async #send(signal: AbortSignal, body: string) {
-    for (let attempt = 0; ; attempt++) {
+  // Nothing has reached the caller yet, so a rate limit, a server error or a dropped connection is safe to send again. A
+  // connection that cannot open means the network or the proxy is down, and then no task can do anything: the request waits
+  // for it to return, however long, instead of failing a message Max would have to say again (2026-11-24: the primary Mac had
+  // no DNS for 4.5 hours and every message in that time was lost). `waiting` says so in his words, and says when it is over.
+  async #send(signal: AbortSignal, limit: number, body: string, waiting: (reason?: string) => void) {
+    let refused = 0;
+    let unreachable = 0;
+    for (;;) {
+      const request = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
       let failure: unknown;
       try {
         const response = await fetch(this.#endpoint, {
           method: "POST",
-          signal,
+          signal: request,
           redirect: "manual",
           headers: {
             "Content-Type": "application/json",
@@ -89,33 +97,39 @@ export class Model {
           },
           body,
         });
-        if (![408, 429].includes(response.status) && response.status < 500) return response;
+        if (unreachable > retryDelays.length) waiting();
+        unreachable = 0;
+        if (![408, 429].includes(response.status) && response.status < 500) return { response, request };
         await response.body?.cancel();
         failure = `answered ${response.status}`;
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (request.aborted) throw error;
         failure = error;
       }
-      if (attempt === retryDelays.length) {
-        // fetch reports a connection that never opened as a bare TypeError("fetch failed"), with the reason in its cause.
-        throw failed(failure instanceof TypeError ? `连不上模型服务 ${new URL(this.#endpoint).host}，主 Mac 的网络或代理可能断了` : busy,
-          failure instanceof Error ? `${failure.message} ${String(failure.cause ?? "")}` : String(failure));
+      // fetch reports a connection that never opened as a bare TypeError("fetch failed"), with the reason in its cause.
+      if (failure instanceof TypeError && failure.cause) {
+        if (unreachable === retryDelays.length) {
+          console.error("model endpoint: unreachable, waiting for it:", `${failure.message} ${String(failure.cause)}`.slice(0, 300));
+          waiting(`连不上模型服务 ${new URL(this.#endpoint).host}，主 Mac 的网络或代理可能断了。通了就接着做，不用重发`);
+        }
+        await pause(retryDelays[unreachable++] ?? offlineDelay, signal);
+      } else {
+        if (refused === retryDelays.length) throw failed(busy, String(failure));
+        await pause(retryDelays[refused++]!, signal);
       }
-      await pause(retryDelays[attempt]!, signal);
     }
   }
 
   // On DeepSeek the model also searches the web and opens pages itself, within the same request; it allows that next to the
   // program's tools only with thinking on (checked live, 2026-11-19). `searched` reports each of those steps.
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200,
-    searched: (step: Step) => void = () => {}) {
-    // A deep search can take a few minutes inside one request.
-    const request = AbortSignal.any([signal, AbortSignal.timeout(this.#deepseek ? 300_000 : 90_000)]);
-    const response = await this.#send(request, JSON.stringify({
+    searched: (step: Step) => void = () => {}, waiting: (reason?: string) => void = () => {}) {
+    // A deep search can take a few minutes inside one request; the limit runs from each try, not across a wait for the network.
+    const { response, request } = await this.#send(signal, this.#deepseek ? 300_000 : 90_000, JSON.stringify({
       model: this.#name, messages, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
       tools: this.#deepseek ? [...tools, { type: "deepseek_web_search" }] : tools,
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
-    }));
+    }), waiting);
     if (response.status !== 200 || !response.body) {
       // The provider says why it refused; the log keeps that reason and the status.
       const text = await response.text().catch(() => "");

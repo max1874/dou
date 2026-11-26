@@ -135,6 +135,8 @@ export type Task = {
   revision?: string;
   // What the changes did that the conversation shows as events, such as a scheduled job added.
   events: string[];
+  // Why the task is waiting instead of working, while the model service cannot be reached.
+  waiting?: string;
   // How long the last attempt took, in ms.
   took?: number;
   step: number;
@@ -145,14 +147,16 @@ export type Task = {
 export type Events = {
   text(task: Task, text: string): void;
   step(task: Task, step: Step): void;
+  waiting(task: Task): void;
   changed(task: Task): void;
   started(task: Task): void;
   moved(task: Task): void;
   finished(task: Task): void;
 };
 
-// `again` asks an attempt that has done nothing yet to start over, because more was said.
-type Running = { controller: AbortController; done: Promise<void>; again?: boolean };
+// `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
+// after which a task in the conversation moves to the background.
+type Running = { controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean };
 
 // Where a task was asked: a terminal (no origin), an app, the schedule ("s-" and the job's key), or a Feishu message (its ID).
 export const entrance = ({ origin }: Pick<Task, "origin">) =>
@@ -435,33 +439,39 @@ export class Agent {
     task.sources = [];
     task.citations = [];
     task.links = undefined;
+    task.waiting = undefined;
     this.#store.save();
     this.#events.changed(task);
     const controller = new AbortController();
-    const timer = task.background ? undefined : setTimeout(() => {
-      if (this.#foreground !== task) return;
-      this.#overdue = task;
-      try {
-        this.background("auto");
-      } catch (error) {
-        this.#fatal(error);
-      }
-    }, backgroundAfter);
+    let timer: NodeJS.Timeout | undefined;
+    const clock = (on: boolean) => {
+      clearTimeout(timer);
+      if (!on || task.background) return;
+      timer = setTimeout(() => {
+        if (this.#foreground !== task) return;
+        this.#overdue = task;
+        try {
+          this.background("auto");
+        } catch (error) {
+          this.#fatal(error);
+        }
+      }, backgroundAfter);
+    };
+    clock(true);
     // No time or step limit (Max, 2026-11-25: "你要相信现在的 LLM 的能力"); only a stop ends a task early.
-    const running: Running = { controller, done: Promise.resolve() };
+    const running: Running = { controller, done: Promise.resolve(), clock };
     this.#running.set(task.id, running);
-    running.done = this.#run(running, task, () => clearTimeout(timer)).catch(this.#fatal)
+    running.done = this.#run(running, task).catch(this.#fatal)
       .finally(() => { if (this.#running.get(task.id) === running) this.#running.delete(task.id); });
   }
 
-  async #run(running: Running, task: Task, settled: () => void) {
-    const { signal } = running.controller;
+  async #run(running: Running, task: Task) {
     const started = performance.now();
     const paths = new Set<string>(roots);
     let status: Task["status"] = "已完成";
     const turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] } = {};
     try {
-      await this.#work(signal, task, paths, turnState);
+      await this.#work(running, task, paths, turnState);
     } catch (error) {
       if (error instanceof StateError) throw error;
       status = "未完成";
@@ -469,7 +479,8 @@ export class Agent {
         task.result = errorMessage(error);
       }
     }
-    settled();
+    running.clock(false);
+    task.waiting = undefined;
     if (this.#closing) return;
     if (running.again && task.status === "进行中" && untouched(task)) return this.#launch(task, true);
     if (task.status === "已停止") {
@@ -533,7 +544,8 @@ export class Agent {
   }
 
   // Runs one turn through ANY peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) via the symmetric Harness contract + `dou-tool` bridge.
-  async #work(signal: AbortSignal, task: Task, paths: Set<string>, turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] }) {
+  async #work(run: Running, task: Task, paths: Set<string>, turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] }) {
+    const { signal } = run.controller;
     const unpulled = await this.#workspace.pull();
     if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     turnState.baselineDirty = await this.#workspace.dirtyFiles();
@@ -701,6 +713,16 @@ export class Agent {
           task.steps.push(step);
           this.#events.step(task, step);
           this.#events.changed(task);
+        },
+        // Waiting for the network is not working: the task stays where it is, so what Max says meanwhile still joins it or
+        // waits its turn, and the time to the background starts over when the model answers.
+        onWaiting: reason => {
+          task.waiting = reason;
+          run.clock(!reason);
+          this.#store.save();
+          this.#trace.write({ task: task.id, kind: "waiting", reason: reason ?? "over" });
+          this.#events.changed(task);
+          if (reason) this.#events.waiting(task);
         },
         onLink: link => {
           if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);

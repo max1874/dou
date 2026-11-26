@@ -78,6 +78,8 @@ export type HarnessCallbacks = {
   onStepStart?: (step: number) => void;
   onText?: (delta: string) => void;
   onStep?: (step: Step) => void;
+  // The model service cannot be reached and the run waits for it, with the reason in the user's words; no reason once it is back.
+  onWaiting?: (reason?: string) => void;
   onLink?: (link: Link) => void;
   onModel?: (event: HarnessModelEvent) => void;
   onTool?: (event: HarnessToolEvent) => void;

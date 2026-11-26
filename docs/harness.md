@@ -63,7 +63,7 @@ A `Harness` implements:
 `packages/dou-sdk` (`@dou/sdk`) is a self-contained, general-purpose TypeScript Agent SDK with **zero imports from `src/`**:
 
 - `types.ts` — SDK-owned types (`Tool`, `Message`, `SkillMeta`, `ExecMode`, `ExecResult`, `SideEffect`, `ApprovalRequest`, `HarnessCapabilities`), structurally compatible with `src/harness.ts`.
-- `model.ts` — OpenAI-compatible SSE client, retries on 408/429/5xx/network errors, DeepSeek thinking + built-in web search extraction (`searchStep`, `links`).
+- `model.ts` — OpenAI-compatible SSE client, retries on 408/429/5xx, waits for a connection that cannot open (`onWaiting`), DeepSeek thinking + built-in web search extraction (`searchStep`, `links`).
 - `fs.ts` — general-purpose workspace file tools (`read`, `locate`, `grep`, `write`, `edit`) scoped strictly inside `request.cwd` with symlink/traversal checks, read-before-edit safety, and optional `protectedFiles`.
 - `skills.ts` — `SKILL.md` frontmatter discovery (`discoverSkills`), prompt index formatting (`formatSkillsPrompt`), and path-checked `skill` loader (`loadSkillFile`) supporting symlinks and nested reference files.
 - `exec.ts` — controlled CLI/shell execution (`runExec`) with detached process-group termination on timeout/abort, bounded head+tail stdout/stderr capture, credential-stripped child environments merged with explicit task-scoped `extraEnv` (`sanitizedEnv`), command classification (`classifyCommand`: `readonly` / `mutating` / `blocked`), and hard-blocked destructive/secret-path rules.
