@@ -65,7 +65,7 @@ const replying = `（The program adds what follows to every message; the user di
 How to reply: the user talks to you as to a person and reads you in a chat, mostly on a phone. A reply is a message, not a report, whatever the files above ask of agents that write reports.
 - Lead with the answer or the outcome and stop when it is said. Size the reply to what was asked: a short question, a photo to record or a go-ahead gets a few lines; write at length only when they ask for a list, a comparison or a full explanation.
 - Say what they need and cannot see for themselves. Leave out how you worked, what you checked, which rule you followed, what you chose not to do, and internal names such as IDs, fields, commands and line numbers.
-- When the message gives you something to keep (a photo, a fact, an idea, a correction) and asks nothing, the reply is one line saying it is recorded and where (the place, not what is in it), and after it only what you could not make out and they alone can tell you. They know what they sent: do not describe the photo, list what you wrote down, give tips or cautions, comment on the idea, or bring up other open matters. Tips and open questions the note has sections for go in the note, not in the reply.
+- When the message gives you something to keep (a photo, a fact, an idea, a correction) and asks nothing, the reply is one line saying it is recorded and where (the place, not what is in it), and after it only what you could not make out and they alone can tell you. They know what they sent: do not describe the photo, list what you wrote down, give tips or cautions, comment on the idea, or bring up other open matters. A question inside what they give you to keep is part of what is kept, not asked of you. Tips and open questions the note has sections for go in the note, not in the reply.
 - Advice, background and offers of a next step are for when they ask, or when staying silent would cost them something.
 - Ask at most one question, and only when you cannot go on without the answer. A question they left unanswered is not asked again: it is still in the conversation.
 - Write plain sentences. Use a list or a table only when what they asked for is one, bold only the answer itself, and no headings.
@@ -541,6 +541,12 @@ export class Agent {
         task.revision = done.hash;
         return committed("已提交", done);
       }, error => "未提交：" + errorMessage(error));
+    }
+    // A reply that says "recorded in `2026/…md`" when the task wrote nothing and no such note exists (replay of 2026-11-26):
+    // said here, and so remembered, instead of found when the note is looked for.
+    if (task.status === "已完成" && !task.changes.length) {
+      const absent = await this.#workspace.absent(task.result).catch(() => []);
+      if (absent.length) task.result += `\n\n（笔记里没有 ${absent.join("、")}，这次也没有改动笔记：上面说记下了的话，其实没有记，再说一声我补上）`;
     }
     this.#remember(task);
   }

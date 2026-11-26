@@ -47,6 +47,8 @@ export class Model {
   readonly #name: string;
   readonly #key: string;
   readonly #deepseek: boolean;
+  // The provider's own web search exists only on deepseek-flash: deepseek-v4-pro refuses every request that carries it (2026-11-26).
+  readonly #searches: boolean;
 
   // The model's name as the provider knows it, e.g. deepseek-flash.
   get name() { return this.#name; }
@@ -69,6 +71,7 @@ export class Model {
     }
     this.#deepseek = host === "api.deepseek.com";
     this.#name = name || (this.#deepseek ? "deepseek-flash" : "");
+    this.#searches = this.#deepseek && this.#name === "deepseek-flash";
     if (!this.#name) throw new Error("set DOU_MODEL for your model endpoint");
     if (!key && !local) throw new Error("set DOU_API_KEY or select a local model endpoint");
     this.#endpoint = url.href.replace(/\/+$/u, "") + "/chat/completions";
@@ -127,7 +130,7 @@ export class Model {
     // A deep search can take a few minutes inside one request; the limit runs from each try, not across a wait for the network.
     const { response, request } = await this.#send(signal, this.#deepseek ? 300_000 : 90_000, JSON.stringify({
       model: this.#name, messages, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
-      tools: this.#deepseek ? [...tools, { type: "deepseek_web_search" }] : tools,
+      tools: this.#searches ? [...tools, { type: "deepseek_web_search" }] : tools,
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }), waiting);
     if (response.status !== 200 || !response.body) {
