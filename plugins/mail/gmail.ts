@@ -30,6 +30,8 @@ export type MailSummary = {
   snippet: string;
   unread: boolean;
   hasAttachments: boolean;
+  /** An unsent draft in the thread, which Gmail lists among the messages; without it a model takes it for a sent reply. */
+  draft?: true;
 };
 
 export type MailDetail = MailSummary & {
@@ -261,6 +263,7 @@ export class GmailDriver {
         snippet: sanitizePlainText(msg.snippet ?? ""),
         unread: Boolean(msg.labelIds?.includes("UNREAD")),
         hasAttachments: false,
+        ...(msg.labelIds?.includes("DRAFT") ? { draft: true as const } : {}),
       };
     });
   }
@@ -300,6 +303,7 @@ export class GmailDriver {
       snippet: sanitizePlainText(msg.snippet ?? ""),
       unread: Boolean(msg.labelIds?.includes("UNREAD")),
       hasAttachments: attachments.length > 0,
+      ...(msg.labelIds?.includes("DRAFT") ? { draft: true as const } : {}),
       body: wrapped.body,
       truncated: wrapped.truncated,
       totalChars: wrapped.totalChars,
