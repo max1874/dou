@@ -1,7 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// A whole note with line numbers, scrolled to the cited line and marking it.
+/// A whole note with line numbers, scrolled to the line an answer drew on, which carries the same highlighter mark as in
+/// the conversation. Lines show as they read, not as they are typed.
 struct NoteView: View {
     let reference: NoteReference
     @Environment(Conversation.self) private var conversation
@@ -35,7 +36,7 @@ struct NoteView: View {
             }
             .motion(.presence, value: placeholder)
         }
-        .navigationTitle(reference.path.fileName)
+        .navigationTitle(reference.path.noteName)
         .navigationSubtitle(subtitle)
         .navigationBarTitleDisplayMode(.inline)
         // Opened while Dou is out of reach, the note loads by itself once the connection is back.
@@ -58,19 +59,29 @@ struct NoteView: View {
 
     private func row(number: Int, line: Substring) -> some View {
         let cited = number == reference.line
+        let shown = Markdown.noteLine(String(line))
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(number)")
                 .font(.caption.monospacedDigit())
+                .fontWeight(cited ? .semibold : .regular)
                 .foregroundStyle(cited ? .primary : .tertiary)
                 .frame(minWidth: numberWidth, alignment: .trailing)
-            Text(line.isEmpty ? " " : line)
-                .font(.callout)
-                .fontWeight(cited ? .semibold : .regular)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if cited {
+                    // Selectable text is drawn by the system and would leave the mark out.
+                    Text(shown.text).textRenderer(Marker(color: .marked)).textSelection(.disabled)
+                } else {
+                    Text(shown.text)
+                }
+            }
+            .font(.callout)
+            .fontWeight(shown.isHeading ? .semibold : .regular)
+            .lineSpacing(5)
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal)
-        .padding(.vertical, 3)
-        .background(cited ? Color.yellow.opacity(0.3) : .clear)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(cited ? "引用的第 \(number) 行：\(line)" : "第 \(number) 行：\(line)")
     }

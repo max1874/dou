@@ -112,16 +112,17 @@ struct Composer: View {
     }
 }
 
-/// The round send button: ink once there is something to send, faint until then, and it gives a little under the finger.
+/// The round send button: there once there is something to send, and it gives a little under the finger.
 private struct SendButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.dou(15, .semibold))
-            .foregroundStyle(enabled ? Color.onInk : Color.canvas)
+            .foregroundStyle(Color.onInk)
             .frame(width: 32, height: 32)
-            .background(enabled ? Color.ink : Color.faint.opacity(0.38), in: .circle)
+            .background(Color.ink, in: .circle)
+            .opacity(enabled ? 1 : 0)
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .motion(.press, value: [configuration.isPressed, enabled])
     }

@@ -10,12 +10,6 @@ struct PluginsView: View {
         let accounts = model.conversation.mailAccounts
 
         VStack(spacing: 0) {
-            Bar {
-                Text("插件").douFont(15, weight: .semibold)
-                Spacer()
-            }
-            CossSeparator()
-
             if plugins.isEmpty {
                 CossEmpty(
                     title: "没有已安装的插件",
@@ -25,6 +19,7 @@ struct PluginsView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        PageTitle(title: "插件").padding(.bottom, 4)
                         ForEach(plugins) { plugin in
                             PluginCard(
                                 plugin: plugin,
@@ -32,9 +27,10 @@ struct PluginsView: View {
                             )
                         }
                     }
-                    .frame(maxWidth: 680, alignment: .leading)
+                    .frame(maxWidth: 720, alignment: .leading)
                     .padding(.horizontal, 28)
-                    .padding(.vertical, 24)
+                    .padding(.top, 26)
+                    .padding(.bottom, 36)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }

@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// A note, whole, scrolled to and marking the cited line.
+/// A note, whole, scrolled to the line an answer drew on, which carries the same highlighter mark as in the conversation.
 struct NoteInspector: View {
     @Environment(Model.self) private var model
     let path: String
@@ -12,12 +12,6 @@ struct NoteInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let folder = (path as NSString).deletingLastPathComponent
-            let caption = [folder, line.map { "第 \($0) 行" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-            if !caption.isEmpty {
-                Text(caption).font(.system(size: 12)).foregroundStyle(.sub).padding(.horizontal, 20).padding(.bottom, 8)
-            }
-            Rectangle().fill(.line).frame(height: 1)
             if let lines {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -26,7 +20,8 @@ struct NoteInspector: View {
                         }
                     }
                     .scrollTargetLayout()
-                    .padding(.vertical, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 24)
                     .textSelection(.enabled)
                 }
                 .scrollPosition(id: $target, anchor: .center)
@@ -61,17 +56,29 @@ private struct NoteLine: View {
     let isCited: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text("\(number)")
-                .font(.system(size: 11))
+                .douFont(12, weight: isCited ? .semibold : .regular)
                 .monospacedDigit()
-                .foregroundStyle(.faint)
-                .frame(minWidth: 24, alignment: .trailing)
-            Text(text.isEmpty ? " " : text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(isCited ? .ink : .faint.opacity(0.6))
+                .frame(width: 30, alignment: .trailing)
+            // The line as it reads, not as it is typed; its number is still its line in the file.
+            let shown = Markdown.noteLine(text)
+            Group {
+                if isCited {
+                    // Selectable text is drawn by the system and would leave the mark out.
+                    Text(shown.text).textRenderer(Marker(color: .marked)).textSelection(.disabled)
+                } else {
+                    Text(shown.text)
+                }
+            }
+            .douFont(13.5, weight: shown.isHeading ? .semibold : .regular)
+            .lineSpacing(5)
+            .foregroundStyle(.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 3)
-        .background(isCited ? .marked : .clear)
+        .padding(.leading, 6)
+        .padding(.trailing, 22)
+        .padding(.vertical, 3.5)
     }
 }

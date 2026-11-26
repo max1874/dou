@@ -23,7 +23,24 @@ enum Sheet: Hashable, Identifiable {
     var id: Self { self }
 }
 
-/// Dou's one conversation, whichever entrance each message came from.
+/// A day of the conversation begins: its name, then a rule to the edge.
+private struct DayHeading: View {
+    let day: Date
+
+    var body: some View {
+        let label = day.dayHeading
+        HStack(spacing: 8) {
+            Text(label.name).fontWeight(.semibold).foregroundStyle(Color.ink)
+            Text(label.detail).foregroundStyle(Color.faint)
+            Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 6)
+        }
+        .font(.dou(13.5))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Dou's one conversation, whichever entrance each message came from, read as one dated record.
 struct ConversationView: View {
     @Binding var account: Account?
     @Environment(Conversation.self) private var conversation
@@ -34,9 +51,16 @@ struct ConversationView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 36) {
-                    ForEach(conversation.items) { item in
-                        ItemView(item: item) { sheet = .note($0) }
+                VStack(alignment: .leading, spacing: 32) {
+                    let items = conversation.items
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        // One view per message, so the scroll position still follows messages.
+                        VStack(alignment: .leading, spacing: 24) {
+                            if item.at.timeIntervalSince1970 > 0, index == 0 || items[index - 1].at.beijingDay != item.at.beijingDay {
+                                DayHeading(day: item.at)
+                            }
+                            ItemView(item: item) { sheet = .note($0) }
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -136,7 +160,7 @@ struct ConversationView: View {
         }
     }
 
-    /// No title over the conversation (direction C, `DESIGN.md`): Dou's face, which holds the connection and the background
+    /// No title over the conversation (`DESIGN.md`): Dou's face, which holds the connection and the background
     /// tasks, and the schedule.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {

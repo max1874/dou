@@ -24,11 +24,11 @@ extension Schedule.Run {
 }
 
 extension Date {
+    /// "14:31": the day stands in the conversation's heading above.
+    var clock: String { Self.time.string(from: self) }
     /// The time today, otherwise the day and time: "14:31", "11 月 5 日 08:00".
     var short: String { Calendar.current.isDateInToday(self) ? Self.time.string(from: self) : dayAndTime }
     var dayAndTime: String { Self.dayAndTime.string(from: self) }
-    /// "12/5".
-    var monthAndDay: String { Self.monthAndDay.string(from: self) }
     /// "12 月 5 日 周六 08:00".
     var dayWeekdayAndTime: String { Self.dayWeekdayAndTime.string(from: self) }
 
@@ -41,7 +41,6 @@ extension Date {
     }
     private static let time = formatter("HH:mm")
     private static let dayAndTime = formatter("M 月 d 日 HH:mm")
-    private static let monthAndDay = formatter("M/d")
     private static let dayWeekdayAndTime = formatter("M 月 d 日 EEE HH:mm")
 }
 

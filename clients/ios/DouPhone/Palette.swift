@@ -1,19 +1,21 @@
 import DouKit
 import SwiftUI
 
-/// The same neutral surfaces as the Mac app (direction C, `DESIGN.md`): white in light mode, #161616 in dark mode.
+/// The same colours as the Mac app (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark, the highlighter over
+/// a line quoted from the notes.
 extension Color {
-    static let canvas = Color(light: 0xffffff, dark: 0x161616)
-    static let line = Color(light: 0xe5e5e5, dark: 0x2e2e2e)
-    static let ink = Color(light: 0x0d0d0d, dark: 0xececec)
-    static let onInk = Color(light: 0xffffff, dark: 0x0d0d0d)
-    static let sub = Color(light: 0x5d5d5d, dark: 0xb4b4b4)
-    static let faint = Color(light: 0x8f8f8f, dark: 0x8e8e8e)
-    static let bubble = Color(light: 0xf4f4f4, dark: 0x262626)
-    static let composer = Color(light: 0xffffff, dark: 0x1e1e1e)
-    static let card = Color(light: 0xf9f9f9, dark: 0x1c1c1c)
-    static let field = Color(light: 0xffffff, dark: 0x2a2a2a)
-    static let ok = Color(light: 0x34c759, dark: 0x30d158)
+    static let canvas = Color(light: 0xffffff, dark: 0x191817)
+    static let line = Color(light: 0xe9e7e3, dark: 0x2f2e2c)
+    static let ink = Color(light: 0x1c1b1a, dark: 0xedebe7)
+    static let onInk = Color(light: 0xfafaf8, dark: 0x1c1b1a)
+    static let sub = Color(light: 0x66635d, dark: 0xa5a29b)
+    static let faint = Color(light: 0x76736d, dark: 0x8f8c85)
+    static let bubble = Color(light: 0xf3f1ed, dark: 0x2b2a28)
+    static let composer = Color(light: 0xffffff, dark: 0x222120)
+    static let card = Color(light: 0xfaf9f7, dark: 0x1f1e1d)
+    static let field = Color(light: 0xffffff, dark: 0x2b2a28)
+    static let marked = Color(light: 0xffefa6, dark: 0x524417)
+    static let ok = Color(light: 0x2f9e6b, dark: 0x4cc38a)
 
     private init(light: UInt32, dark: UInt32) {
         func color(_ hex: UInt32) -> UIColor {

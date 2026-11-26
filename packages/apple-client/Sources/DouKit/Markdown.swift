@@ -177,7 +177,7 @@ public enum Markdown {
         return blocks
     }
 
-    /// One plain-text line summarizing a reply (for the sidebar preview), with Markdown syntax stripped.
+    /// One plain-text line summarizing a text (a quoted note line, a job in the timetable), with Markdown syntax stripped.
     public static func plainSummary(_ text: String) -> String {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         for raw in normalized.components(separatedBy: "\n") {
@@ -210,6 +210,20 @@ public enum Markdown {
             plain = text
         }
         return plain.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// One line of a note as it reads, not as it is typed: Markdown's marks are left out and a table row reads as its cells,
+    /// the way the same line is quoted in the conversation. Indentation and list markers stay.
+    public static func noteLine(_ text: String) -> (text: String, isHeading: Bool) {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return (" ", false) }
+        if trimmed.hasPrefix("#") { return (plainSummary(trimmed), true) }
+        if trimmed.hasPrefix("|") {
+            let cells = plainSummary(trimmed)
+            // The row of dashes under a table's header says nothing.
+            return (cells.hasPrefix("|") ? " " : cells, false)
+        }
+        return (String(text.prefix { $0 == " " || $0 == "\t" }) + inlinePlain(text), false)
     }
 
     // MARK: - Block helpers

@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Lightweight pill composer modeled on `coss.com/ui/chat`:
-/// compact single-row rounded capsule that grows cleanly on multi-line input, with zero dead vertical chrome.
+/// Where Max talks to Dou: one quiet rounded field the width of the reading column, growing with what he types. The send
+/// button is there once there is something to send; Return sends either way.
 struct Composer: View {
     @Environment(Model.self) private var model
     @Environment(\.colorScheme) private var scheme
@@ -33,28 +33,29 @@ struct Composer: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5)
 
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(canSend ? .onInk : .surface)
+                        .foregroundStyle(.onInk)
                         .frame(width: 32, height: 32)
-                        .background(canSend ? .ink : .faint.opacity(0.36), in: .circle)
-                        .motion(.press, value: canSend)
+                        .background(.ink, in: .circle)
                 }
                 .buttonStyle(.plain)
+                .opacity(canSend ? 1 : 0)
                 .disabled(!canSend)
+                .motion(.press, value: canSend)
                 .accessibilityLabel("发送")
             }
-            .padding(.leading, 18)
+            .padding(.leading, 16)
             .padding(.trailing, 8)
-            .padding(.vertical, 6)
-            .background(.composer, in: .rect(cornerRadius: 23, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.05), radius: 10, y: 2)
+            .padding(.vertical, 8)
+            .background(.composer, in: .rect(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.line, lineWidth: 1))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.045), radius: 5, y: 2)
         }
-        .frame(maxWidth: 720)
+        .frame(maxWidth: ConversationView.column)
         .padding(.horizontal, 28)
         .padding(.top, 8)
         .padding(.bottom, 20)
@@ -130,7 +131,7 @@ struct StatusLine: View {
             }
             .douFont(12.5)
             .foregroundStyle(.sub)
-            .padding(.leading, 18)
+            .padding(.leading, 16)
             .motion(.swap, value: [status?.1, stopping ? "stopping" : nil])
             .transition(.presence(from: .bottom))
         }

@@ -24,9 +24,26 @@ Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a no
 
 Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in a grey Liquid Glass bezel with square corners poking out) with a native `AppIcon.icon` on warm white (`04-图标改前改后对比.png`). Kept that white-background icon for now; Max rejected all three dark-Dock alternatives shown in `05-深色图标方案对比.png` (B1 graphite background, B2 charcoal tile + white circle badge, B3 fog-grey paper: "刚刚的 logo 还是暂时先这样吧，我看你出的几个版本都不太好"). Do not bring those variants back.
 
+## 划线 (Max, 2026-11-26)
+
+This section is the **current visual source of truth**. It supersedes direction C's rail, centred day divider, grey quote box and flat schedule list, and the zinc palette; it keeps everything else below (only Max's messages in a bubble, no header portrait, the status line above the composer, the wording, the motion language, the icon, text zoom).
+
+Max asked for the UI to be rewritten on the agent's own taste ("我希望依赖你的审美重写 DOU-Agent 的 UI"), was shown one direction instead of a board of three, and picked it explicitly ("cool go！"). Mockups and the before/after images: `~/AI/Artifacts/Dou/UI/v5-划线/` (`src/mock.html?s=mac|note|schedule|phone&dark=1`).
+
+The reason for it: the shipped UI could be any AI chat app, and the one thing only Dou has, the line of Max's notes an answer came from, was drawn as a grey card. So the interface keeps **one mark, the highlighter**, and everything else is quiet type.
+
+- **A source is the line, highlighted.** The quoted note line carries a soft yellow band behind each line of its text (`Marker`, a `TextRenderer`), with "来自你的笔记 · <note> · 第 N 行" under it, the note's name in ink. Clicking it opens the note, where the same line carries the same band. Yellow (`marked`) is used for nothing else.
+- **A bar of words, not a rail of faces.** One 52 pt bar: Dou (with its small face and online dot) and each 频道 by name, then +, on the left; 定时任务, 聊天记录, 插件 on the right; the traffic lights on the same centre line. The rail's 聊天记录 and 定时任务 were two near-identical clock glyphs told apart only by tooltips.
+- **The conversation is a dated record.** A day starts with a left-aligned heading (今天 / 昨天 / the date, then the date or weekday in grey, then a rule). The hour each thing was said, and 飞书 or 终端 when it came from there, hangs in the left margin when the window has room; without room the old "飞书 · 09:40" line above the bubble returns. Column 640 pt.
+- **定时任务 is a timetable.** What still comes today sits first in a soft well; then every job under 每天 / 每周 / 每月 / 每年 / 到日子, the hour leading each row and aligned down the group, 提醒你 or 交给 Dou 做 at the end. No next-date column: the row says when.
+- **Pages have a title, not a second bar.** 定时任务, 聊天记录 and 插件 start with their name at 22 pt in a 720 pt column.
+- **The inspector is a panel of its own tint** (`sidePanel`), its title at the leading edge with a note's folder beside it. A note shows as it reads, not as it is typed (Markdown's marks left out, a table row as its cells), each line still under its line number in the file.
+- **The composer** is one rounded field (18 pt) the width of the column; the send button exists only when there is something to send. Copying a reply is a button that shows under the pointer in the gap below the exchange.
+- **Palette**: white page and warm greys (ink `#1C1B1A`, sub `#66635D`, faint `#76736D`, bubble `#F3F1ED`; dark page `#191817`, ink `#EDEBE7`), the highlighter `#FFEFA6` / dark `#524417`, and state colours only where a state needs one.
+
 ## Direction C 在场 (Max, 2026-11-24)
 
-This section is the **current visual source of truth**; it supersedes the sidebar, header, citation and change-card rules below, and keeps their palette, typography scale, zoom, history and `NO_ALERT` rules.
+This section was the visual source of truth until 划线 above, and supersedes the sidebar, header, citation and change-card rules below, keeping their palette, typography scale, zoom, history and `NO_ALERT` rules.
 
 - **A rail of faces, not a list** (`a3362e1`): a 76 pt rail holds Dou's portrait (online dot), one circle per Topic, a dashed `+`, and 聊天记录 / 定时任务 / 插件 at the bottom. Names, connection, Feishu and model name live in tooltips; a Topic's settings in its context menu.
 - **Faces share one weight** (Max, 2026-11-24, on the first rail: "你有没有觉得有点不对"): a solid black Topic circle next to Dou's line-art portrait, and a thick ink ring around the selected face, were rejected. Every face is a white circle with a hairline and an ink line glyph; the selected one sits on a soft rounded tile (`c0539e3`, `11-Mac侧栏改前改后.png`).

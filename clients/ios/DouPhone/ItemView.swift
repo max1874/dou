@@ -2,8 +2,8 @@ import DouKit
 import SwiftUI
 import UIKit
 
-/// One entry of the conversation (direction C, `DESIGN.md`): Max's message in a bubble and Dou's reply beneath it without
-/// one, the lines it drew on quoted from the notes, then what it did or changed as quiet lines.
+/// One entry of the conversation (`DESIGN.md`, "划线"): Max's message in a bubble and Dou's reply beneath it without one,
+/// the lines it drew on highlighted as they stand in the notes, then what it did or changed as quiet lines.
 struct ItemView: View {
     let item: Item
     let open: (NoteReference) -> Void
@@ -12,7 +12,7 @@ struct ItemView: View {
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
             VStack(alignment: .leading, spacing: 6) {
-                ScheduleMeta(label: "定时提醒", time: item.at.short, instruction: nil)
+                ScheduleMeta(label: "定时提醒", time: item.at.clock, instruction: nil)
                 MarkdownText(item.text)
                     .font(.dou(16))
                     .lineSpacing(4)
@@ -25,7 +25,7 @@ struct ItemView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ScheduleMeta(
                     label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
-                    time: item.at.short,
+                    time: item.at.clock,
                     instruction: item.scheduleInstruction
                 )
                 ReplyView(item: item, open: open)
@@ -33,7 +33,7 @@ struct ItemView: View {
                 if !item.changes.isEmpty { ChangeCard(item: item, open: open) }
             }
         default:
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 22) {
                 PromptBubble(item: item)
                 ReplyView(item: item, open: open)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
@@ -99,14 +99,14 @@ private struct PromptBubble: View {
     private var header: String? {
         let channel = item.topic.flatMap { id in conversation.topics.first { $0.id == id }?.name }
         let parts = [channel, item.entrance.place].compactMap { $0 }
-        return parts.isEmpty ? nil : (parts + [item.at.short]).joined(separator: " · ")
+        return parts.isEmpty ? nil : (parts + [item.at.clock]).joined(separator: " · ")
     }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let header {
                 Text(header)
-                    .font(.dou(11.5))
+                    .font(.dou(12))
                     .foregroundStyle(Color.faint)
                     .padding(.trailing, 4)
             }
@@ -127,8 +127,8 @@ private struct PromptBubble: View {
                     .lineSpacing(2.5)
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(Color.bubble, in: .rect(cornerRadius: 21))
+                    .padding(.vertical, 10)
+                    .background(Color.bubble, in: .rect(cornerRadius: 20))
                     .textSelection(.enabled)
             }
         }
@@ -471,8 +471,8 @@ private struct SourcesSheet: View {
     }
 }
 
-/// The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest fold out behind one
-/// button; tapping a quote opens the note at that line.
+/// The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: two show, the rest
+/// fold out behind one button; tapping one opens the note at that line, where the same line carries the same mark.
 private struct Quotes: View {
     let citations: [Citation]
     let open: (NoteReference) -> Void
@@ -481,27 +481,25 @@ private struct Quotes: View {
     var body: some View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(shown) { citation in
                 let quote = Markdown.plainSummary(citation.quote)
                 Button { open(NoteReference(path: citation.path, line: citation.line)) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 7) {
                         if !quote.isEmpty {
-                            Text("“\(quote)”")
-                                .font(.dou(14.5))
+                            Text(quote)
+                                .font(.dou(15.5))
                                 .foregroundStyle(Color.ink)
-                                .lineSpacing(3)
+                                .lineSpacing(6)
                                 .lineLimit(4)
                                 .multilineTextAlignment(.leading)
+                                .textRenderer(Marker(color: .marked))
                         }
-                        Text("来自你的笔记 · \(citation.path.noteName) · 第 \(citation.line) 行")
-                            .font(.dou(12))
+                        Text("来自你的笔记 · \(Text(citation.path.noteName).fontWeight(.medium).foregroundStyle(Color.ink)) · 第 \(citation.line) 行")
+                            .font(.dou(13))
                             .foregroundStyle(Color.sub)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.bubble, in: .rect(cornerRadius: 14))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.surface)
@@ -528,14 +526,17 @@ private struct ChangeCard: View {
     @State private var confirmsUndo = false
     @State private var error: String?
 
-    private var files: String { item.changes.map(\.fileName).joined(separator: "、") }
+    private var files: String { item.changes.map(\.noteName).joined(separator: "、") }
     // The agent words an undone change's commit "已撤销，提交 …".
     private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                QuietLine(text: undone ? "已撤销对 \(files) 的改动" : "改了 " + files, symbol: undone ? "arrow.uturn.backward" : "pencil")
+                QuietLine(
+                    text: undone ? Text("已撤销对 \(files) 的改动") : Text("改了 \(Text(files).fontWeight(.medium).foregroundStyle(Color.ink))"),
+                    symbol: undone ? "arrow.uturn.backward" : "pencil"
+                )
                     .lineLimit(1)
                     .layoutPriority(-1)
                     .contentTransition(.opacity)
@@ -580,20 +581,20 @@ private struct EventLine: View {
     let text: String
 
     var body: some View {
-        QuietLine(text: text, symbol: "checkmark").frame(maxWidth: .infinity, alignment: .leading)
+        QuietLine(text: Text(text), symbol: "checkmark").frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 private struct QuietLine: View {
-    let text: String
+    let text: Text
     let symbol: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: symbol).font(.dou(10.5, .semibold))
-            Text(text)
+            Image(systemName: symbol).font(.dou(11, .semibold))
+            text
         }
-        .font(.dou(13))
+        .font(.dou(14))
         .foregroundStyle(Color.sub)
     }
 }

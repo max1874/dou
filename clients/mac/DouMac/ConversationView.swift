@@ -1,12 +1,18 @@
 import DouKit
 import SwiftUI
 
-/// Dou's conversation for the selected thread (main Dou or a Topic): no header bar, a calm reading column with Beijing date
-/// dividers and automatic upward pagination; Dou's portrait appears only while a thread is still empty.
+/// Dou's conversation for the selected thread (main Dou or a Topic), read as one dated record: a calm column under a
+/// heading for each Beijing day, the hour of each thing said in the margin, and automatic upward pagination. Dou's portrait
+/// appears only while a thread is still empty.
 struct ConversationView: View {
+    /// The reading column, shared with the composer under it.
+    static let column: CGFloat = 640
+    /// What the hour of each exchange needs beside the column.
+    static let margin: CGFloat = 84
+
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
-    @State private var height: CGFloat = 0
+    @State private var size = CGSize.zero
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
     @State private var newest: String?
     /// Whether the column keeps to its end as rows arrive and replies grow: until Max scrolls up away from it.
@@ -54,12 +60,6 @@ struct ConversationView: View {
         let loadingOlder = model.conversation.loadingOlder
 
         VStack(spacing: 0) {
-            // No header bar: just room to drag the window by.
-            Color.clear
-                .frame(height: 28)
-                .contentShape(.rect)
-                .gesture(WindowDragGesture())
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if !rows.isEmpty && (hasMore || loadingOlder) {
@@ -92,7 +92,7 @@ struct ConversationView: View {
                         let day = row.at.beijingDay
                         let prevDay = index > 0 ? rows[index - 1].at.beijingDay : nil
                         if row.at.timeIntervalSince1970 > 0 && day != prevDay {
-                            DaySeparator(label: row.at.dayDivider)
+                            DayHeading(day: row.at)
                         }
                         switch row {
                         case .item(let item): ItemView(item: item)
@@ -101,14 +101,21 @@ struct ConversationView: View {
                     }
                 }
                 .scrollTargetLayout()
-                .frame(maxWidth: 720)
+                .frame(maxWidth: Self.column)
                 .padding(.horizontal, 28)
                 .padding(.top, 16)
-                .padding(.bottom, 16)
+                .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: height, alignment: .bottom)
+                .frame(minHeight: size.height, alignment: .bottom)
+                .environment(\.hasMargin, size.width >= Self.column + 2 * (Self.margin + 8))
             }
             .scrollPosition($position)
+            // What scrolls up under the bar fades out instead of being cut off.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [.surface, .surface.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 20)
+                    .allowsHitTesting(false)
+            }
             #if DEBUG
             .task(id: rows.count) {
                 if let text = Capture.environment["DOU_CAPTURE_SCROLL"],
@@ -123,7 +130,7 @@ struct ConversationView: View {
                 following = true
                 position.scrollTo(edge: .bottom)
             }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { height = $1 }
+            .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { size = $1 }
             .onScrollGeometryChange(for: Extent.self) {
                 Extent(
                     content: $0.contentSize.height,
@@ -191,18 +198,21 @@ struct ConversationView: View {
     }
 }
 
-private struct DaySeparator: View {
-    let label: String
+/// A day of the conversation begins: its name, then a rule to the column's edge.
+private struct DayHeading: View {
+    let day: Date
 
     var body: some View {
-        HStack(spacing: 12) {
-            CossSeparator()
-            Text(label)
-                .douFont(12, weight: .medium)
-                .foregroundStyle(.faint)
-            CossSeparator()
+        let label = day.dayHeading
+        HStack(spacing: 8) {
+            Text(label.name).fontWeight(.semibold)
+            Text(label.detail).foregroundStyle(.faint)
+            CossSeparator().padding(.leading, 6)
         }
-        .padding(.vertical, 2)
+        .douFont(13)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

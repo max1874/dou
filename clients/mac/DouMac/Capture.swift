@@ -11,12 +11,15 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
+/// - `DOU_CAPTURE_CLICK=<x>,<y>;…` clicks each point (from the window's top left) through the window's own event handling,
+///   without the pointer, and prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
+///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
 /// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
-///   walks the rail's selection, or changes nothing (the baseline), printing `step` before each change and
+///   walks the top bar's selection, or changes nothing (the baseline), printing `step` before each change and
 ///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
     #if DEBUG
@@ -98,6 +101,21 @@ private struct CaptureModifier: ViewModifier {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }
         } else {
             try? await Task.sleep(for: .seconds(1.5))
+        }
+        for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
+            let xy = point.split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { continue }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: xy[0], y: window.frame.height - xy[1]), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+                )
+                if let event { window.sendEvent(event) }
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            print("clicked \(point) \(model.section)")
+            fflush(stdout)
         }
         guard Capture.mode != "stay" else { return }
         window.alphaValue = 1

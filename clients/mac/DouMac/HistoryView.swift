@@ -49,19 +49,9 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Bar {
-                Text("聊天记录").douFont(15, weight: .semibold)
-                if activeTotal > 0 {
-                    Text("\(activeTotal) 条 · \(activeDays.count) 天")
-                        .douFont(12.5)
-                        .foregroundStyle(.faint)
-                        .monospacedDigit()
-                }
-                Spacer()
-            }
-            CossSeparator()
-
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
+                PageTitle(title: "聊天记录", detail: activeTotal > 0 ? "\(activeTotal) 条 · \(activeDays.count) 天" : nil)
+                    .padding(.bottom, 4)
                 HStack(spacing: 10) {
                     CossSearchField(placeholder: "搜索全部历史对话…", text: $query)
                     if !model.conversation.topics.isEmpty {
@@ -94,8 +84,11 @@ struct HistoryView: View {
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.top, 26)
+            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity)
             CossSeparator()
 
             if let error {
@@ -156,7 +149,7 @@ struct HistoryView: View {
                             .frame(maxWidth: .infinity)
                         }
                     }
-                    .frame(maxWidth: 700, alignment: .leading)
+                    .frame(maxWidth: 720, alignment: .leading)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 22)
                     .frame(maxWidth: .infinity, alignment: .center)

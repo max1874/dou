@@ -2,37 +2,135 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// One exchange in the conversation (direction C, `DESIGN.md`): Max's message in a soft bubble, Dou's reply unboxed beneath it,
-/// the lines it drew on quoted from the notes, and what it did or changed as quiet lines with 查看 and 撤销.
+/// One exchange in the conversation (`DESIGN.md`, "划线"): Max's message in a soft bubble, Dou's reply unboxed beneath it, the
+/// lines it drew on highlighted as they stand in the notes, and what it did or changed as quiet lines with 查看 and 撤销.
+/// When it was said hangs in the margin, where the window has one.
 struct ItemView: View {
+    @Environment(\.hasMargin) private var hasMargin
     let item: Item
 
     var body: some View {
+        // The day stands in the heading above, so the margin gives the hour alone.
+        let time = hasMargin ? nil : item.at.short
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
             VStack(alignment: .leading, spacing: 6) {
-                ScheduleMeta(label: "定时提醒", time: item.at.short, instruction: nil)
+                ScheduleMeta(label: "定时提醒", time: time, instruction: nil)
                 ReplyText(text: item.text)
             }
+            .marginTime(item.at)
         case (.notice, _):
             EventLine(text: item.text)
         case (_, .schedule):
             VStack(alignment: .leading, spacing: 8) {
                 ScheduleMeta(
                     label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
-                    time: item.at.short,
+                    time: time,
                     instruction: item.scheduleInstruction
                 )
                 Reply(item: item)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item) }
             }
+            .copyUnderPointer(item)
+            .marginTime(item.at)
         default:
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 Prompt(item: item)
                 Reply(item: item)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item) }
+            }
+            .copyUnderPointer(item)
+            // Beside the first line of the bubble, which sits lower than a plain line.
+            .marginTime(item.at, from: item.entrance == .app ? nil : item.entrance.label, top: item.prompt.isEmpty ? 0 : 11)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the conversation has room beside its column for the hour each thing was said.
+    @Entry var hasMargin = false
+}
+
+private extension Item {
+    func copyReply() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+private extension View {
+    /// Copying is for the reply under the pointer, so its button waits there, in the gap below the exchange, and takes no
+    /// room. The pointer can travel down to it without leaving.
+    func copyUnderPointer(_ item: Item) -> some View {
+        modifier(CopyUnderPointer(item: item))
+    }
+
+    /// The hour this was said, and where it came from when not from an app, hung in the margin beside the row.
+    func marginTime(_ at: Date, from entrance: String? = nil, top: CGFloat = 0) -> some View {
+        modifier(MarginTime(at: at, entrance: entrance, top: top))
+    }
+}
+
+private struct CopyUnderPointer: ViewModifier {
+    /// The gap between two rows of the conversation.
+    private static let gap: CGFloat = 28
+    let item: Item
+    @State private var hovered = false
+    @State private var copied = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, Self.gap)
+            .overlay(alignment: .bottomLeading) {
+                if item.status == .done, !item.text.isEmpty {
+                    Button {
+                        item.copyReply()
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 12.5, weight: .light))
+                            .foregroundStyle(copied ? .okFg : .sub)
+                            .motion(.swap, value: copied)
+                    }
+                    .buttonStyle(.coss(.ghost, size: .icon))
+                    .help(copied ? "已复制" : "复制回复")
+                    .accessibilityLabel("复制回复")
+                    .opacity(hovered || copied ? 1 : 0)
+                    .offset(x: -8)
+                    .motion(.press, value: hovered)
+                }
+            }
+            .onHover { hovered = $0 }
+            .padding(.bottom, -Self.gap)
+    }
+}
+
+private struct MarginTime: ViewModifier {
+    @Environment(\.hasMargin) private var hasMargin
+    let at: Date
+    let entrance: String?
+    let top: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topLeading) {
+            if hasMargin {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(at.clock).monospacedDigit()
+                    if let entrance { Text(entrance) }
+                }
+                .douFont(12)
+                .foregroundStyle(.faint)
+                .fixedSize()
+                .frame(width: ConversationView.margin - 24, alignment: .trailing)
+                .offset(x: -ConversationView.margin, y: top)
+                .accessibilityHidden(true)
             }
         }
     }
@@ -40,7 +138,8 @@ struct ItemView: View {
 
 private struct ScheduleMeta: View {
     let label: String
-    let time: String
+    /// Left out when the margin already gives it.
+    let time: String?
     let instruction: String?
     @State private var expanded = false
 
@@ -73,14 +172,14 @@ private struct ScheduleMeta: View {
     private func header(expandable: Bool) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "clock").font(.system(size: 10))
-            Text("\(label) · \(time)").monospacedDigit()
+            Text(time.map { "\(label) · \($0)" } ?? label).monospacedDigit()
             if expandable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .semibold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
         }
-        .douFont(12)
+        .douFont(12.5)
         .foregroundStyle(.faint)
         .contentShape(.rect)
     }
@@ -109,11 +208,12 @@ private struct QuietLabel: LabelStyle {
 }
 
 private struct Prompt: View {
+    @Environment(\.hasMargin) private var hasMargin
     let item: Item
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if item.entrance != .app {
+            if item.entrance != .app, !hasMargin {
                 Text("\(item.entrance.label) · \(item.at.short)")
                     .douFont(12)
                     .foregroundStyle(.faint)
@@ -137,13 +237,13 @@ private struct Prompt: View {
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .foregroundStyle(.ink)
-                    .background(.bubble, in: .rect(cornerRadius: 19, style: .continuous))
+                    .background(.bubble, in: .rect(cornerRadius: 18, style: .continuous))
             }
         }
+        .frame(maxWidth: 500, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 120)
     }
 }
 
@@ -205,7 +305,6 @@ private struct Reply: View {
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.
     @State private var retried = false
-    @State private var copied = false
     @State private var showingSources = false
 
     var body: some View {
@@ -241,48 +340,16 @@ private struct Reply: View {
             if !item.citations.isEmpty {
                 Quotes(citations: item.citations).padding(.top, 4)
             }
-            if canCopy || !item.links.isEmpty {
-                HStack(spacing: 10) {
-                    if canCopy { copyButton }
-                    if !item.links.isEmpty {
-                        SourcesPill(links: item.links, isPresented: $showingSources)
-                    }
-                }
-                .padding(.top, 2)
+            if !item.links.isEmpty {
+                SourcesPill(links: item.links, isPresented: $showingSources).padding(.top, 2)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .motion(.swap, value: item.status)
         .contextMenu {
             if !item.text.isEmpty {
-                Button("复制回复", systemImage: "doc.on.doc", action: copy)
+                Button("复制回复", systemImage: "doc.on.doc") { item.copyReply() }
             }
-        }
-    }
-
-    private var canCopy: Bool {
-        item.status == .done && !item.text.isEmpty
-    }
-
-    private var copyButton: some View {
-        Button(action: copy) {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .contentTransition(.symbolEffect(.replace))
-                .font(.system(size: 12.5, weight: .light))
-                .foregroundStyle(copied ? .okFg : .sub)
-                .motion(.swap, value: copied)
-        }
-        .buttonStyle(.coss(.ghost, size: .icon))
-        .help(copied ? "已复制" : "复制回复")
-        .accessibilityLabel("复制回复")
-    }
-
-    private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.text, forType: .string)
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
         }
     }
 }
@@ -454,8 +521,9 @@ private struct SourcesPill: View {
     }
 }
 
-/// The answer's sources as the lines themselves, quoted from Max's notes: the proof is the thing to read, not a file name.
-/// The first few show; the rest wait behind one button. Clicking a quote opens the note at that line.
+/// The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: the proof is the thing
+/// to read, not a file name. The first few show; the rest wait behind one button. Clicking one opens the note at that line,
+/// where the same line carries the same mark.
 private struct Quotes: View {
     let citations: [Citation]
     @State private var showsAll = false
@@ -463,7 +531,7 @@ private struct Quotes: View {
     var body: some View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(shown) { QuoteBlock(citation: $0).transition(.reveal) }
             if unique.count > 2 {
                 Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
@@ -482,23 +550,21 @@ private struct QuoteBlock: View {
         let note = ((citation.path as NSString).lastPathComponent as NSString).deletingPathExtension
         let quote = Markdown.plainSummary(citation.quote)
         Button { model.inspect(.note(path: citation.path, line: citation.line)) } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 7) {
                 if !quote.isEmpty {
-                    Text("“\(quote)”")
-                        .douFont(14)
+                    Text(quote)
+                        .douFont(14.5)
                         .foregroundStyle(.ink)
-                        .lineSpacing(3)
+                        .lineSpacing(6)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
+                        .textRenderer(Marker(color: hovered ? .markedHover : .marked))
                 }
-                Text("来自你的笔记 · \(note) · 第 \(citation.line) 行")
-                    .douFont(12)
+                Text("来自你的笔记 · \(Text(note).fontWeight(.medium).foregroundStyle(.ink)) · 第 \(citation.line) 行")
+                    .douFont(12.5)
                     .foregroundStyle(.sub)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hovered ? .selected : .frameBg, in: .rect(cornerRadius: 12, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -516,13 +582,19 @@ private struct ChangeCard: View {
     @State private var confirmsUndo = false
     @State private var undoing = false
 
-    private var files: String { item.changes.map { ($0 as NSString).lastPathComponent }.joined(separator: "、") }
+    private var files: String {
+        item.changes.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }.joined(separator: "、")
+    }
     // The agent words an undone change's commit "已撤销，提交 …".
     private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Label(undone ? "已撤销对 \(files) 的改动" : "改了 " + files, systemImage: undone ? "arrow.uturn.backward" : "pencil")
+            Label {
+                undone ? Text("已撤销对 \(files) 的改动") : Text("改了 \(Text(files).fontWeight(.medium).foregroundStyle(.ink))")
+            } icon: {
+                Image(systemName: undone ? "arrow.uturn.backward" : "pencil")
+            }
                 .labelStyle(QuietLabel())
                 .lineLimit(1)
                 .contentTransition(.opacity)

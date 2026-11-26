@@ -2,8 +2,8 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// Restrained `coss.com/ui` semantic palette (coss.com/ui/docs/styling):
-/// neutral ink (`#262626` / `#F5F5F5`), clean surfaces, and translucent alpha hairlines.
+/// Dou's colours (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark: the highlighter over a line quoted
+/// from the notes. Nothing else carries colour except the states that need it.
 enum CossPalette {
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -24,36 +24,38 @@ enum CossPalette {
         dynamic(light: hex(light, alpha: lightAlpha), dark: hex(dark, alpha: darkAlpha))
     }
 
-    // Core surfaces (`--background`, `--sidebar`, `--card`, `--muted`)
-    static let surface = pair(0xffffff, 0x161616)
-    static let sidePanel = pair(0xfafafa, 0x111111)
-    static let card = pair(0xfbfbfb, 0x1c1c1c)
-    static let frameBg = pair(0x000000, 0xffffff, lightAlpha: 0.04, darkAlpha: 0.045)
-    static let selected = pair(0x000000, 0xffffff, lightAlpha: 0.055, darkAlpha: 0.075)
-    static let bubble = pair(0x000000, 0xffffff, lightAlpha: 0.048, darkAlpha: 0.075)
-    static let composer = pair(0xffffff, 0x1e1e1e)
-    static let field = pair(0xffffff, 0x1c1c1c)
+    // Surfaces
+    static let surface = pair(0xffffff, 0x191817)
+    static let sidePanel = pair(0xfaf9f7, 0x1e1d1c)
+    static let card = pair(0xfbfaf9, 0x1f1e1d)
+    static let frameBg = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let selected = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.085, darkAlpha: 0.10)
+    static let bubble = pair(0xf3f1ed, 0x2b2a28)
+    static let composer = pair(0xffffff, 0x222120)
+    static let field = pair(0xffffff, 0x1f1e1d)
 
-    // Foregrounds (`--foreground`, `--primary-foreground`, `--muted-foreground`)
-    static let ink = pair(0x262626, 0xf2f2f2)
-    static let onInk = pair(0xfafafa, 0x1e1e1e)
-    static let sub = pair(0x666666, 0x949494)
-    static let faint = pair(0x8e8e8e, 0x6c6c6c)
+    // Text
+    static let ink = pair(0x1c1b1a, 0xedebe7)
+    static let onInk = pair(0xfafaf8, 0x1c1b1a)
+    static let sub = pair(0x66635d, 0xa5a29b)
+    static let faint = pair(0x76736d, 0x8f8c85)
 
-    // Translucent hairlines (`--border`, `--input`, `--sidebar-border`)
-    static let line = pair(0x000000, 0xffffff, lightAlpha: 0.075, darkAlpha: 0.07)
-    static let inputLine = pair(0x000000, 0xffffff, lightAlpha: 0.105, darkAlpha: 0.10)
-    static let sidebarLine = pair(0x000000, 0xffffff, lightAlpha: 0.06, darkAlpha: 0.055)
+    // Hairlines
+    static let line = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.09, darkAlpha: 0.08)
+    static let inputLine = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.14, darkAlpha: 0.14)
 
-    // Semantic status (`--success`, `--destructive`, `--warning`, `--info`)
-    static let ok = pair(0x10b981, 0x34d399)
-    static let okFg = pair(0x047857, 0x34d399)
-    static let danger = pair(0xef4444, 0xf87171)
-    static let dangerFg = pair(0xb91c1c, 0xf87171)
+    // The highlighter, at rest and under the pointer
+    static let marked = pair(0xffefa6, 0x524417)
+    static let markedHover = pair(0xffe57a, 0x66551c)
+
+    // States
+    static let ok = pair(0x2f9e6b, 0x4cc38a)
+    static let okFg = pair(0x1f7a50, 0x4cc38a)
+    static let danger = pair(0xd4483a, 0xf0776a)
+    static let dangerFg = pair(0xb93a2c, 0xf0776a)
     static let warning = pair(0xf59e0b, 0xfbbf24)
     static let warningFg = pair(0xb45309, 0xfbbf24)
     static let info = pair(0x3b82f6, 0x60a5fa)
-    static let marked = pair(0xfef3c7, 0x423615)
 }
 
 extension ShapeStyle where Self == Color {
@@ -61,7 +63,6 @@ extension ShapeStyle where Self == Color {
     static var sidePanel: Color { CossPalette.sidePanel }
     static var line: Color { CossPalette.line }
     static var inputLine: Color { CossPalette.inputLine }
-    static var sidebarLine: Color { CossPalette.sidebarLine }
     static var frameBg: Color { CossPalette.frameBg }
     static var ink: Color { CossPalette.ink }
     static var onInk: Color { CossPalette.onInk }
@@ -73,6 +74,7 @@ extension ShapeStyle where Self == Color {
     static var card: Color { CossPalette.card }
     static var field: Color { CossPalette.field }
     static var marked: Color { CossPalette.marked }
+    static var markedHover: Color { CossPalette.markedHover }
     static var ok: Color { CossPalette.ok }
     static var okFg: Color { CossPalette.okFg }
     static var danger: Color { CossPalette.danger }
@@ -100,10 +102,11 @@ struct Logo: View {
                 if let online {
                     Circle()
                         .fill(online ? .ok : .faint)
-                        .padding(2)
-                        .background(.sidePanel, in: .circle)
-                        .frame(width: size * 0.28, height: size * 0.28)
-                        .offset(x: 1, y: 1)
+                        .padding(1.5)
+                        .background(.surface, in: .circle)
+                        // On the small face in the bar the dot keeps a size that still reads.
+                        .frame(width: max(size * 0.28, 10), height: max(size * 0.28, 10))
+                        .offset(x: 2, y: 2)
                         .motion(.swap, value: online)
                 }
             }
@@ -129,7 +132,31 @@ struct TopicBadge: View {
     }
 }
 
-/// The 52-point bar at the top of the center pane and the inspector, which also drags the window.
+/// A page's name at the head of its column, a quiet detail after it, and room for one control at the far end.
+struct PageTitle<Trailing: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(title).douFont(22, weight: .semibold)
+            if let detail {
+                Text(detail).douFont(13).foregroundStyle(.faint).monospacedDigit().contentTransition(.numericText())
+            }
+            Spacer(minLength: 12)
+            trailing
+        }
+    }
+}
+
+extension PageTitle where Trailing == EmptyView {
+    init(title: String, detail: String? = nil) {
+        self.init(title: title, detail: detail) { EmptyView() }
+    }
+}
+
+/// The 52-point bar at the top of the inspector, which also drags the window.
 struct Bar<Content: View>: View {
     @ViewBuilder var content: Content
 

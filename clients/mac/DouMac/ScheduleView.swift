@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
 
-/// Clean full-width manager for Dou's scheduled jobs: segmented filter, borderless search,
-/// and a crisp flat hairline-divided list (no cramped outer frames).
+/// Dou's scheduled jobs as a timetable (`DESIGN.md`, "划线"): what still comes today first, then every job under how often
+/// it comes, the hour leading each row so a column of them reads down like a timetable. Clicking a row opens the job.
 struct ScheduleView: View {
     @Environment(Model.self) private var model
     @State private var filter: Filter = .all
@@ -10,135 +10,158 @@ struct ScheduleView: View {
 
     private enum Filter: String, CaseIterable {
         case all = "全部"
-        case active = "启用"
+        case active = "已启用"
         case paused = "已暂停"
     }
 
     private var jobs: [Schedule.Job] { model.conversation.schedule?.jobs ?? [] }
-    private var activeCount: Int { jobs.count { !$0.paused } }
     private var pausedCount: Int { jobs.count { $0.paused } }
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    // With nothing paused, every job is both "all" and "enabled": the filter would have nothing to tell apart.
+    private var activeFilter: Filter { pausedCount > 0 ? filter : .all }
 
     private var visibleJobs: [Schedule.Job] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return jobs.filter { job in
-            switch pausedCount > 0 ? filter : .all {
+        jobs.filter { job in
+            switch activeFilter {
             case .all: break
             case .active: if job.paused { return false }
             case .paused: if !job.paused { return false }
             }
-            if q.isEmpty { return true }
-            return job.text.localizedCaseInsensitiveContains(q) || job.when.localizedCaseInsensitiveContains(q)
+            return search.isEmpty || job.text.localizedCaseInsensitiveContains(search) || job.when.localizedCaseInsensitiveContains(search)
         }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            Bar {
-                Text("定时任务").douFont(15, weight: .semibold)
-                Spacer()
-            }
-            CossSeparator()
+    /// What still comes today, soonest first: shown while looking at everything, not while searching or filtering.
+    private var today: [Schedule.Job] {
+        guard search.isEmpty, activeFilter == .all else { return [] }
+        return Schedule.today(jobs)
+    }
 
-            HStack(spacing: 12) {
-                // With nothing paused, every job is both "all" and "enabled": the filter would have nothing to tell apart.
+    var body: some View {
+        let visible = visibleJobs
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle(title: "定时任务", detail: jobs.isEmpty ? nil : "\(jobs.count) 件") {
+                    if !jobs.isEmpty {
+                        CossSearchField(placeholder: "找一件", text: $query).frame(width: 190)
+                    }
+                }
+
                 if pausedCount > 0 {
                     CossSegmentedControl(options: Filter.allCases, selection: $filter) { option in
-                        let count = switch option {
-                        case .all: jobs.count
-                        case .active: activeCount
-                        case .paused: pausedCount
+                        switch option {
+                        case .all: option.rawValue
+                        case .active: "\(option.rawValue) \(jobs.count - pausedCount)"
+                        case .paused: "\(option.rawValue) \(pausedCount)"
                         }
-                        return "\(option.rawValue) \(count)"
                     }
-                } else {
-                    Text("\(jobs.count) 个定时任务").douFont(13).foregroundStyle(.sub)
-                        .contentTransition(.numericText())
+                    .padding(.top, 16)
                 }
 
-                Spacer()
-
-                CossSearchField(placeholder: "筛选定时任务…", text: $query)
-                    .frame(width: 210)
-            }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 11)
-            .motion(.swap, value: [pausedCount > 0 ? -1 : jobs.count])
-            CossSeparator()
-
-            if let errors = model.conversation.schedule?.errors, !errors.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(.warningFg)
-                    Text("有 \(errors.count) 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。")
+                if let errors = model.conversation.schedule?.errors, !errors.isEmpty {
+                    Label("有 \(errors.count) 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。", systemImage: "exclamationmark.triangle")
+                        .douFont(13)
                         .foregroundStyle(.warningFg)
-                    Spacer()
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.warning.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
+                        .padding(.top, 18)
                 }
-                .font(.system(size: 12))
-                .padding(.horizontal, 22)
-                .padding(.vertical, 9)
-                .background(.warning.opacity(0.08))
-                CossSeparator()
-            }
 
-            if visibleJobs.isEmpty {
-                CossEmpty(
-                    title: jobs.isEmpty ? "还没有定时任务" : "没有匹配的定时任务",
-                    icon: "clock",
-                    description: jobs.isEmpty ? "在对话里告诉 Dou 要定什么提醒或任务即可。" : "换个关键词或筛选条件试试。"
-                )
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(visibleJobs) { job in
-                            ScheduleRow(job: job, isSelected: model.focus == .job(job.id)) {
-                                model.inspect(.job(job.id))
+                if visible.isEmpty {
+                    CossEmpty(
+                        title: jobs.isEmpty ? "还没有定时任务" : "没有找到这样的定时任务",
+                        icon: "clock",
+                        description: jobs.isEmpty ? "在对话里告诉 Dou 要定什么提醒或任务即可。" : "换个说法再找找。"
+                    )
+                    .frame(height: 320)
+                } else {
+                    if !today.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(today.enumerated()), id: \.element.id) { index, job in
+                                JobRow(job: job, day: "今天", time: job.next?.clock ?? "", dayWidth: 46, isLast: index == today.count - 1)
                             }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                        .background(.bubble, in: .rect(cornerRadius: 14, style: .continuous))
+                        // The well's rows line up with the rows of the groups under it.
+                        .padding(.horizontal, -16)
+                        .padding(.top, 22)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+
+                    ForEach(Schedule.timetable(visible)) { block in
+                        let (cadence, rows) = (block.cadence, block.rows)
+                        HStack(spacing: 8) {
+                            Text(cadence.title).fontWeight(.semibold)
+                            Text("\(rows.count)").foregroundStyle(.faint).monospacedDigit()
+                        }
+                        .douFont(13)
+                        .padding(.top, 28)
+                        .padding(.bottom, 10)
+                        CossSeparator()
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            JobRow(job: row.job, day: row.slot.day, time: row.slot.time, dayWidth: cadence.dayWidth, isLast: index == rows.count - 1)
+                        }
+                    }
                 }
             }
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.top, 26)
+            .padding(.bottom, 36)
+            .frame(maxWidth: .infinity)
         }
+        .motion(.swap, value: pausedCount > 0)
     }
 }
 
-private struct ScheduleRow: View {
+private extension Schedule.Cadence {
+    /// Room for the day in front of the hour: none for a job that comes every day.
+    var dayWidth: CGFloat { [0, 46, 46, 104, 104][rawValue] }
+}
+
+private struct JobRow: View {
+    @Environment(Model.self) private var model
+    @Environment(\.douScale) private var scale
     @State private var hovered = false
     let job: Schedule.Job
-    let isSelected: Bool
-    let action: () -> Void
+    let day: String
+    let time: String
+    let dayWidth: CGFloat
+    let isLast: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: job.paused ? "pause.fill" : "clock")
-                    .font(.system(size: 11))
-                    .foregroundStyle(job.paused ? .faint : .sub)
-                    .frame(width: 16)
-
-                VStack(alignment: .leading, spacing: 2.5) {
-                    Text(job.text)
-                        .douFont(14, weight: .medium)
-                        .foregroundStyle(job.paused ? .faint : .ink)
-                        .lineLimit(1)
-                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")")
-                        .douFont(12.5)
-                        .foregroundStyle(job.paused ? .faint : .sub)
-                        .lineLimit(1)
+        let isSelected = model.focus == .job(job.id)
+        Button { model.inspect(.job(job.id)) } label: {
+            HStack(spacing: 0) {
+                if dayWidth > 0 {
+                    Text(day).foregroundStyle(.sub).frame(width: dayWidth * scale, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(job.paused ? "已暂停" : (job.next?.monthDay ?? "—"))
+                Text(time).fontWeight(.medium).monospacedDigit().frame(width: 76 * scale, alignment: .leading)
+                Text(Markdown.plainSummary(job.text))
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(job.paused ? "已暂停" : (job.sends ? "提醒你" : "交给 Dou 做"))
                     .douFont(12.5)
-                    .foregroundStyle(job.paused ? .faint : .sub)
-                    .monospacedDigit()
-                    .frame(minWidth: 46, alignment: .trailing)
+                    .foregroundStyle(job.sends || job.paused ? .faint : .sub)
+                    .padding(.leading, 20)
+                    .contentTransition(.opacity)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9.5)
-            .background(isSelected ? .selected : (hovered ? .frameBg : .clear), in: shape)
-            .contentShape(shape)
+            .lineLimit(1)
+            .douFont(14.5)
+            .foregroundStyle(job.paused ? .faint : .ink)
+            .frame(height: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? .selected : (hovered ? .frameBg : .clear))
+                    .padding(.horizontal, -10)
+            }
+            .overlay(alignment: .bottom) {
+                if !isLast { CossSeparator() }
+            }
+            .contentShape(.rect)
             .motion(.swap, value: job.paused)
             .motion(.press, value: [hovered, isSelected])
         }

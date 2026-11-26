@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Whatever was last clicked, under a crisp `coss.com/ui` bar with its title: a scheduled job, topic settings, or a cited note.
+/// Whatever was last clicked, under its name: a scheduled job, a 频道's settings, or a note open at the line an answer drew on.
 struct Inspector: View {
     @Environment(Model.self) private var model
 
@@ -9,37 +9,48 @@ struct Inspector: View {
         @Bindable var model = model
         VStack(spacing: 0) {
             Bar {
-                Button(action: model.back) {
-                    Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
+                if model.previous != nil {
+                    Button(action: model.back) {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.coss(.ghost, size: .icon))
+                    .padding(.leading, -8)
+                    .help("返回")
+                    .transition(.opacity)
                 }
-                .buttonStyle(.coss(.ghost, size: .icon))
-                // Nothing to go back to: gone, but still holding its place so the title stays centred.
-                .opacity(model.previous == nil ? 0 : 1)
-                .disabled(model.previous == nil)
-                .help("返回")
-                Spacer()
-                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
-                    .contentTransition(.opacity)
-                Spacer()
+                Text(title).douFont(14, weight: .semibold).lineLimit(1).contentTransition(.opacity)
+                if let detail {
+                    Text(detail).douFont(12.5).foregroundStyle(.faint).lineLimit(1).truncationMode(.head)
+                        .contentTransition(.opacity)
+                }
+                Spacer(minLength: 8)
                 Button { model.showsInspector = false } label: {
                     Image(systemName: "xmark").font(.system(size: 10.5, weight: .medium))
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
                 .help("关闭")
+                .padding(.trailing, -8)
             }
-            CossSeparator()
             content
                 .frame(maxHeight: .infinity, alignment: .top)
                 .id(model.focus)
                 .transition(.opacity)
         }
-        .background(.surface)
+        .background(.sidePanel)
         .motion(.swap, value: model.focus)
+        .motion(.swap, value: model.previous == nil)
+    }
+
+    /// The folder a note is in, beside its name.
+    private var detail: String? {
+        guard case .note(let path, _) = model.focus else { return nil }
+        let folder = (path as NSString).deletingLastPathComponent
+        return folder.isEmpty ? nil : folder
     }
 
     private var title: String {
         switch model.focus {
-        case .note(let path, _): (path as NSString).lastPathComponent
+        case .note(let path, _): ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         case .job: "定时任务"
         case .topic(let id):
             model.conversation.topics.first(where: { $0.id == id }).map { "\($0.name) 频道设置" } ?? "频道设置"
