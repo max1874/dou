@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, isSilentScheduled } from "./agent.ts";
+import { Agent, entrance, isSilentScheduled } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -51,6 +51,8 @@ function answer(task: Task) {
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
+// Whether a task answers this Feishu message: the one it began with, or one said before Dou had done anything.
+const answers = (task: Task, id: string) => task.origin === id || Boolean(task.joined?.includes(id));
 
 // Silent-monitor scheduled jobs stay out of app feeds while running and when they return NO_ALERT,
 // surfacing only if they actually alert or fail (docs/schedule.md).
@@ -74,7 +76,7 @@ const linked = (task: Task, markdown = false) => {
 
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
-  entrance: !task.origin ? "terminal" : task.origin === app ? "app" : task.origin.startsWith("s-") ? "schedule" : "feishu",
+  entrance: entrance(task),
   topic: task.topic ?? null,
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
@@ -218,7 +220,7 @@ export async function serve(location: Location) {
         : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
         .then(() => {
           agent.deliver([task]);
-          feishu?.done(task.origin!);
+          for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
         }, error => console.error("Dou could not answer on Feishu yet:", errorMessage(error)))
         .catch(fail)
         .finally(() => sending.delete(task.id));
@@ -336,10 +338,10 @@ export async function serve(location: Location) {
   }, 60_000);
   const fromFeishu = async ({ id, text, images: pictures, files = [], quote, unread }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
-    if (agent.list().some(task => task.origin === id)) return;
+    if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
     const reply = (text: string) => void feishu?.reply(id, text, "c-" + id)
-      .then(() => { if (!agent.list().some(task => task.origin === id && !ended(task))) feishu?.done(id); })
+      .then(() => { if (!agent.list().some(task => answers(task, id) && !ended(task))) feishu?.done(id); })
       .catch(error => console.error("Dou could not reply on Feishu:", errorMessage(error)));
     if (unread) return reply(unread);
     if (!text.trim() && !pictures.length && !files.length) return reply("这条里没有文字、图片或文件。");
@@ -401,7 +403,8 @@ export async function serve(location: Location) {
   // commands (AGENTS.md): every line is said to Dou.
   function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote) {
     const task = agent.send(line, origin, pictures, quote);
-    if (task.status === "排队中") reply("（手上两件事还在做，这条等其中一件做完就接着说）");
+    // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
+    if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }
 
   let stop!: () => void;

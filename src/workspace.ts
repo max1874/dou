@@ -323,9 +323,11 @@ export class Workspace {
 
   // SDK-agnostic post-turn reconciliation: finds all workspace notes changed by ANY harness (`dou-sdk`, `claude-sdk`, `codex-sdk`),
   // reverts any unauthorized edit to protected files (AGENTS.md/CLAUDE.md) or invalid 定时任务.md, and computes schedule events.
-  reconcile(baselineDirty: ReadonlySet<string>, beforeSchedule: readonly Job[]): Promise<ReconcileResult> {
+  // A file already changed when the task began belongs to someone else, unless the task wrote it itself (`written`): left out, a
+  // note that two tasks edited at once stayed uncommitted, and so did every later edit to it (2026-11-23 to 11-26).
+  reconcile(baselineDirty: ReadonlySet<string>, beforeSchedule: readonly Job[], written: readonly string[] = []): Promise<ReconcileResult> {
     return this.#serial(async () => {
-      const entries = (await this.#statusEntries()).filter(e => !baselineDirty.has(e.path));
+      const entries = (await this.#statusEntries()).filter(e => !baselineDirty.has(e.path) || written.includes(e.path));
       const changes: string[] = [];
       const events: string[] = [];
       const revertedProtected: string[] = [];
@@ -347,7 +349,8 @@ export class Workspace {
           }
           events.push(...scheduleEvents(beforeSchedule, parsed.jobs));
         }
-        if (isWorkspaceNotePath(entry.path)) changes.push(entry.path);
+        // Notes, and files git already tracks outside hidden folders: a script changed with a command lands with its task too.
+        if (isWorkspaceNotePath(entry.path) || !untracked && !entry.path.split("/").some(hidden)) changes.push(entry.path);
       }
 
       return { changes, events, revertedProtected, invalidSchedule };
