@@ -1,6 +1,5 @@
 package com.max1874.dou
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -47,19 +48,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The jobs in 定时任务.md, kept current by the conversation's stream; each opens its routine sheet. */
+/**
+ * The jobs in 定时任务.md as a timetable (`DESIGN.md`, "划线"), kept current by the conversation's stream: what still comes
+ * today first, then every job under how often it comes, the hour leading each row. Each opens its routine sheet.
+ */
 @Composable
 fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Unit) {
     val missing = when {
@@ -80,7 +87,29 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
                             )
                         }
                     }
-                    items(schedule.jobs, key = { it.key }) { job -> JobRow(job) { open(job) } }
+                    val today = schedule.today
+                    if (today.isNotEmpty()) {
+                        item {
+                            // Inset less than the groups, so the rows inside line up with theirs.
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Dou.colors.user)) {
+                                today.forEachIndexed { index, job ->
+                                    JobRow(job, "今天", job.next?.clock().orEmpty(), inset = 14.dp, divided = index > 0) { open(job) }
+                                }
+                            }
+                        }
+                    }
+                    for ((cadence, slots) in schedule.timetable) {
+                        item(key = cadence) {
+                            Row(
+                                Modifier.padding(start = 22.dp, top = 24.dp, bottom = 10.dp).semantics { heading() },
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(cadence.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Dou.colors.text)
+                                Text("${slots.size}", style = MaterialTheme.typography.bodySmall, color = Dou.colors.faint)
+                            }
+                        }
+                        items(slots, key = { it.job.key }) { slot -> JobRow(slot.job, slot.day, slot.hour, inset = 22.dp, divided = true) { open(slot.job) } }
+                    }
                     if (schedule.jobs.isNotEmpty()) item { Footnote("要加一条或改内容和时间，跟 Dou 说。") }
                     if (schedule.errors.isNotEmpty()) {
                         item { SectionHeader("有 ${schedule.errors.size} 条定时任务写得不对，到点不会执行。跟 Dou 说一声「帮我修一下定时任务」就行。") }
@@ -92,19 +121,26 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
     }
 }
 
-/** A job as the Mac's sidebar lists it: the clock, its text, its next date; a paused one dimmed. */
+/** A job in the timetable: its hour, with the day under it unless it comes every day, then what it says; [divided] rules it off from the row above. */
 @Composable
-private fun JobRow(job: Schedule.Job, open: () -> Unit) {
-    val opacity by animateFloatAsState(if (job.paused) 0.5f else 1f, Motion.SWAP.spec(), label = "paused")
-    ListItem(
-        headlineContent = { Text(job.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(job.time) },
-        leadingContent = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(18.dp)) },
-        trailingContent = {
-            Swap(if (job.paused) "已暂停" else job.next?.monthDay() ?: "") { Text(it, style = MaterialTheme.typography.labelSmall) }
-        },
-        modifier = Modifier.clickable(onClick = open).graphicsLayer { alpha = opacity },
-    )
+private fun JobRow(job: Schedule.Job, day: String, hour: String, inset: Dp, divided: Boolean, open: () -> Unit) {
+    val colors = Dou.colors
+    val ink = if (job.paused) colors.faint else colors.text
+    Column(Modifier.clickable(onClick = open).padding(horizontal = inset)) {
+        if (divided) HorizontalDivider(color = colors.line)
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            Column(Modifier.width(92.dp)) {
+                Text(hour, style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Medium, color = ink)
+                if (day.isNotEmpty()) Text(day, style = MaterialTheme.typography.bodySmall, color = if (job.paused) colors.faint else colors.sub)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(plainLine(job.text), style = MaterialTheme.typography.bodyLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Swap(if (job.paused) "已暂停" else if (job.sends) "提醒你" else "交给 Dou 做") {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (job.sends || job.paused) colors.faint else colors.sub)
+                }
+            }
+        }
+    }
 }
 
 /**

@@ -30,13 +30,22 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +143,33 @@ fun PlaceholderOver(missing: Pair<String?, String?>?, content: @Composable () ->
         Box(Modifier.graphicsLayer { alpha = shown }) { content() }
         Crossfade(missing, animationSpec = Motion.PRESENCE.spec(), label = "placeholder") { it?.let { (title, message) -> Placeholder(title, message) } }
     }
+}
+
+/**
+ * The highlighter (`DESIGN.md`, "划线"): a soft band behind each line of the text, the way a marker goes over a line in a
+ * note. It marks the line of Max's notes an answer drew on, in the conversation and in the note itself, and nothing else.
+ */
+@Composable
+fun MarkedText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val mark = Dou.colors.hl
+    Text(
+        text,
+        style = style,
+        color = Dou.colors.text,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            val lines = layout ?: return@drawBehind
+            val (beside, radius) = 5.dp.toPx() to 4.dp.toPx()
+            for (line in 0 until lines.lineCount) {
+                val (top, bottom) = lines.getLineTop(line) + 1.dp.toPx() to lines.getLineBottom(line) - 1.dp.toPx()
+                val (left, right) = lines.getLineLeft(line) - beside to lines.getLineRight(line) + beside
+                drawRoundRect(mark, Offset(left, top), Size(right - left, bottom - top), CornerRadius(radius))
+            }
+        },
+    )
 }
 
 @Composable

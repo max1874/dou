@@ -90,9 +90,12 @@ val Item.stepCounts: String
 val Item.stepsLine get() = stepCounts + (took?.let { " · %.1f 秒".format(Locale.ROOT, it / 1000) } ?: "")
 
 /** Where a quoted line comes from, as the conversation says it: "来自你的笔记 · 投资 · 第 12 行". */
-val Citation.source get() = "来自你的笔记 · ${path.fileName.substringBeforeLast('.')} · 第 $line 行"
+val Citation.source get() = "来自你的笔记 · ${path.noteName} · 第 $line 行"
 
 val String.fileName get() = substringAfterLast('/')
+
+/** A note as citations name it: "投资", not "Money/投资.md". */
+val String.noteName get() = fileName.substringBeforeLast('.')
 
 /** The folder a note sits in, empty at the top of `~/AI`. */
 val String.folder get() = substringBeforeLast('/', "")
@@ -117,9 +120,31 @@ private fun formatter(pattern: String) = DateTimeFormatter.ofPattern(pattern, Lo
 private val time = formatter("HH:mm")
 private val dayTime = formatter("M 月 d 日 HH:mm")
 private val dayWeekdayTime = formatter("M 月 d 日 EEE HH:mm")
-private val monthDay = formatter("M/d")
 
-private fun Long.zoned() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
+fun Long.zoned() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
+
+/** "14:31": the day stands in the conversation's heading above. */
+fun Long.clock(): String = zoned().format(time)
+
+private val beijing = ZoneId.of("Asia/Shanghai")
+
+/** The Beijing day a moment falls on, as src/memory.ts counts days. */
+fun Long.beijingDay(): LocalDate = Instant.ofEpochMilli(this).atZone(beijing).toLocalDate()
+
+/**
+ * A day as the conversation heads it: 今天 or 昨天 with the date after it, an earlier day by its date with the weekday
+ * after it.
+ */
+fun LocalDate.heading(): Pair<String, String> {
+    val date = "$monthValue 月 $dayOfMonth 日"
+    val weekday = "周" + "一二三四五六日"[dayOfWeek.value - 1]
+    val today = LocalDate.now(beijing)
+    return when (this) {
+        today -> "今天" to "$date $weekday"
+        today.minusDays(1) -> "昨天" to "$date $weekday"
+        else -> date to weekday
+    }
+}
 
 /** The time today, otherwise the day and time. */
 fun Long.short(): String = zoned().let { if (it.toLocalDate() == LocalDate.now()) it.format(time) else it.format(dayTime) }
@@ -128,5 +153,3 @@ fun Long.dayTime(): String = zoned().format(dayTime)
 
 fun Long.dayWeekdayTime(): String = zoned().format(dayWeekdayTime)
 
-/** A date in a list, e.g. "12/5". */
-fun Long.monthDay(): String = zoned().format(monthDay)

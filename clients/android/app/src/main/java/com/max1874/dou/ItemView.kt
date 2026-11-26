@@ -69,10 +69,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,8 +88,8 @@ import kotlinx.coroutines.withContext
 data class NoteReference(val path: String, val line: Int? = null)
 
 /**
- * One entry of the conversation (direction C, `DESIGN.md`): Max's message in a soft-grey pill, Dou's reply beneath it
- * without one, the lines it drew on quoted from the notes, then what it did or changed as quiet lines.
+ * One entry of the conversation (`DESIGN.md`, "划线"): Max's message in a soft-grey pill, Dou's reply beneath it without
+ * one, the lines it drew on highlighted as they stand in the notes, then what it did or changed as quiet lines.
  */
 @Composable
 fun ItemView(
@@ -100,7 +104,7 @@ fun ItemView(
         EventLine(item.text)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(if (scheduled) 8.dp else 28.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (scheduled) 8.dp else 22.dp)) {
         if (scheduled) ScheduleMeta(item) else Prompt(item, loadImage)
         if (item.kind == Item.Kind.NOTICE) {
             // A reminder is its whole text, as the Mac shows it.
@@ -135,7 +139,7 @@ private fun ScheduleMeta(item: Item) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, tint = Dou.colors.faint, modifier = Modifier.size(11.dp))
-            Faint("$label · ${item.at.short()}")
+            Faint("$label · ${item.at.clock()}")
             if (instruction.isNotEmpty()) Chevron(expanded)
         }
         Fold(expanded) {
@@ -163,7 +167,7 @@ private fun Chevron(expanded: Boolean) {
 private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item.entrance.place?.let { place ->
-            Text("$place · ${item.at.short()}", style = MaterialTheme.typography.labelSmall, color = Dou.colors.faint)
+            Text("$place · ${item.at.clock()}", style = MaterialTheme.typography.labelSmall, color = Dou.colors.faint)
         }
         item.quote?.let { quote ->
             Text(
@@ -195,8 +199,8 @@ private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                         color = Dou.colors.userText,
                         modifier = Modifier
-                            .background(Dou.colors.user, RoundedCornerShape(21.dp))
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .background(Dou.colors.user, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
             }
@@ -522,8 +526,8 @@ private fun ReplyFooter(item: Item) {
 }
 
 /**
- * The answer's sources as the quoted lines themselves (direction C, `DESIGN.md`): two show, the rest behind one button;
- * tapping a quote opens the note at that line.
+ * The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: two show, the rest
+ * behind one button; tapping one opens the note at that line, where the same line carries the same mark.
  */
 @Composable
 private fun NoteCitations(citations: List<Citation>, open: (NoteReference) -> Unit) {
@@ -553,19 +557,39 @@ private fun NoteCitations(citations: List<Citation>, open: (NoteReference) -> Un
 private fun CitedLine(citation: Citation, open: (NoteReference) -> Unit) {
     val quote = plainLine(citation.quote)
     Column(
-        Modifier.padding(top = 8.dp)
+        Modifier.padding(top = 6.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Dou.colors.chip)
+            .clip(RoundedCornerShape(6.dp))
             .clickable { open(NoteReference(citation.path, citation.line)) }
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(vertical = 4.dp)
             .semantics { contentDescription = "出处：${citation.path} 第 ${citation.line} 行：${citation.quote}" },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (quote.isNotEmpty()) {
-            Text("“$quote”", style = MaterialTheme.typography.bodyMedium, color = Dou.colors.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        }
-        Text(citation.source, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub)
+        if (quote.isNotEmpty()) MarkedText(quote, MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), maxLines = 4)
+        Text(
+            buildAnnotatedString {
+                append("来自你的笔记 · ")
+                withStyle(SpanStyle(color = Dou.colors.text, fontWeight = FontWeight.Medium)) { append(citation.path.noteName) }
+                append(" · 第 ${citation.line} 行")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Dou.colors.sub,
+        )
+    }
+}
+
+/**
+ * One line of a note as it reads in the note, not as it is typed: Markdown's marks left out and a table row as its cells,
+ * indentation and list marks kept. The second value says whether the line is a heading.
+ */
+fun noteLine(line: String): Pair<String, Boolean> {
+    val trimmed = line.trim()
+    return when {
+        trimmed.isEmpty() -> " " to false
+        trimmed.startsWith("#") -> plainLine(trimmed) to true
+        // The row of dashes under a table's header says nothing.
+        trimmed.startsWith("|") -> plainLine(trimmed).let { cells -> if (cells.all { it in "-: ·" }) " " else cells } to false
+        else -> line.takeWhile { it.isWhitespace() } + stripInlineMarkdown(trimmed) to false
     }
 }
 
@@ -580,7 +604,7 @@ fun plainLine(line: String): String {
 /** What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销 (asked first). */
 @Composable
 private fun ChangeCard(item: Item, undo: (failed: () -> Unit) -> Unit, open: (NoteReference) -> Unit) {
-    val files = item.changes.joinToString("、") { it.fileName }
+    val files = item.changes.joinToString("、") { it.noteName }
     // The agent words an undone change's commit "已撤销，提交 …".
     val undone = item.commit.startsWith("已撤销")
     var confirming by remember { mutableStateOf(false) }
@@ -601,7 +625,12 @@ private fun ChangeCard(item: Item, undo: (failed: () -> Unit) -> Unit, open: (No
         )
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        QuietLine(if (undone) "已撤销对 $files 的改动" else "改了 $files", Icons.Outlined.Edit, Modifier.weight(1f, fill = false))
+        val line = buildAnnotatedString {
+            if (undone) return@buildAnnotatedString append("已撤销对 $files 的改动")
+            append("改了 ")
+            withStyle(SpanStyle(color = Dou.colors.text, fontWeight = FontWeight.Medium)) { append(files) }
+        }
+        QuietLine(line, Icons.Outlined.Edit, Modifier.weight(1f, fill = false))
         var choosing by remember { mutableStateOf(false) }
         Box {
             LinkLike("查看") { if (item.changes.size == 1) open(NoteReference(item.changes[0])) else choosing = true }
@@ -621,11 +650,11 @@ private fun ChangeCard(item: Item, undo: (failed: () -> Unit) -> Unit, open: (No
 /** Something Dou did ("已加定时任务 · …"), said quietly in the flow of the conversation. */
 @Composable
 private fun EventLine(text: String) {
-    QuietLine(text, Icons.Filled.Check, Modifier.fillMaxWidth())
+    QuietLine(AnnotatedString(text), Icons.Filled.Check, Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun QuietLine(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
+private fun QuietLine(text: AnnotatedString, icon: ImageVector, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Icon(icon, contentDescription = null, tint = Dou.colors.sub, modifier = Modifier.size(13.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = Dou.colors.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)

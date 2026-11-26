@@ -1,6 +1,5 @@
 package com.max1874.dou
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,17 +30,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** A whole note with line numbers, over whatever screen opened it, scrolled to the cited line and marking it. */
+/**
+ * A whole note with line numbers, over whatever screen opened it, scrolled to the line an answer drew on, which carries the
+ * same highlighter mark as in the conversation. Lines show as they read, not as they are typed.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit) {
@@ -73,7 +75,7 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
         Row(Modifier.padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(reference.path.fileName, style = MaterialTheme.typography.titleMedium)
+                Text(reference.path.noteName, style = MaterialTheme.typography.titleMedium)
                 // The note's folder, if it is not at the top of ~/AI, and the cited line.
                 val subtitle = listOfNotNull(reference.path.folder.ifEmpty { null }, reference.line?.let { "第 $it 行" }).joinToString(" · ")
                 if (subtitle.isNotEmpty()) {
@@ -103,11 +105,11 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
 
 @Composable
 private fun NoteLine(number: Int, line: String, cited: Boolean) {
+    val (text, heading) = noteLine(line)
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (cited) Dou.colors.hl else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .semantics(mergeDescendants = true) { contentDescription = if (cited) "出处，第 $number 行：$line" else "第 $number 行：$line" },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -115,13 +117,11 @@ private fun NoteLine(number: Int, line: String, cited: Boolean) {
             "$number",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = if (cited) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+            fontWeight = if (cited) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 24.dp).padding(top = 3.dp),
         )
-        Text(
-            line.ifEmpty { " " },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (cited) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        val style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp, fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal)
+        if (cited) MarkedText(text, style) else Text(text, style = style)
     }
 }

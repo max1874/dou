@@ -5,21 +5,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,10 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 
-/** Dou's one conversation, whichever entrance each message came from. */
+/** Dou's one conversation, whichever entrance each message came from, read as one dated record. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: (NoteReference) -> Unit) {
@@ -51,7 +57,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
     val colors = Dou.colors
     Scaffold(
         topBar = {
-            // No title over the conversation (direction C, `DESIGN.md`): Dou's face, which holds the connection and the
+            // No title over the conversation (`DESIGN.md`): Dou's face, which holds the connection and the
             // background tasks, and the schedule.
             TopAppBar(
                 title = {
@@ -138,13 +144,34 @@ private fun Messages(conversation: Conversation, undo: (Item, () -> Unit) -> Uni
     LazyColumn(
         state = state,
         reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(36.dp, Alignment.Bottom),
+        verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.Bottom),
         contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(conversation.items.asReversed(), key = { it.id }) { item ->
-            ItemView(item, undo, open, retry) { conversation.imageBytes(it) }
+        val newestFirst = conversation.items.asReversed()
+        itemsIndexed(newestFirst, key = { _, item -> item.id }) { index, item ->
+            // An item brings the heading of the day it opens, so the list still follows items.
+            val day = item.at.beijingDay()
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                if (item.at > 0 && newestFirst.getOrNull(index + 1)?.at?.beijingDay() != day) DayHeading(day)
+                ItemView(item, undo, open, retry) { conversation.imageBytes(it) }
+            }
         }
+    }
+}
+
+/** A day of the conversation begins: its name, then a rule to the edge. */
+@Composable
+private fun DayHeading(day: LocalDate) {
+    val (name, detail) = day.heading()
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Dou.colors.text)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = Dou.colors.faint)
+        HorizontalDivider(Modifier.weight(1f).padding(start = 6.dp), color = Dou.colors.line)
     }
 }
 

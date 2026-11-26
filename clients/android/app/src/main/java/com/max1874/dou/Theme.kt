@@ -13,7 +13,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** The mockup's colour tokens (~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html), named as it names them. */
+/**
+ * The same colours as the Apple apps (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark, [hl], the
+ * highlighter over a line quoted from the notes. The names are the first mockup's.
+ */
 @Immutable
 data class DouColors(
     val win: Color, val line: Color, val text: Color, val sub: Color, val faint: Color, val sel: Color,
@@ -22,18 +25,17 @@ data class DouColors(
 )
 
 private val LightColors = DouColors(
-    win = Color(0xFFFFFFFF), line = Color(0xFFE5E5E5), text = Color(0xFF0D0D0D), sub = Color(0xFF5D5D5D),
-    faint = Color(0xFF8F8F8F), sel = Color(0xFFEBEBED), user = Color(0xFFF4F4F4), userText = Color(0xFF0D0D0D),
-    chip = Color(0xFFF4F4F4), card = Color(0xFFF9F9F9), accent = Color(0xFF0D0D0D), onAccent = Color.White,
-    field = Color(0xFFFFFFFF), ok = Color(0xFF34C759), hl = Color(0xFFFFF1B8),
+    win = Color(0xFFFFFFFF), line = Color(0xFFE9E7E3), text = Color(0xFF1C1B1A), sub = Color(0xFF66635D),
+    faint = Color(0xFF76736D), sel = Color(0xFFECEAE6), user = Color(0xFFF3F1ED), userText = Color(0xFF1C1B1A),
+    chip = Color(0xFFF3F1ED), card = Color(0xFFFAF9F7), accent = Color(0xFF1C1B1A), onAccent = Color(0xFFFAFAF8),
+    field = Color(0xFFFFFFFF), ok = Color(0xFF2F9E6B), hl = Color(0xFFFFEFA6),
 )
 
-// The same neutral dark surface as the Mac and iPhone apps (direction C, `DESIGN.md`).
 private val DarkColors = DouColors(
-    win = Color(0xFF161616), line = Color(0xFF2E2E2E), text = Color(0xFFECECEC), sub = Color(0xFFB4B4B4),
-    faint = Color(0xFF8E8E8E), sel = Color(0xFF2A2A2C), user = Color(0xFF262626), userText = Color(0xFFECECEC),
-    chip = Color(0xFF262626), card = Color(0xFF1C1C1C), accent = Color(0xFFECECEC), onAccent = Color(0xFF0D0D0D),
-    field = Color(0xFF1E1E1E), ok = Color(0xFF30D158), hl = Color(0xFF4A4020),
+    win = Color(0xFF191817), line = Color(0xFF2F2E2C), text = Color(0xFFEDEBE7), sub = Color(0xFFA5A29B),
+    faint = Color(0xFF8F8C85), sel = Color(0xFF2B2A28), user = Color(0xFF2B2A28), userText = Color(0xFFEDEBE7),
+    chip = Color(0xFF2B2A28), card = Color(0xFF1F1E1D), accent = Color(0xFFEDEBE7), onAccent = Color(0xFF1C1B1A),
+    field = Color(0xFF222120), ok = Color(0xFF4CC38A), hl = Color(0xFF524417),
 )
 
 private val LocalDouColors = staticCompositionLocalOf { LightColors }

@@ -133,7 +133,7 @@ fun Composer(conversation: Conversation, feedback: Feedback, showTasks: () -> Un
             )
             val press = remember { MutableInteractionSource() }
             val pressed by press.collectIsPressedAsState()
-            val opacity by animateFloatAsState(if (canSend) 1f else 0.25f, Motion.PRESS.spec(), label = "send")
+            val opacity by animateFloatAsState(if (canSend) 1f else 0f, Motion.PRESS.spec(), label = "send")
             val scale by animateFloatAsState(if (pressed) 0.92f else 1f, Motion.PRESS.spec(), label = "press")
             Box(
                 Modifier.size(32.dp)
