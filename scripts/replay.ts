@@ -21,7 +21,7 @@ import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,8 @@ const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..")
 const only = options.only?.split(",");
 const cases = set.cases.filter(({ id }) => !only || only.includes(id));
 
-const rig = mkdtempSync(join(tmpdir(), "dou-replay."));
+// Under /tmp, not the per-user temporary folder: the service's local socket must fit in a path of 103 bytes.
+const rig = mkdtempSync("/tmp/dou-replay.");
 const notes = join(rig, "AI");
 execFileSync("git", ["clone", "--quiet", "--local", "--no-checkout", set.notes, notes]);
 const git = (...args: string[]) => execFileSync("git", ["-C", notes, ...args], { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
