@@ -11,6 +11,11 @@ struct ConversationView: View {
     @State private var newest: String?
     /// Whether the column keeps to its end as rows arrive and replies grow: until Max scrolls up away from it.
     @State private var following = true
+    /// Whether the column shows its end, as of the last layout.
+    @State private var atEnd = true
+    /// Finishes following once the thread stops changing: a scroll asked for while rows and images are still arriving
+    /// can stop short of the end.
+    @State private var settle: Task<Void, Never>?
 
     private enum Row: Identifiable {
         case item(Item), line(LocalLine)
@@ -127,10 +132,11 @@ struct ConversationView: View {
                     viewport: $0.containerSize.height
                 )
             } action: { old, new in
+                atEnd = new.visibleEnd >= new.content - 24
                 if new.content == old.content && new.viewport == old.viewport {
                     // Only scrolling moves the column with nothing else changed. Up and away from the end lets it rest there and
                     // back at the end follows again; a glide down to the end never stops it following.
-                    if new.visibleEnd >= new.content - 24 {
+                    if atEnd {
                         following = true
                     } else if new.visibleEnd < old.visibleEnd {
                         following = false
@@ -147,6 +153,11 @@ struct ConversationView: View {
                         } else {
                             position.scrollTo(edge: .bottom)
                         }
+                    }
+                    settle?.cancel()
+                    settle = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if !Task.isCancelled, following, !atEnd { position.scrollTo(edge: .bottom) }
                     }
                 }
                 // Near the top, or a thread too short to scroll at all, which would otherwise keep offering older entries
