@@ -9,7 +9,7 @@
 // Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
 //
 // The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/replay/set.json on the primary Mac):
-//   { "notes": "<the notes repository>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
+//   { "notes": "<the notes repository, a folder of the home directory>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
 //     "images": "<directory of the images the messages carry>", "afterCommit": ["node", "scripts/md_map.ts", "--write"],
 //     "cases": [{ "id": "box-6", "kind": "record", "at": "2026-11-25T23:34:40+08:00", "say": [
 //       { "images": ["….jpg"], "was": 982 }, { "text": "这个是6号", "gap": 7 }, { "text": "6号箱里有什么", "later": true }] }] }
@@ -21,9 +21,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -44,7 +44,13 @@ const cases = set.cases.filter(({ id }) => !only || only.includes(id));
 
 // Under /tmp, not the per-user temporary folder: the service's local socket must fit in a path of 103 bytes.
 const rig = mkdtempSync("/tmp/dou-replay.");
-const notes = join(rig, "AI");
+// The service's home is a folder of links to the real home's entries, except that the notes' name leads to the copy. Dou's
+// rules and habits name the notes by their path (~/AI), and a command that read that path put today's notes into the answer
+// to a message of three days before.
+const home = join(rig, "home");
+mkdirSync(home);
+const notes = join(home, basename(set.notes));
+for (const name of readdirSync(homedir())) if (name !== basename(set.notes)) symlinkSync(join(homedir(), name), join(home, name));
 execFileSync("git", ["clone", "--quiet", "--local", "--no-checkout", set.notes, notes]);
 const git = (...args: string[]) => execFileSync("git", ["-C", notes, ...args], { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
 const tip = git("rev-parse", "HEAD");
@@ -110,7 +116,7 @@ function seed(at: number, nextID: number) {
 async function launch(now: number) {
   const service = spawn(process.execPath, ["--import", clock, join(code, "src/client.ts"), "--serve", "--workspace", notes], {
     stdio: ["pipe", "ignore", "inherit"],
-    env: { HOME: homedir(), PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly",
+    env: { HOME: home, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly",
       REPLAY_CLOCK: String(now - Date.now()), ...model },
   });
   for (let tries = 0; tries < 100; tries++) {
@@ -189,6 +195,12 @@ try {
           const item = await ended(task);
           const mine = steps.filter((_, position) => tasks[position] === task);
           const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
+          // The one way left to read today's notes: naming the real folder in full.
+          if (readdirSync(join(state, "trace")).some(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean)
+            .map(line => JSON.parse(line) as { task: number; kind: string; arguments?: unknown })
+            .some(event => event.task === task && event.kind === "tool" && JSON.stringify(event.arguments).includes(set.notes + "/")))) {
+            console.log(`!! task ${task} of ${each.id} read the real notes by their full path; its reply is not a replay`);
+          }
           let added = "";
           if (hash) {
             for (const path of item.changes) {
