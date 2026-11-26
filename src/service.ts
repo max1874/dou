@@ -282,7 +282,7 @@ export async function serve(location: Location) {
       store.value.stranded = paths;
       if (paths.some(path => !known.includes(path))) {
         tell("k-" + digest(paths.join("\n") + Date.now()), `自检发现笔记里有 ${paths.length} 个文件改过但没有提交：` +
-          `${paths.slice(0, 6).join("、")}${paths.length > 6 ? " 等" : ""}。现在没有事在做，不是写到一半；这些改动还没同步到别的设备，也撤销不了。`);
+          `${paths.slice(0, 6).join("、")}${paths.length > 6 ? " 等" : ""}。现在没有事在做，不是写到一半；这些改动还没同步到别的设备，也撤销不了。要留下就说一声，我来提交。`);
       } else if (paths.length !== known.length) store.save();
     } catch (error) {
       if (error instanceof StateError) return fail(error);

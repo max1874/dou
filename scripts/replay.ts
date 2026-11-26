@@ -6,7 +6,7 @@
 // Feishu, and commands that would act outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real
 // state and notes.
 //
-// Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
+// Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>] [--model <another model of the same service>]
 //
 // The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/replay/set.json on the primary Mac):
 //   { "notes": "<the notes repository, a folder of the home directory>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
@@ -35,8 +35,8 @@ type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
   citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" } } });
-if (!positionals[0]) throw new Error("usage: node scripts/replay.ts <set.json> [--only id,id] [--code <checkout>]");
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, model: { type: "string" } } });
+if (!positionals[0]) throw new Error("usage: node scripts/replay.ts <set.json> [--only id,id] [--code <checkout>] [--model <name>]");
 const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Replay;
 const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..");
 const only = options.only?.split(",");
@@ -64,6 +64,7 @@ for (const line of readFileSync(set.env, "utf8").split("\n")) {
   const found = /^(?:export\s+)?(DOU_API_KEY|DOU_BASE_URL|DOU_MODEL)=(.*)$/u.exec(line.trim());
   if (found) model[found[1]!] = found[2]!.replace(/^(['"])(.*)\1$/u, "$2");
 }
+if (options.model) model.DOU_MODEL = options.model;
 const said = readdirSync(set.memory).filter(name => name.endsWith(".jsonl")).sort()
   .flatMap(name => readFileSync(join(set.memory, name), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Said));
 const day = (time: number) => new Date(time + 8 * 3600_000).toISOString().slice(0, 10);

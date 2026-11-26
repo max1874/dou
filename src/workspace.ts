@@ -323,6 +323,19 @@ export class Workspace {
       .filter(({ code, path }) => code !== "??" || isWorkspaceNotePath(path)).map(({ path }) => path));
   }
 
+  // The stranded files a task takes into its own commit because the user said to keep them: the ones named, or all of them.
+  // Left where they are: another running task's unfinished edits, and what the reconciliation after the task would put back
+  // (rules for other agents, a schedule that does not parse), which here would destroy an edit that is not Dou's.
+  async keep(named: readonly string[], unfinished: readonly string[]) {
+    const stranded = await this.stranded();
+    const unknown = named.filter(path => !stranded.includes(path));
+    if (unknown.length) throw new Error(`no uncommitted change in ${unknown.join(", ")}`);
+    const unreadable = stranded.includes(scheduleNote) && (await this.schedule()).errors.length > 0;
+    const asked = named.length ? named : stranded;
+    const kept = asked.filter(path => !unfinished.includes(path) && !protectedName(path) && !(path === scheduleNote && unreadable));
+    return { kept, left: asked.filter(path => !kept.includes(path)) };
+  }
+
   async #restore(path: string, untracked: boolean) {
     if (untracked) await rm(join(this.#root, path), { force: true });
     else await this.#git("checkout", "--", path);
