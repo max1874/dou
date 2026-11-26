@@ -11,6 +11,9 @@ enum class Cadence(val title: String) { DAILY("每天"), WEEKLY("每周"), MONTH
  */
 data class Slot(val job: Schedule.Job, val cadence: Cadence, val day: String, val hour: String, val order: String)
 
+/** The job in one line: its name, or without one its text as prose. */
+val Schedule.Job.title get() = name ?: plainLine(text)
+
 /** Whether the job sends its text as a reminder, rather than giving it to Dou to do. */
 val Schedule.Job.sends get() = action != "做"
 

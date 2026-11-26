@@ -29,9 +29,11 @@ One note in `~/AI`, one job per list item, written so Max can read and edit it b
 - 每周三 23:00 · 发：浇花
 - 2026-12-01 08:10 · 发：交物业费
 - 2027-06-27 前 90、60、30、14、7、3、1、0 天 09:00 · 发：doudou.website 到期（NameCheap）
-- 每天 22:00 · 做：查明天北京的天气，一句话告诉我
+- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我
 - （停）每天 23:00 · 发：该读书了
 ```
+
+A job may carry a short name in 「」 right after 发 or 做 (Max, 2026-11-26: "按你建议来"). The apps' timetable and the conversation's "已加定时任务 · …" lines show the name instead of the text, which for a 做 job is a long instruction. The name is optional and is not part of the job's identity, so naming or renaming a job keeps what it has fired; Dou names the 做 jobs it adds.
 
 The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below). Deliberately absent: intervals shorter than a day and anything that watches a value (humidity, prices every 5 minutes); those are monitors, not reminders, and the home ones move to Home Assistant or `home-bot`.
 

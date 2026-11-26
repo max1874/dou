@@ -294,7 +294,7 @@ export async function serve(location: Location) {
     const { jobs, errors } = await workspace.schedule();
     const now = Date.now();
     return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
-      key: job.key, line: job.line, when: job.when, action: job.action, text: job.text, paused: job.paused,
+      key: job.key, line: job.line, when: job.when, action: job.action, name: job.name ?? null, text: job.text, paused: job.paused,
       next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
       runs: store.value.schedule[job.key]?.runs ?? [],
     })) };

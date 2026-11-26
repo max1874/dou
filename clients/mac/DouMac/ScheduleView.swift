@@ -27,7 +27,7 @@ struct ScheduleView: View {
             case .active: if job.paused { return false }
             case .paused: if !job.paused { return false }
             }
-            return search.isEmpty || job.text.localizedCaseInsensitiveContains(search) || job.when.localizedCaseInsensitiveContains(search)
+            return search.isEmpty || [job.name ?? "", job.text, job.when].contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
@@ -148,7 +148,7 @@ private struct JobRow: View {
                     Text(day).foregroundStyle(.sub).frame(width: dayWidth * scale, alignment: .leading)
                 }
                 Text(time).fontWeight(.medium).monospacedDigit().frame(width: 76 * scale, alignment: .leading)
-                Text(Markdown.plainSummary(job.text))
+                Text(job.title)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(job.paused ? "已暂停" : (job.sends ? "提醒你" : "交给 Dou 做"))

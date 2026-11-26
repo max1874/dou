@@ -292,6 +292,8 @@ public struct Schedule: Codable, Sendable {
         public var when: String
         /// "发" sends the text as written; "做" gives it to Dou as a message.
         public var action: String
+        /// What lists call the job, when it has been given a name.
+        public var name: String?
         public var text: String
         public var paused: Bool
         public var next: Date?

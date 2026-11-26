@@ -25,7 +25,7 @@ const files: Record<string, string> = {
   "Decisions.md": "# 决定\n\n- 2026-11-01 启动器用 Raycast\n- 2026-11-12 截图统一用 CleanShot X\n- 2026-11-18 Dou 替代 Hermes\n",
   "Guides/Mac快捷键.md": "# Mac 快捷键\n\n## 启动\n\n- 打开 Raycast：连按两下 ⌘\n- 截图：⇧⌘4（CleanShot X 接管）\n- 切换输入法：Caps Lock\n",
   "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发：该换视频会员了\n" +
-    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n",
+    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n",
 };
 for (const [path, text] of Object.entries(files)) {
   mkdirSync(dirname(join(workspace, path)), { recursive: true });

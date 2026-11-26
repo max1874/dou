@@ -33,6 +33,8 @@ export type Job = {
   line: number;
   when: string;
   action: "发" | "做";
+  // What lists call the job, written 「…」 after 发 or 做. It is no part of the key, so naming a job keeps what it has fired.
+  name?: string;
   text: string;
   paused: boolean;
   minute: number;
@@ -180,13 +182,13 @@ export function parseSchedule(text: string) {
   const errors: string[] = [];
   for (const [index, line] of text.split("\n").entries()) {
     if (!/^[-*]\s/u.test(line)) continue;
-    const item = /^[-*]\s+(（停）|\(停\))?\s*(.+?)\s*[·・]\s*(发|做)\s*[:：]\s*(.+?)\s*$/u.exec(line);
+    const item = /^[-*]\s+(（停）|\(停\))?\s*(.+?)\s*[·・]\s*(发|做)\s*(?:「\s*([^」]*?)\s*」)?\s*[:：]\s*(.+?)\s*$/u.exec(line);
     const fail = (reason: string) => errors.push(`第 ${index + 1} 行${reason}：${line.trim()}`);
     if (!item) {
-      fail("不是「时间 · 发：内容」或「时间 · 做：内容」的格式");
+      fail("不是「时间 · 发：内容」或「时间 · 做：内容」的格式（发或做后面可以带「短名字」）");
       continue;
     }
-    const [, paused, rawWhen, action, body] = item;
+    const [, paused, rawWhen, action, name, body] = item;
     // The clock is read before spaces are dropped, so "2026-12-01 8:10" cannot run the date into the hour.
     const time = /^(.*?)\s*(\d{1,2})[:：](\d{2})$/u.exec(rawWhen!.trim());
     const hour = Number(time?.[2]), minute = Number(time?.[3]);
@@ -205,6 +207,7 @@ export function parseSchedule(text: string) {
       line: index + 1,
       when: rawWhen!.trim(),
       action: action as Job["action"],
+      ...(name ? { name } : {}),
       text: body!,
       paused: Boolean(paused),
       minute: hour * 60 + minute,

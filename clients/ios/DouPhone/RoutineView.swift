@@ -62,12 +62,15 @@ struct RoutineView: View {
             .confirmationDialog("删除这条定时任务？", isPresented: $deleting, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { act(.delete) }
             } message: {
-                Text("删掉「\(job.text)」后，到点不再执行。")
+                Text("删掉「\(job.title)」后，到点不再执行。")
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle").font(.dou(12)).foregroundStyle(.red)
             }
-            Field(job.action == "做" ? "到点交给 Dou 做（回答发到飞书）" : "到点提醒你（发到飞书）") { Text(job.text) }
+            Field(job.action == "做" ? "到点交给 Dou 做（回答发到飞书）" : "到点提醒你（发到飞书）") {
+                if let name = job.name { Text(name).fontWeight(.semibold) }
+                Text(job.text)
+            }
             Field("什么时候") {
                 Text("\(Text(Image(systemName: "clock")).font(.dou(11))) \(job.when)")
                 if let next = job.paused ? "已暂停" : job.next.map({ "下次：\($0.dayWeekdayAndTime)" }) {

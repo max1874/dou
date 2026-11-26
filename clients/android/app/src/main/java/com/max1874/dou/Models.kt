@@ -132,6 +132,8 @@ data class Schedule(
         val time: String,
         /** "发" sends the text as written; "做" gives it to Dou as a message. */
         val action: String,
+        /** What lists call the job, when it has been given a name. */
+        val name: String?,
         val text: String,
         val paused: Boolean,
         val next: Long?,
@@ -158,6 +160,7 @@ data class Schedule(
                     line = it.getInt("line"),
                     time = it.getString("when"),
                     action = it.getString("action"),
+                    name = if (it.isNull("name")) null else it.getString("name"),
                     text = it.getString("text"),
                     paused = it.getBoolean("paused"),
                     next = if (it.isNull("next")) null else it.getLong("next"),

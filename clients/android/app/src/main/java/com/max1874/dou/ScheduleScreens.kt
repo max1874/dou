@@ -134,7 +134,7 @@ private fun JobRow(job: Schedule.Job, day: String, hour: String, inset: Dp, divi
                 if (day.isNotEmpty()) Text(day, style = MaterialTheme.typography.bodySmall, color = if (job.paused) colors.faint else colors.sub)
             }
             Column(Modifier.weight(1f)) {
-                Text(plainLine(job.text), style = MaterialTheme.typography.bodyLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(job.title, style = MaterialTheme.typography.bodyLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Swap(if (job.paused) "已暂停" else if (job.sends) "提醒你" else "交给 Dou 做") {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = if (job.sends || job.paused) colors.faint else colors.sub)
                 }
@@ -233,7 +233,10 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
                     }
                 }
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                Labeled(if (job.action == "做") "到点交给 Dou 做（回答发到飞书）" else "到点提醒你（发到飞书）") { Text(job.text) }
+                Labeled(if (job.action == "做") "到点交给 Dou 做（回答发到飞书）" else "到点提醒你（发到飞书）") {
+                    job.name?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+                    Text(job.text)
+                }
                 Labeled("什么时候") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, modifier = Modifier.size(12.dp))
@@ -276,7 +279,7 @@ fun RoutineSheet(key: String, conversation: Conversation, open: (NoteReference) 
         AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Text("删除这个定时任务？") },
-            text = { Text("删掉「${job.text}」后，到点不再执行。") },
+            text = { Text("删掉「${job.title}」后，到点不再执行。") },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = false

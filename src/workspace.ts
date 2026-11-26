@@ -43,7 +43,7 @@ function parts(path: string) {
 
 // What a change to the schedule note did, in the words the conversation shows.
 function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
-  const describe = (job: Job) => `${job.when} · ${job.text}`;
+  const describe = (job: Job) => `${job.when} · ${job.name ?? job.text}`;
   const old = new Map(before.map(job => [job.key, job]));
   const now = new Map(after.map(job => [job.key, job]));
   return [
@@ -213,7 +213,7 @@ export class Workspace {
     if (!schedule) return result;
     const now = Date.now();
     return { ...result, events: scheduleEvents(before, schedule.jobs),
-      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
+      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${job.name ? `「${job.name}」` : ""}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
   }
 
   // Verifies a verbatim quotation against a real workspace note on disk and returns its exact line number.
@@ -272,6 +272,7 @@ export class Workspace {
       jobs: parsed.jobs.map(job => ({
         when: job.when,
         action: job.action,
+        ...(job.name ? { name: job.name } : {}),
         text: job.text,
         paused: job.paused,
         next: job.paused ? "paused" : (time => time ? when(time, now) : "no further run")(next(job, now)),

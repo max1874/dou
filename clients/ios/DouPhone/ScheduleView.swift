@@ -109,7 +109,7 @@ private struct JobRow: View {
             }
             .frame(width: timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Markdown.plainSummary(job.text)).font(.dou(15.5)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(job.title).font(.dou(15.5)).lineLimit(2).multilineTextAlignment(.leading)
                 Text(job.paused ? "已暂停" : job.sends ? "提醒你" : "交给 Dou 做")
                     .font(.dou(12.5))
                     .foregroundStyle(job.sends || job.paused ? Color.faint : .sub)

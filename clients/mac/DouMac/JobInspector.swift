@@ -65,6 +65,7 @@ struct JobInspector: View {
                 CossSeparator()
 
                 detailBlock(label: job.sends ? "到点提醒你（发到飞书）" : "到点交给 Dou 做（回答发到飞书）") {
+                    if let name = job.name { Text(name).font(.system(size: 13, weight: .semibold)) }
                     Text(job.text).font(.system(size: 13)).lineSpacing(3.5)
                 }
                 CossSeparator()
@@ -115,7 +116,7 @@ struct JobInspector: View {
         .confirmationDialog("删除这个定时任务？", isPresented: $confirmsDelete) {
             Button("删除", role: .destructive) { act(.delete) }
         } message: {
-            Text("删掉「\(job.text)」后，到点不再执行。")
+            Text("删掉「\(job.title)」后，到点不再执行。")
         }
         .onChange(of: job.paused) { paused = nil }
         .id(job.id)
