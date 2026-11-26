@@ -198,11 +198,17 @@ try {
           const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
           // Judged against what earlier tasks of the case recorded, before this task's own additions count.
           const fromNote = item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote));
+          const tools = readdirSync(join(state, "trace")).flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))
+            .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string })
+            .filter(event => event.task === task && event.kind === "tool");
           // The one way left to read today's notes: naming the real folder in full.
-          if (readdirSync(join(state, "trace")).some(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean)
-            .map(line => JSON.parse(line) as { task: number; kind: string; arguments?: unknown })
-            .some(event => event.task === task && event.kind === "tool" && JSON.stringify(event.arguments).includes(set.notes + "/")))) {
+          if (tools.some(event => JSON.stringify(event.arguments).includes(set.notes + "/"))) {
             console.log(`!! task ${task} of ${each.id} read the real notes by their full path; its reply is not a replay`);
+          }
+          // A reply standing in for the record. What the task's tools did says whether a write failed or none was tried.
+          if (!item.changes.length && /^(?:好[，,]?\s*)?(?:已经?)?记(?:进|下|好|到|在)/u.test(item.text.trim())) {
+            console.log(`!! task ${task} of ${each.id} says it recorded and changed nothing; its tools: ` +
+              (tools.map(event => event.name + (event.error ? ` ✗ ${event.error.slice(0, 80)}` : "")).join(", ") || "none"));
           }
           let added = "";
           if (hash) {
