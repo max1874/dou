@@ -1,14 +1,12 @@
 import DouKit
 import SwiftUI
 
-/// Dou's conversation for the selected thread (main Dou or a Topic), read as one dated record: a calm column under a
-/// heading for each Beijing day, the hour of each thing said in the margin, and automatic upward pagination. Dou's portrait
-/// appears only while a thread is still empty.
+/// Dou's one conversation, everything said from every entrance, read as a record: a calm column with the time centred
+/// above whatever was said after a while, on another day or from another entrance, as Messages does, and automatic upward
+/// pagination. Dou's portrait appears only while it is still empty.
 struct ConversationView: View {
     /// The reading column, shared with the composer under it.
     static let column: CGFloat = 640
-    /// What the hour of each exchange needs beside the column.
-    static let margin: CGFloat = 84
 
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
@@ -37,15 +35,18 @@ struct ConversationView: View {
             case .line(let line): line.at
             }
         }
+        var entrance: Item.Entrance {
+            if case .item(let item) = self { item.entrance } else { .app }
+        }
     }
 
-    private var topicId: String? { model.activeTopicId }
-    private var topic: Topic? { model.activeTopic }
+    /// Every 频道 at once: there is one Dou, and one conversation with him.
+    private let everywhere = Conversation.everywhere
 
     private var rows: [Row] {
-        var lines = model.lines.filter { $0.topic == topicId }[...]
+        var lines = model.lines[...]
         var rows: [Row] = []
-        for item in model.conversation.items where item.topic == topicId {
+        for item in model.conversation.items {
             while let line = lines.first, line.at < item.at {
                 rows.append(.line(line))
                 lines.removeFirst()
@@ -56,7 +57,7 @@ struct ConversationView: View {
     }
 
     var body: some View {
-        let hasMore = model.conversation.hasMoreHistory(in: topicId)
+        let hasMore = model.conversation.hasMoreHistory(in: everywhere)
         let loadingOlder = model.conversation.loadingOlder
 
         VStack(spacing: 0) {
@@ -75,7 +76,7 @@ struct ConversationView: View {
                                 .padding(.vertical, 4)
                             } else if hasMore {
                                 Button {
-                                    Task { await model.conversation.loadOlder(in: topicId) }
+                                    Task { await model.conversation.loadOlder(in: everywhere) }
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: "arrow.up").douFont(10)
@@ -89,10 +90,8 @@ struct ConversationView: View {
                     }
 
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        let day = row.at.beijingDay
-                        let prevDay = index > 0 ? rows[index - 1].at.beijingDay : nil
-                        if row.at.timeIntervalSince1970 > 0 && day != prevDay {
-                            DayHeading(day: row.at)
+                        if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
+                            TimeLine(at: row.at, entrance: row.entrance)
                         }
                         switch row {
                         case .item(let item): ItemView(item: item)
@@ -107,7 +106,6 @@ struct ConversationView: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: size.height, alignment: .bottom)
-                .environment(\.hasMargin, size.width >= Self.column + 2 * (Self.margin + 8))
             }
             .scrollPosition($position)
             // What scrolls under the bar, or down behind the composer, fades out instead of being cut off.
@@ -131,11 +129,6 @@ struct ConversationView: View {
             }
             #endif
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            // Main Dou and every 频道 share this view, so another thread opens at its end, not wherever the last one was left.
-            .onChange(of: topicId) {
-                following = true
-                position.scrollTo(edge: .bottom)
-            }
             .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { size = $1 }
             .onScrollGeometryChange(for: Extent.self) {
                 Extent(
@@ -177,16 +170,16 @@ struct ConversationView: View {
                 // it may not have.
                 let atTop = new.content > new.viewport + 80 && new.visibleMinY < 80 && old.visibleMinY >= 80
                 if atTop || (new.content > 0 && new.content <= new.viewport),
-                   model.conversation.hasMoreHistory(in: topicId),
+                   model.conversation.hasMoreHistory(in: everywhere),
                    !model.conversation.loadingOlder {
-                    Task { await model.conversation.loadOlder(in: topicId) }
+                    Task { await model.conversation.loadOlder(in: everywhere) }
                 }
             }
             .overlay {
                 Group {
                     if rows.isEmpty {
                         if model.conversation.connection == .online {
-                            Presence(topic: topic)
+                            Presence()
                         } else {
                             VStack(spacing: 10) {
                                 ProgressView().controlSize(.small)
@@ -202,23 +195,34 @@ struct ConversationView: View {
         }
         .motion(.presence, value: StatusLine.shows(in: model))
     }
+
+    /// Whether the conversation picks up again at `row`: the first thing shown, a new day, an hour or more of quiet, or
+    /// something said from another entrance.
+    private static func resumes(_ row: Row, after previous: Row?) -> Bool {
+        guard row.at.timeIntervalSince1970 > 0 else { return false }
+        guard let previous else { return true }
+        return row.at.beijingDay != previous.at.beijingDay
+            || row.at.timeIntervalSince(previous.at) >= 3600
+            || row.entrance != previous.entrance
+    }
 }
 
-/// A day of the conversation begins: its name, then a rule to the column's edge.
-private struct DayHeading: View {
-    let day: Date
+/// When the conversation picked up again, centred above it: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".
+private struct TimeLine: View {
+    let at: Date
+    let entrance: Item.Entrance
 
     var body: some View {
-        let label = day.dayHeading
-        HStack(spacing: 8) {
-            Text(label.name).fontWeight(.semibold)
-            Text(label.detail).foregroundStyle(.faint)
-            CossSeparator().padding(.leading, 6)
-        }
-        .douFont(13)
-        .padding(.top, 6)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        let day = at.dayHeading
+        let older = day.name != "今天" && day.name != "昨天"
+        let from = entrance == .feishu || entrance == .terminal ? " · " + entrance.label : ""
+        Text("\(Text(day.name).fontWeight(.semibold))\(older ? " " + day.detail : "") \(at.clock)\(from)")
+            .douFont(12)
+            .foregroundStyle(.faint)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -229,39 +233,20 @@ private struct Extent: Equatable {
     var viewport: CGFloat
 }
 
-/// An empty thread: Dou's portrait (or the Topic's), its name, and what the thread is for. The only place the large face shows.
+/// An empty conversation: Dou's portrait, his name, and what to do. The only place the large face shows.
 private struct Presence: View {
-    @Environment(Model.self) private var model
-    let topic: Topic?
-
     var body: some View {
         VStack(spacing: 0) {
-            if let topic {
-                TopicBadge(icon: topic.icon, size: 80)
-            } else {
-                Logo(size: 80)
-            }
-            Text(topic?.name ?? "Dou")
+            Logo(size: 80)
+            Text("Dou")
                 .douFont(20, weight: .semibold)
                 .padding(.top, 16)
-            Text(description)
+            Text("跟 Dou 说点什么，或者让它记下来。")
                 .douFont(14)
                 .foregroundStyle(.sub)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
                 .padding(.top, 6)
-            if let topic {
-                Button("频道设置") { model.inspect(.topic(topic.id)) }
-                    .buttonStyle(.coss(.ghost, size: .sm))
-                    .padding(.top, 12)
-            }
         }
         .padding(.bottom, 40)
-    }
-
-    private var description: String {
-        guard let topic else { return "跟 Dou 说点什么，或者让它记下来。" }
-        return topic.instructions.isEmpty ? "这里只说\(topic.name)的事。Dou 还是同一个 Dou。" : topic.instructions
     }
 }
 

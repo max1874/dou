@@ -2,11 +2,9 @@ import DouKit
 import Foundation
 import Observation
 
-/// What occupies the main center pane: Dou's main thread, a Topic thread, or a bottom utility manager.
+/// What occupies the window below the toolbar: the conversation, or one of the two pages its toolbar opens.
 enum Section: Hashable {
     case dou
-    case topic(String)
-    case history
     case schedule
     case plugins
 }
@@ -15,18 +13,16 @@ enum Section: Hashable {
 enum Focus: Hashable {
     case note(path: String, line: Int?)
     case job(Schedule.Job.ID)
-    case topic(Topic.ID)
 }
 
 /// Something that failed in this window (a send, a stop, an undo): shown here only, never kept by Dou.
 struct LocalLine: Identifiable {
     let id = UUID()
     let at = Date.now
-    var topic: String?
     var text: String
 }
 
-/// The window's state around Dou's one conversation, its Topics, bottom utilities and inspector.
+/// The window's state around Dou's one conversation, its two pages, search and inspector.
 @Observable @MainActor
 final class Model {
     private(set) var account = Account.local() ?? Account.savedRemote()
@@ -37,14 +33,15 @@ final class Model {
     /// What the inspector showed before, for its back button.
     private(set) var previous: Focus?
     var showsInspector = false
-    var showingNewTopic = false
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// Pre-filled query when jumping into the full-archive History view.
-    var historyQuery = ""
+    /// The toolbar's search over everything said; while it holds text, its results stand in for the conversation.
+    var search = ""
+    /// Counts ⌘F presses, which live in the menu, for the window to put the cursor in the search field.
+    private(set) var findRequests = 0
     /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
     var textScale: CGFloat = {
         let saved = UserDefaults.standard.double(forKey: "dou.textScale")
@@ -63,21 +60,7 @@ final class Model {
         UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
     }
 
-    func openHistory(query: String = "") {
-        if !query.isEmpty { historyQuery = query }
-        section = .history
-    }
-
-    /// The selected topic id when viewing a Topic thread, or nil for main Dou / utilities.
-    var activeTopicId: String? {
-        if case .topic(let id) = section { return id }
-        return nil
-    }
-
-    var activeTopic: Topic? {
-        guard let id = activeTopicId else { return nil }
-        return conversation.topics.first { $0.id == id }
-    }
+    func find() { findRequests += 1 }
 
     /// Looks for the local service or saved remote account again.
     func findAccount() {
@@ -118,11 +101,9 @@ final class Model {
 
     func select(_ next: Section) {
         section = next
-        if case .plugins = next {
+        search = ""
+        if next == .plugins {
             Task { await conversation.refreshPlugins() }
-        }
-        if case .topic(let id) = next, case .topic = focus {
-            focus = .topic(id)
         }
     }
 
@@ -140,57 +121,24 @@ final class Model {
         inspection += 1
     }
 
-    /// Sends a message to a thread (the active one unless named); returns false on failure so the composer keeps the text.
-    func send(_ text: String, topic: String?? = nil) async -> Bool {
-        let topic = topic ?? activeTopicId
+    /// Sends a message to Dou (a retry goes back to the 频道 its task was in); returns false on failure so the composer keeps
+    /// the text.
+    func send(_ text: String, topic: String? = nil) async -> Bool {
         do {
             _ = try await conversation.send(text, topic: topic)
             return true
         } catch {
-            fail(error, topic: topic)
+            fail(error)
             return false
         }
     }
 
-    func createTopic(name: String, icon: String, instructions: String) async -> String? {
-        do {
-            let topic = try await conversation.createTopic(name: name, icon: icon, instructions: instructions)
-            section = .topic(topic.id)
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
-    }
-
-    func updateTopic(id: String, name: String, icon: String, instructions: String) async -> String? {
-        do {
-            _ = try await conversation.updateTopic(id: id, name: name, icon: icon, instructions: instructions)
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
-    }
-
-    func deleteTopic(id: String) async -> String? {
-        do {
-            try await conversation.deleteTopic(id: id)
-            if section == .topic(id) { section = .dou }
-            if focus == .topic(id) {
-                focus = nil
-                showsInspector = false
-            }
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
-    }
-
     func stop(_ item: Item) async {
-        do { try await conversation.stop(item) } catch { fail(error, topic: item.topic) }
+        do { try await conversation.stop(item) } catch { fail(error) }
     }
 
     func undo(_ item: Item) async {
-        do { try await conversation.undo(item) } catch { fail(error, topic: item.topic) }
+        do { try await conversation.undo(item) } catch { fail(error) }
     }
 
     /// Returns why the job panel's action failed, for the panel to show; the schedule event shows a success.
@@ -207,13 +155,9 @@ final class Model {
         }
     }
 
-    private func fail(_ error: Error, topic: String? = nil) {
-        report(error.localizedDescription, topic: topic)
-    }
-
-    /// A failure said in the thread it belongs to.
-    func report(_ text: String, topic: String?) {
-        withMotion(.presence) { lines.append(LocalLine(topic: topic, text: text)) }
+    /// A failure, said in the conversation.
+    private func fail(_ error: Error) {
+        withMotion(.presence) { lines.append(LocalLine(text: error.localizedDescription)) }
     }
 
     func dismiss(_ line: LocalLine) {

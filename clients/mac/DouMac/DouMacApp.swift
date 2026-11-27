@@ -24,7 +24,7 @@ struct DouMacApp: App {
             .capture(.main)
             .environment(model)
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1428, height: 848)
         .commands {
             CommandGroup(after: .appInfo) {
@@ -34,8 +34,8 @@ struct DouMacApp: App {
                 }
             }
             CommandGroup(after: .sidebar) {
-                Button("聊天记录与搜索…") { model.openHistory() }
-                    .keyboardShortcut("k", modifiers: .command)
+                Button("搜索说过的话") { model.find() }
+                    .keyboardShortcut("f", modifiers: .command)
                 // With nothing chosen to show, an empty right pane would only be in the way.
                 if model.showsInspector || model.focus != nil {
                     Button(model.showsInspector ? "隐藏右侧栏" : "显示右侧栏") { model.showsInspector.toggle() }

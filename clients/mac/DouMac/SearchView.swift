@@ -1,0 +1,173 @@
+import AppKit
+import DouKit
+import SwiftUI
+
+/// What the toolbar's search found in everything said (`GET /v1/history`), newest first under a heading per day. It stands
+/// in for the conversation while the field holds text, and clearing the field brings the conversation back.
+struct SearchView: View {
+    @Environment(Model.self) private var model
+    @State private var items: [Item] = []
+    @State private var hasMore = false
+    @State private var loading = true
+    @State private var error: String?
+    /// Counts the searches asked for, so a page answering an earlier one is dropped.
+    @State private var generation = 0
+    @State private var pageFailed = false
+
+    private var query: String { model.search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var byDay: [(day: String, items: [Item])] {
+        Dictionary(grouping: items) { $0.at.beijingDay }
+            .sorted { $0.key > $1.key }
+            .map { (day: $0.key, items: $0.value.sorted { $0.at > $1.at }) }
+    }
+
+    var body: some View {
+        Group {
+            if let error {
+                CossEmpty(title: "没搜成", icon: "exclamationmark.triangle", description: error)
+            } else if items.isEmpty {
+                if loading {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    CossEmpty(title: "没有说过「\(query)」", icon: "magnifyingglass", description: "换个词再试试。")
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 28) {
+                        ForEach(byDay, id: \.day) { group in
+                            VStack(alignment: .leading, spacing: 0) {
+                                let heading = group.items[0].at.dayHeading
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(heading.name).douFont(14, weight: .semibold)
+                                    Text(heading.detail).douFont(12.5).foregroundStyle(.faint)
+                                }
+                                .padding(.bottom, 10)
+                                CossSeparator()
+                                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                                    if index > 0 { CossSeparator() }
+                                    SearchResultRow(item: item)
+                                }
+                            }
+                        }
+                        // Reaching the end of what is loaded loads the page before it.
+                        if hasMore {
+                            Group {
+                                if pageFailed {
+                                    Button("没加载出来，再试一次") { pageFailed = false }
+                                        .buttonStyle(.coss(.outline, size: .sm))
+                                } else {
+                                    ProgressView().controlSize(.small)
+                                        .task(id: items.count) { await loadMore() }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 22)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        // Typing waits a moment before asking, and each new query drops the one before.
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            await search()
+        }
+    }
+
+    private func search() async {
+        generation += 1
+        let asked = generation
+        loading = true
+        error = nil
+        do {
+            let page = try await page()
+            guard asked == generation else { return }
+            items = page.items
+            hasMore = page.hasMore
+            pageFailed = false
+        } catch {
+            guard asked == generation else { return }
+            self.error = error.localizedDescription
+        }
+        loading = false
+    }
+
+    private func loadMore() async {
+        guard let oldest = items.map(\.at).min() else { return }
+        let asked = generation
+        do {
+            let page = try await page(before: oldest)
+            guard asked == generation else { return }
+            let known = Set(items.map(\.id))
+            items += page.items.filter { !known.contains($0.id) }
+            hasMore = page.hasMore
+        } catch {
+            if asked == generation, !Task.isCancelled { pageFailed = true }
+        }
+    }
+
+    private func page(before: Date? = nil) async throws -> HistoryPage {
+        try await model.conversation.fetchHistory(before: before, query: query, limit: 100)
+    }
+}
+
+/// One thing said that matched: when and where, what Max said, and Dou's reply, folded when it is long.
+private struct SearchResultRow: View {
+    let item: Item
+    @State private var expanded = false
+
+    private var isLongReply: Bool { item.text.count > 260 }
+
+    private var meta: String {
+        let source: String? = switch (item.kind, item.entrance) {
+        case (.notice, .schedule): "定时提醒"
+        case (.notice, _): nil
+        case (_, .app): nil
+        case (_, let entrance): entrance.label
+        }
+        return ([item.at.clock, source] as [String?]).compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(meta)
+                .douFont(12)
+                .foregroundStyle(.faint)
+                .monospacedDigit()
+
+            if item.kind == .task, item.entrance != .schedule, !item.prompt.isEmpty {
+                Text(item.prompt)
+                    .douFont(15, weight: .medium)
+                    .lineSpacing(3.5)
+                    .textSelection(.enabled)
+            }
+
+            if !item.text.isEmpty {
+                if expanded || !isLongReply {
+                    ReplyText(text: item.text)
+                } else {
+                    Text(Markdown.inlinePlain(item.text))
+                        .douFont(14.5)
+                        .foregroundStyle(.sub)
+                        .lineSpacing(4)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                }
+                if isLongReply {
+                    Button(expanded ? "收起" : "展开全文") {
+                        withMotion(.expand) { expanded.toggle() }
+                    }
+                    .buttonStyle(.plain)
+                    .douFont(12.5, weight: .medium)
+                    .foregroundStyle(.sub)
+                }
+            }
+        }
+        .padding(.vertical, 14)
+    }
+}

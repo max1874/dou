@@ -4,36 +4,27 @@ import SwiftUI
 
 /// One exchange in the conversation (`DESIGN.md`, "划线"): Max's message in a soft bubble, Dou's reply unboxed beneath it, the
 /// lines it drew on highlighted as they stand in the notes, and what it did or changed as quiet lines with 查看 and 撤销.
-/// When it was said hangs in the margin, where the window has one.
+/// When it was said stands centred above it, where the conversation picks up again.
 struct ItemView: View {
-    @Environment(\.hasMargin) private var hasMargin
     let item: Item
 
     var body: some View {
-        // The day stands in the heading above, so the margin gives the hour alone.
-        let time = hasMargin ? nil : item.at.short
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
             VStack(alignment: .leading, spacing: 6) {
-                ScheduleMeta(label: "定时提醒", time: time, instruction: nil)
+                ScheduleMeta(label: "定时提醒", instruction: nil)
                 ReplyText(text: item.text)
             }
-            .marginTime(item.at)
         case (.notice, _):
             EventLine(text: item.text)
         case (_, .schedule):
             VStack(alignment: .leading, spacing: 8) {
-                ScheduleMeta(
-                    label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
-                    time: time,
-                    instruction: item.scheduleInstruction
-                )
+                ScheduleMeta(label: item.isScheduledTest ? "定时任务试跑" : "定时任务", instruction: item.scheduleInstruction)
                 Reply(item: item)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item) }
             }
             .copyUnderPointer(item)
-            .marginTime(item.at)
         default:
             VStack(alignment: .leading, spacing: 18) {
                 Prompt(item: item)
@@ -42,15 +33,8 @@ struct ItemView: View {
                 if !item.changes.isEmpty { ChangeCard(item: item) }
             }
             .copyUnderPointer(item)
-            // Beside the first line of the bubble, which sits lower than a plain line.
-            .marginTime(item.at, from: item.entrance == .app ? nil : item.entrance.label, top: item.prompt.isEmpty ? 0 : 11)
         }
     }
-}
-
-extension EnvironmentValues {
-    /// Whether the conversation has room beside its column for the hour each thing was said.
-    @Entry var hasMargin = false
 }
 
 private extension Item {
@@ -65,11 +49,6 @@ private extension View {
     /// room. The pointer can travel down to it without leaving.
     func copyUnderPointer(_ item: Item) -> some View {
         modifier(CopyUnderPointer(item: item))
-    }
-
-    /// The hour this was said, and where it came from when not from an app, hung in the margin beside the row.
-    func marginTime(_ at: Date, from entrance: String? = nil, top: CGFloat = 0) -> some View {
-        modifier(MarginTime(at: at, entrance: entrance, top: top))
     }
 }
 
@@ -112,34 +91,8 @@ private struct CopyUnderPointer: ViewModifier {
     }
 }
 
-private struct MarginTime: ViewModifier {
-    @Environment(\.hasMargin) private var hasMargin
-    let at: Date
-    let entrance: String?
-    let top: CGFloat
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .topLeading) {
-            if hasMargin {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(at.clock).monospacedDigit()
-                    if let entrance { Text(entrance) }
-                }
-                .douFont(12)
-                .foregroundStyle(.faint)
-                .fixedSize()
-                .frame(width: ConversationView.margin - 24, alignment: .trailing)
-                .offset(x: -ConversationView.margin, y: top)
-                .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
 private struct ScheduleMeta: View {
     let label: String
-    /// Left out when the margin already gives it.
-    let time: String?
     let instruction: String?
     @State private var expanded = false
 
@@ -172,7 +125,7 @@ private struct ScheduleMeta: View {
     private func header(expandable: Bool) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "clock").douFont(10)
-            Text(time.map { "\(label) · \($0)" } ?? label).monospacedDigit()
+            Text(label)
             if expandable {
                 Image(systemName: "chevron.right")
                     .douFont(8.5, weight: .semibold)
@@ -208,18 +161,10 @@ private struct QuietLabel: LabelStyle {
 }
 
 private struct Prompt: View {
-    @Environment(\.hasMargin) private var hasMargin
     let item: Item
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if item.entrance != .app, !hasMargin {
-                Text("\(item.entrance.label) · \(item.at.short)")
-                    .douFont(12)
-                    .foregroundStyle(.faint)
-                    .monospacedDigit()
-                    .padding(.trailing, 4)
-            }
             if let quote = item.quote {
                 Text(quote.line)
                     .douFont(12.5)

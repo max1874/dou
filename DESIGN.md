@@ -24,6 +24,14 @@ Dumping all 42 migrated scheduled jobs into the main sidebar turned it into a no
 
 Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in a grey Liquid Glass bezel with square corners poking out) with a native `AppIcon.icon` on warm white (`04-图标改前改后对比.png`). Kept that white-background icon for now; Max rejected all three dark-Dock alternatives shown in `05-深色图标方案对比.png` (B1 graphite background, B2 charcoal tile + white circle badge, B3 fog-grey paper: "刚刚的 logo 还是暂时先这样吧，我看你出的几个版本都不太好"). Do not bring those variants back.
 
+## Three visible fixes (Max, 2026-11-27)
+
+Max boxed three places on the shipped Mac window in red ("你觉得这样没问题？") and, told what was wrong with each, said "改，三条一起改". This supersedes 划线's "bar of words" and the Topics tabs and 聊天记录 page of 2026-11-23; everything else in 划线 stands. Before and after: `~/AI/Artifacts/Dou/UI/v8-三处修改/`.
+
+- **No tabs, one Dou.** `Dou | Mail | +` looked like browser tabs and invited a second conversation. The window's toolbar is the system's own (`.unified`, no title): Dou's face and name at the leading edge, which brings the conversation back. 频道 are no longer shown or created; the conversation shows everything said in any of them (`Conversation.everywhere`, as the phones already did), and a retry still goes back to its task's 频道.
+- **Pages as toolbar icons.** 定时任务 and 插件 are toolbar toggles (calendar, puzzle piece) at the trailing edge, on while their page is shown. 聊天记录 is no longer a page: a fixed-width system search field after them (⌘F) searches everything said, and its results stand in for the conversation until it is cleared. SwiftUI's own `.searchable` was tried and took all the toolbar's free width, pushing the icons to the middle.
+- **The time sits with what it labels.** No more hour in the left margin: as in Messages, a centred line ("今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15") stands above whatever was said first, on a new day, after an hour of quiet, or from another entrance. It replaces the day heading and the "飞书 · 09:40" line above a bubble.
+
 ## Skeleton, not skin (Max, 2026-11-27)
 
 On the shipped 划线 conversation Max said "这 ui 感觉还是不对", and when asked whether that was the whole feel or particular places: "整体感觉". The agent's reading: five rounds (Grok B, coss A, C 在场, 划线) changed the skin while the skeleton stayed a web chat column centred in an empty window, under browser-like tabs (`Dou | Mail | +`) that suggest several chats. The next round compares skeletons, not palettes: `~/AI/Artifacts/Dou/UI/v6-骨架/`.

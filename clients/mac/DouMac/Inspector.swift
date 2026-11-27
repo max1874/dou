@@ -52,8 +52,6 @@ struct Inspector: View {
         switch model.focus {
         case .note(let path, _): ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         case .job: "定时任务"
-        case .topic(let id):
-            model.conversation.topics.first(where: { $0.id == id }).map { "\($0.name) 频道设置" } ?? "频道设置"
         case nil: ""
         }
     }
@@ -68,17 +66,11 @@ struct Inspector: View {
             } else {
                 CossEmpty(title: "这个定时任务已经没有了", icon: "clock.badge.questionmark")
             }
-        case .topic(let id):
-            if let topic = model.conversation.topics.first(where: { $0.id == id }) {
-                TopicInspector(topic: topic).id(topic.id)
-            } else {
-                CossEmpty(title: "这个频道已经删掉了", icon: "folder.badge.questionmark")
-            }
         case nil:
             CossEmpty(
                 title: "没有选中的内容",
                 icon: "sidebar.trailing",
-                description: "点定时任务、频道设置、回答下的出处或改动的查看，在这里看。"
+                description: "点定时任务、回答下的出处或改动的查看，在这里看。"
             )
         }
     }

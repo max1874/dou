@@ -16,11 +16,12 @@ import SwiftUI
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
+/// - `DOU_CAPTURE_SECTION=schedule|plugins` opens that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
 /// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
-///   walks the top bar's selection, or changes nothing (the baseline), printing `step` before each change and
+///   walks the toolbar's pages, or changes nothing (the baseline), printing `step` before each change and
 ///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
     #if DEBUG
@@ -78,17 +79,9 @@ private struct CaptureModifier: ViewModifier {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             if let section = environment["DOU_CAPTURE_SECTION"] {
-                switch section {
-                case "dou": model.select(.dou)
-                case "history": model.select(.history)
-                case "schedule": model.select(.schedule)
-                case "plugins": model.select(.plugins)
-                default: model.select(.topic(section))
-                }
+                model.select(section == "schedule" ? .schedule : section == "plugins" ? .plugins : .dou)
             }
-            if environment["DOU_CAPTURE_TOPIC_INSPECTOR"] != nil, let topicId = model.activeTopicId {
-                model.inspect(.topic(topicId))
-            }
+            if let text = environment["DOU_CAPTURE_SEARCH"] { model.search = text }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.inspect(.job(job.id))
             }
@@ -97,7 +90,7 @@ private struct CaptureModifier: ViewModifier {
             }
         }
         for _ in 0..<(environment["DOU_CAPTURE_OLDER"].flatMap(Int.init) ?? 0) {
-            await model.conversation.loadOlder(in: model.activeTopicId)
+            await model.conversation.loadOlder(in: Conversation.everywhere)
         }
         if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init), kind == .main {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }
@@ -132,7 +125,7 @@ private struct CaptureModifier: ViewModifier {
         case "inspector":
             [{ model.inspect(.job(model.conversation.schedule?.jobs.first?.id ?? "")) }, { model.showsInspector = false }]
         case "rail":
-            [{ model.select(.schedule) }, { model.select(.history) }, { model.select(.dou) }]
+            [{ model.select(.schedule) }, { model.select(.plugins) }, { model.select(.dou) }]
         default: [{}, {}]
         }
         try? await Task.sleep(for: .seconds(1))

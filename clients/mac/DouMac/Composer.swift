@@ -13,10 +13,6 @@ struct Composer: View {
         nonmutating set { model.draft = newValue }
     }
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var placeholder: String {
-        if let topic = model.activeTopic { return "跟 Dou 说 \(topic.name) 的事" }
-        return "跟 Dou 说"
-    }
 
     var body: some View {
         let fieldSize = round(15.5 * scale * 2) / 2
@@ -27,7 +23,7 @@ struct Composer: View {
                 MessageField(text: Bindable(model).draft, fontSize: fieldSize, onSubmit: send)
                     .overlay(alignment: .leading) {
                         if text.isEmpty {
-                            Text(placeholder)
+                            Text("跟 Dou 说")
                                 .font(.system(size: fieldSize))
                                 .foregroundStyle(.faint)
                                 .allowsHitTesting(false)
@@ -83,7 +79,7 @@ struct StatusLine: View {
 
     var body: some View {
         let conversation = model.conversation
-        let current = conversation.current(in: model.activeTopicId)
+        let current = conversation.items.last(where: \.isInConversation)
         let elsewhere = conversation.items.filter { $0.isActive && $0.id != current?.id }
         let status: (Color, String)? = switch conversation.connection {
         case .connecting: (.warning, "正在连接 Dou…")
@@ -98,8 +94,8 @@ struct StatusLine: View {
                     Button {
                         if conversation.connection == .unpaired {
                             model.disconnectRemote()
-                        } else if let item = elsewhere.first {
-                            model.select(item.topic.map(Section.topic) ?? .dou)
+                        } else {
+                            model.select(.dou)
                         }
                     } label: {
                         HStack(spacing: 7) {

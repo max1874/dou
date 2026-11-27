@@ -1,36 +1,31 @@
 import DouKit
 import SwiftUI
 
-/// The bar of words over the active view (the conversation, or one of the three pages), and beside them an inspector for
-/// whatever was clicked, the full height of the window.
+/// The conversation, or a page or search results in its place, under the window's toolbar, and beside them an inspector
+/// for whatever was clicked.
 struct MainView: View {
     @Environment(Model.self) private var model
     static let inspectorWidth: CGFloat = 372
 
     var body: some View {
-        @Bindable var model = model
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                TopBar()
-                Group {
+            Group {
+                if !model.search.isEmpty {
+                    SearchView()
+                } else {
                     switch model.section {
-                    case .dou, .topic:
-                        ConversationView()
-                    case .history:
-                        HistoryView()
-                    case .schedule:
-                        ScheduleView()
-                    case .plugins:
-                        PluginsView()
+                    case .dou: ConversationView()
+                    case .schedule: ScheduleView()
+                    case .plugins: PluginsView()
                     }
                 }
+            }
                 // The pane narrows or widens at once, so a long conversation is laid out once rather than on every frame, and
                 // its centred column glides to where it now sits as a transform, beside the inspector sliding in. Only the
                 // glide is animated, never the pane's own content.
-                .glide(open: model.showsInspector, distance: (Self.inspectorWidth + 1) / 2)
-                // A narrow window leaves the column little margin, and the glide never draws outside the pane.
-                .clipped()
-            }
+            .glide(open: model.showsInspector, distance: (Self.inspectorWidth + 1) / 2)
+            // A narrow window leaves the column little margin, and the glide never draws outside the pane.
+            .clipped()
             // The animation sits on a stack that is always there, so the pane's arrival is animated and nothing beside it is.
             HStack(spacing: 0) {
                 if model.showsInspector {
@@ -48,11 +43,8 @@ struct MainView: View {
         .foregroundStyle(.ink)
         .douFont(14)
         .background(.surface)
-        .ignoresSafeArea()
         .frame(minWidth: 1000, minHeight: 560)
-        .sheet(isPresented: $model.showingNewTopic) {
-            NewTopicSheet()
-        }
+        .toolbar { DouToolbar() }
     }
 }
 
