@@ -28,6 +28,8 @@ Replaced the legacy opaque-square `AppIcon.appiconset` (which macOS 26/27 put in
 
 On the shipped 划线 conversation Max said "这 ui 感觉还是不对", and when asked whether that was the whole feel or particular places: "整体感觉". The agent's reading: five rounds (Grok B, coss A, C 在场, 划线) changed the skin while the skeleton stayed a web chat column centred in an empty window, under browser-like tabs (`Dou | Mail | +`) that suggest several chats. The next round compares skeletons, not palettes: `~/AI/Artifacts/Dou/UI/v6-骨架/`.
 
+Max rejected all three skeletons in `01-三种骨架.png` (A 一个人: a narrow Messages-like window; B 一本记录: days in a sidebar; C 手边的东西: conversation beside the thing being discussed): "都不好" (explicit rejection, 2026-11-27). All three kept the 划线 inner look (same type, bubble, grey step lines, white page), so the skeleton was not shown to be the cause; the inner look is as likely.
+
 ## 划线 (Max, 2026-11-26)
 
 This section is the **current visual source of truth**. It supersedes direction C's rail, centred day divider, grey quote box and flat schedule list, and the zinc palette; it keeps everything else below (only Max's messages in a bubble, no header portrait, the status line above the composer, the wording, the motion language, the icon, text zoom).
