@@ -30,6 +30,8 @@ On the shipped 划线 conversation Max said "这 ui 感觉还是不对", and whe
 
 Max rejected all three skeletons in `01-三种骨架.png` (A 一个人: a narrow Messages-like window; B 一本记录: days in a sidebar; C 手边的东西: conversation beside the thing being discussed): "都不好" (explicit rejection, 2026-11-27). All three kept the 划线 inner look (same type, bubble, grey step lines, white page), so the skeleton was not shown to be the cause; the inner look is as likely.
 
+Max then asked the agent to research on its own ("你自己多调研一下呢"). Research and one direction from it, 今天 (the home is today: Dou's one-line account of the day, the things it handled shown as objects, the day's talk folded inside, earlier days above): `~/AI/Artifacts/Dou/UI/v7-调研/` (`01-调研.png`, `02-方向-今天.png`, sources in its `README.md`). Awaiting Max's verdict.
+
 ## 划线 (Max, 2026-11-26)
 
 This section is the **current visual source of truth**. It supersedes direction C's rail, centred day divider, grey quote box and flat schedule list, and the zinc palette; it keeps everything else below (only Max's messages in a bubble, no header portrait, the status line above the composer, the wording, the motion language, the icon, text zoom).
