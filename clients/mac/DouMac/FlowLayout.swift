@@ -18,7 +18,9 @@ struct FlowLayout: Layout {
     private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
         var origin = CGPoint.zero, rowHeight: CGFloat = 0
         return subviews.map { subview in
-            let size = subview.sizeThatFits(.unspecified)
+            var size = subview.sizeThatFits(.unspecified)
+            // One wider than a whole row takes the row and truncates or wraps inside it.
+            if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if origin.x > 0 && origin.x + size.width > width {
                 origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
                 rowHeight = 0

@@ -25,7 +25,7 @@ struct DouMacApp: App {
             .environment(model)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
-        .defaultSize(width: 1428, height: 848)
+        .defaultSize(width: 1120, height: 800)
         .commands {
             CommandGroup(after: .appInfo) {
                 PairButton()
@@ -36,9 +36,9 @@ struct DouMacApp: App {
             CommandGroup(after: .sidebar) {
                 Button("搜索说过的话") { model.find() }
                     .keyboardShortcut("f", modifiers: .command)
-                // With nothing chosen to show, an empty right pane would only be in the way.
+                // The right column shows Dou unless a note or job is open there.
                 if model.showsInspector || model.focus != nil {
-                    Button(model.showsInspector ? "隐藏右侧栏" : "显示右侧栏") { model.showsInspector.toggle() }
+                    Button(model.showsInspector ? "回到 Dou" : "显示刚才看的") { model.showsInspector.toggle() }
                         .keyboardShortcut("i", modifiers: [.command, .option])
                 }
                 Divider()

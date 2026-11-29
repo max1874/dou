@@ -78,12 +78,6 @@ public extension AnyTransition {
     @MainActor static var reveal: AnyTransition {
         Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: -4))
     }
-
-    /// A pane coming in from the window's edge and going back there, or only fading when motion is reduced. Animate it from
-    /// a container that is always there, so the layout around it settles at once instead of being animated frame by frame.
-    @MainActor static func panel(from edge: Edge) -> AnyTransition {
-        Motion.reduced ? .opacity : .move(edge: edge)
-    }
 }
 
 public extension View {

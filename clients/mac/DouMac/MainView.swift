@@ -1,11 +1,11 @@
 import DouKit
 import SwiftUI
 
-/// The conversation, or a page or search results in its place, under the window's toolbar, and beside them an inspector
-/// for whatever was clicked.
+/// The conversation (or a page, or search results, in its place) and beside it Dou himself; whatever Max opens from either,
+/// a note or a job, takes Dou's column until it is closed (`DESIGN.md`, "大刀阔斧").
 struct MainView: View {
     @Environment(Model.self) private var model
-    static let inspectorWidth: CGFloat = 372
+    static let sideWidth: CGFloat = 340
 
     var body: some View {
         HStack(spacing: 0) {
@@ -20,60 +20,25 @@ struct MainView: View {
                     }
                 }
             }
-                // The pane narrows or widens at once, so a long conversation is laid out once rather than on every frame, and
-                // its centred column glides to where it now sits as a transform, beside the inspector sliding in. Only the
-                // glide is animated, never the pane's own content.
-            .glide(open: model.showsInspector, distance: (Self.inspectorWidth + 1) / 2)
-            // A narrow window leaves the column little margin, and the glide never draws outside the pane.
-            .clipped()
-            // The animation sits on a stack that is always there, so the pane's arrival is animated and nothing beside it is.
-            HStack(spacing: 0) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            CossSeparator(axis: .vertical)
+            ZStack {
                 if model.showsInspector {
-                    HStack(spacing: 0) {
-                        CossSeparator(axis: .vertical)
-                        Inspector().frame(width: Self.inspectorWidth)
-                    }
-                    .transition(.panel(from: .trailing))
+                    Inspector().transition(.opacity)
+                } else {
+                    DouPanel().transition(.opacity)
                 }
             }
-            .motion(.panel, value: model.showsInspector)
+            .frame(width: Self.sideWidth)
+            .background(.sidePanel)
+            .motion(.swap, value: model.showsInspector)
         }
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .environment(\.douScale, model.textScale)
         .foregroundStyle(.ink)
         .douFont(14)
         .background(.surface)
-        .frame(minWidth: 1000, minHeight: 560)
+        .frame(minWidth: 860, minHeight: 560)
         .toolbar { DouToolbar() }
-    }
-}
-
-extension View {
-    /// Keeps a view where the inspector's slide has it: the layout has already moved to `open`, and the view travels the
-    /// `distance` between the two beside the inspector. Turned back midway, the spring carries on from where it is.
-    func glide(open: Bool, distance: CGFloat) -> some View {
-        animation(Motion.reduced ? nil : Motion.panel.animation) { $0.modifier(Glide(open: open, distance: distance)) }
-    }
-}
-
-/// `progress` runs from 0 (closed) to 1 (open) and is what animates; the offset is the gap between it and the layout.
-private struct Glide: ViewModifier, Animatable {
-    var progress: Double
-    let open: Bool
-    let distance: CGFloat
-
-    init(open: Bool, distance: CGFloat) {
-        progress = open ? 1 : 0
-        self.open = open
-        self.distance = distance
-    }
-
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.offset(x: ((open ? 1 : 0) - progress) * distance)
     }
 }

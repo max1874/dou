@@ -28,7 +28,7 @@ struct Inspector: View {
                     Image(systemName: "xmark").douFont(10.5, weight: .medium)
                 }
                 .buttonStyle(.coss(.ghost, size: .icon))
-                .help("关闭")
+                .help("回到 Dou")
                 .padding(.trailing, -8)
             }
             content

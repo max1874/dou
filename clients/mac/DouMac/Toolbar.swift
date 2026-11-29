@@ -2,8 +2,8 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// The window's toolbar: Dou himself at the leading edge, which brings the conversation back, and the two pages as icons at
-/// the trailing edge beside the search over everything said. There is one Dou, so there is nothing to switch between.
+/// The window's toolbar: the two pages as icons at the trailing edge beside the search over everything said. Dou himself is
+/// in his column below it; there is one Dou, so there is nothing to switch between.
 struct DouToolbar: ToolbarContent {
     @Environment(Model.self) private var model
 
@@ -12,20 +12,17 @@ struct DouToolbar: ToolbarContent {
         let jobs = conversation.schedule?.jobs.count ?? 0
         let broken = !(conversation.schedule?.errors.isEmpty ?? true)
 
-        ToolbarItem(placement: .navigation) {
-            Button { model.select(.dou) } label: {
-                HStack(spacing: 8) {
-                    Logo(size: 24, online: conversation.connection == .online)
-                    Text("Dou").douFont(14, weight: .semibold)
+        // Dou's column says whether he can be reached; while a note or job has taken it, a trouble says so here instead.
+        if model.showsInspector, conversation.connection != .online {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    if conversation.connection == .unpaired { model.disconnectRemote() } else { model.showsInspector = false }
+                } label: {
+                    Label(trouble, systemImage: "exclamationmark.circle").labelStyle(.titleAndIcon)
                 }
-                .padding(.horizontal, 4)
-                .contentShape(.rect)
+                .foregroundStyle(.dangerFg)
             }
-            .buttonStyle(.plain)
-            .help(connectionHelp)
-            .accessibilityLabel(connectionHelp)
         }
-        .sharedBackgroundVisibility(.hidden)
 
         ToolbarSpacer(.flexible)
 
@@ -41,6 +38,14 @@ struct DouToolbar: ToolbarContent {
         ToolbarItem {
             SearchField(text: Bindable(model).search, focusRequests: model.findRequests)
                 .frame(width: 200)
+        }
+    }
+
+    private var trouble: String {
+        switch model.conversation.connection {
+        case .connecting, .online: "正在连接 Dou…"
+        case .offline: "连不上 Dou"
+        case .unpaired: "配对失效了，重新配对"
         }
     }
 
@@ -86,16 +91,6 @@ struct DouToolbar: ToolbarContent {
             func controlTextDidChange(_ note: Notification) {
                 text.wrappedValue = (note.object as? NSSearchField)?.stringValue ?? ""
             }
-        }
-    }
-
-    private var connectionHelp: String {
-        let conversation = model.conversation
-        return switch conversation.connection {
-        case .connecting: "Dou · 正在连接…"
-        case .online: "Dou · 在线 · " + (conversation.feishu ? "飞书已开" : "飞书没开")
-        case .offline(let reason): "Dou · 连不上：\(reason)"
-        case .unpaired: "Dou · 这台 Mac 的配对失效了"
         }
     }
 }

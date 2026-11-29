@@ -62,6 +62,20 @@ final class Model {
 
     func find() { findRequests += 1 }
 
+    /// An item for the conversation to scroll to, from the panel; a new value each time, so the same row works twice.
+    private(set) var revealing: Reveal?
+    struct Reveal: Equatable {
+        let id: String
+        let token = UUID()
+    }
+
+    func reveal(_ item: Item) {
+        select(.dou)
+        revealing = Reveal(id: item.id)
+    }
+
+    func revealed() { revealing = nil }
+
     /// Looks for the local service or saved remote account again.
     func findAccount() {
         let local = Account.local()

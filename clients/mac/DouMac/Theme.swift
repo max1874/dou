@@ -2,8 +2,9 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// Dou's colours (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark: the highlighter over a line quoted
-/// from the notes. Nothing else carries colour except the states that need it.
+/// Dou's colours (`DESIGN.md`, "大刀阔斧"): neutral greys as Grok Bot and Muse use them, one grey for secondary text, a bubble
+/// for each side, and one mark: the highlighter over a line quoted from the notes. Nothing else carries colour except the
+/// states that need it.
 enum CossPalette {
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -25,20 +26,23 @@ enum CossPalette {
     }
 
     // Surfaces
-    static let surface = pair(0xffffff, 0x191817)
-    static let sidePanel = pair(0xfaf9f7, 0x1e1d1c)
-    static let card = pair(0xfbfaf9, 0x1f1e1d)
-    static let frameBg = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.06)
-    static let selected = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.085, darkAlpha: 0.10)
-    static let bubble = pair(0xf3f1ed, 0x2b2a28)
-    static let composer = pair(0xffffff, 0x222120)
-    static let field = pair(0xffffff, 0x1f1e1d)
+    static let surface = pair(0xffffff, 0x161616)
+    static let sidePanel = pair(0xf6f6f7, 0x1c1c1c)
+    static let card = pair(0xf9f9fa, 0x1f1f1f)
+    static let frameBg = pair(0x1d1d1f, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let selected = pair(0x1d1d1f, 0xffffff, lightAlpha: 0.085, darkAlpha: 0.10)
+    /// Dou's side of the conversation.
+    static let bubble = pair(0xf0f0f2, 0x262626)
+    /// Max's side.
+    static let mine = pair(0xe3e3e8, 0x3a3a3c)
+    static let composer = pair(0xffffff, 0x1f1f1f)
+    static let field = pair(0xffffff, 0x1f1f1f)
 
     // Text
-    static let ink = pair(0x1c1b1a, 0xedebe7)
-    static let onInk = pair(0xfafaf8, 0x1c1b1a)
-    static let sub = pair(0x66635d, 0xa5a29b)
-    static let faint = pair(0x76736d, 0x8f8c85)
+    static let ink = pair(0x1d1d1f, 0xf2f2f2)
+    static let onInk = pair(0xfafafa, 0x1d1d1f)
+    static let sub = pair(0x6e6e73, 0x9b9b9b)
+    static let faint = pair(0x6e6e73, 0x9b9b9b)
 
     // Hairlines
     static let line = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.09, darkAlpha: 0.08)
@@ -69,6 +73,7 @@ extension ShapeStyle where Self == Color {
     static var sub: Color { CossPalette.sub }
     static var faint: Color { CossPalette.faint }
     static var bubble: Color { CossPalette.bubble }
+    static var mine: Color { CossPalette.mine }
     static var composer: Color { CossPalette.composer }
     static var selected: Color { CossPalette.selected }
     static var card: Color { CossPalette.card }

@@ -7,13 +7,15 @@ import SwiftUI
 struct ReplyText: View {
     @Environment(\.douScale) private var scale
     let text: String
+    /// Inside a bubble the text is set tighter and the bubble takes the text's own width, so a short reply stays short.
+    var inBubble = false
 
     var body: some View {
-        MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale)
-            .font(.system(size: round(15.5 * scale * 2) / 2))
-            .lineSpacing(round(5.5 * scale * 2) / 2)
+        MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale, tight: inBubble)
+            .font(.system(size: round((inBubble ? 15 : 15.5) * scale * 2) / 2))
+            .lineSpacing(round((inBubble ? 3.5 : 5.5) * scale * 2) / 2)
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: inBubble ? nil : .infinity, alignment: .leading)
     }
 }
 
@@ -21,6 +23,7 @@ private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     var scale: CGFloat = 1.0
     var compact = false
+    var tight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,11 +32,12 @@ private struct MarkdownBlocksView: View {
                     .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: tight ? nil : .infinity, alignment: .leading)
     }
 
     private func spacing(before block: MarkdownBlock, after previous: MarkdownBlock) -> CGFloat {
         if compact { return 8 }
+        if tight { return 10 }
         if case .heading = previous {
             if case .heading = block { return 14 }
             return 6
@@ -139,7 +143,7 @@ private struct MarkdownBlocksView: View {
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
                 attributed[run.range].font = .system(size: codeSize, design: .monospaced)
-                attributed[run.range].backgroundColor = Color.bubble
+                attributed[run.range].backgroundColor = Color.selected
             }
             if run.link != nil {
                 attributed[run.range].underlineStyle = .single

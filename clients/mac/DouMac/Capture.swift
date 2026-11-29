@@ -5,7 +5,8 @@ import SwiftUI
 /// Development screenshots on a Mac someone is working on, compiled into Debug builds only. `DOU_CAPTURE=1` keeps Dou out of
 /// the Dock and its window transparent, below every other window and as far off-screen as macOS allows, so nothing shows and
 /// focus stays put. Once the conversation and schedule are in, it makes the window opaque and prints `ready <window number>`
-/// for `screencapture -l` to take. The window server takes the picture because `cacheDisplay` draws SwiftUI's
+/// for `screencapture -x -o -l <n>` to take (`-x`: without it every capture plays the shutter sound on that Mac). The window
+/// server takes the picture because `cacheDisplay` draws SwiftUI's
 /// shapes with stray edges and leaves out freshly inserted rows.
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
@@ -73,7 +74,7 @@ private struct CaptureModifier: ViewModifier {
         let environment = Capture.environment
         // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
         let asked = environment["DOU_CAPTURE_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
-        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1428, height: 848)
+        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1120, height: 800)
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }

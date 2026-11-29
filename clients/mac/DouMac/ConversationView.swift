@@ -6,7 +6,7 @@ import SwiftUI
 /// pagination. Dou's portrait appears only while it is still empty.
 struct ConversationView: View {
     /// The reading column, shared with the composer under it.
-    static let column: CGFloat = 640
+    static let column: CGFloat = 700
 
     @Environment(Model.self) private var model
     @State private var position = ScrollPosition(edge: .bottom)
@@ -62,7 +62,7 @@ struct ConversationView: View {
 
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 20) {
                     if !rows.isEmpty && (hasMore || loadingOlder) {
                         HStack {
                             Spacer()
@@ -128,6 +128,15 @@ struct ConversationView: View {
                 }
             }
             #endif
+            // A row of 今天 asked for an item: also when it brought the conversation back from a page, so this view is new.
+            .task(id: model.revealing?.token) {
+                guard let id = model.revealing?.id else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                following = false
+                // A little below the top, so its caption clears the toolbar the column scrolls under.
+                withMotion(.panel) { position.scrollTo(id: id, anchor: UnitPoint(x: 0.5, y: 0.08)) }
+                model.revealed()
+            }
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { size = $1 }
             .onScrollGeometryChange(for: Extent.self) {
@@ -148,8 +157,8 @@ struct ConversationView: View {
                         following = false
                     }
                 } else if following {
-                    // Rows arrived, a reply grew, or the status line took room: keep to the end. Measuring the distance to the
-                    // end instead failed whenever the status line shrank the view past the margin first.
+                    // Rows arrived, a reply grew, or the composer grew: keep to the end. Measuring the distance to the end
+                    // instead failed whenever the view shrank past the margin first.
                     let last = rows.last?.id
                     let glide = last != newest && rows.contains(where: { $0.id == newest })
                     newest = last
@@ -193,7 +202,6 @@ struct ConversationView: View {
             }
             Composer()
         }
-        .motion(.presence, value: StatusLine.shows(in: model))
     }
 
     /// Whether the conversation picks up again at `row`: the first thing shown, a new day, an hour or more of quiet, or
