@@ -29,6 +29,8 @@ export type State = {
   notices: { key: string; at: number; text: string; entrance?: "app"; topic?: string }[];
   // The changed, uncommitted files Dou last found with nothing running, so each is reported once.
   stranded: string[];
+  // The last Feishu message Dou took; after a time offline, what Max said after it is read from the chat.
+  feishu?: string;
 };
 
 export function openState(directory: string, workspace: string) {

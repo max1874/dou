@@ -209,7 +209,7 @@ export async function serve(location: Location) {
   // Whether Feishu turned the entrance down for good; until then a Feishu that could not be reached is tried every minute.
   let feishuOff = false;
   let opening: Promise<void> | undefined;
-  const openFeishu = () => opening ??= Feishu.open(fromFeishu).then(opened => {
+  const openFeishu = () => opening ??= Feishu.open(fromFeishu, () => store.value.feishu).then(opened => {
     if (closing) return opened?.close();
     feishu = opened;
     feishuOff = !opened;
@@ -375,7 +375,13 @@ export async function serve(location: Location) {
     answerAll();
     void tick();
   }, 60_000);
-  const fromFeishu = async ({ id, text, images: pictures, files = [], quote, unread }: Message) => {
+  const fromFeishu = async (message: Message) => {
+    await takeFeishu(message);
+    if (closing) return;
+    store.value.feishu = message.id;
+    store.save();
+  };
+  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -389,7 +395,9 @@ export async function serve(location: Location) {
       const savedPictures = await Promise.all(pictures.map(bytes => images.save(bytes)));
       const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
       const fileBlock = savedFiles.length ? images.formatAttachmentBlock(savedFiles) : "";
-      const combined = [text.trim(), fileBlock].filter(Boolean).join("\n\n");
+      // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
+      const when = said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 发的，Dou 那时不在线）`;
+      const combined = [text.trim(), fileBlock, when].filter(Boolean).join("\n\n");
       command(combined, reply, id, savedPictures, quote);
     } catch (error) {
       if (error instanceof StateError) return fail(error);

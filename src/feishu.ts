@@ -7,8 +7,9 @@ const rateLimited = 99991400;
 
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
+// `said` is when a message read from the chat after a time offline was sent.
 export type Attachment = { name: string; data: Buffer };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -64,6 +65,11 @@ const reason = (error: unknown) => {
   return response?.data?.msg ? `${response.data.code}: ${response.data.msg}` : (error as Error).message;
 };
 
+// The SDK logs a failed request whole, and a token request's body holds the app secret: only the reason reaches the log.
+const log = (level: string) => (parts: unknown[]) =>
+  console.error(`[${level}]:`, ...parts.map(part => part instanceof Error ? reason(part) : part));
+const logger: lark.Logger = { error: log("error"), warn: log("warn"), info: log("info"), debug: log("debug"), trace: log("trace") };
+
 // No answer from Feishu at all: a network error rather than a refusal.
 const unreachable = (error: unknown) => {
   const { code, cause, response } = error as { code?: string; cause?: { code?: string }; response?: { status?: number } };
@@ -87,12 +93,13 @@ export class Feishu {
 
   // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it
   // half-configured. Rejects when Feishu could not be reached at all (no network yet at login, say), so the caller tries again.
-  static async open(receive: (message: Message) => Promise<void>) {
+  // `last` is the last message Dou took, where reading the chat starts after a time offline.
+  static async open(receive: (message: Message) => Promise<void>, last: () => string | undefined) {
     const { DOU_FEISHU_APP_ID: appId, DOU_FEISHU_APP_SECRET: appSecret = "", DOU_FEISHU_USERS: users = "" } = process.env;
     if (!appId) return;
     try {
       const allowed = new Set(users.split(",").map(user => user.trim()).filter(Boolean));
-      const client = new lark.Client({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn });
+      const client = new lark.Client({ appId, appSecret, logger, loggerLevel: lark.LoggerLevel.warn });
       const { code, msg, bot } = await client.request<{ code: number; msg: string; bot?: { app_name: string } }>(
         { method: "GET", url: "/open-apis/bot/v3/info" });
       if (code !== 0 || !bot) throw new Error(`${code}: ${msg}`);
@@ -137,38 +144,68 @@ export class Feishu {
       };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("附件下载超时了，再发一次试试")), { once: true }))]);
+      // A message from an allowed user in the one-to-one chat, pushed by Feishu or read from the chat after a time offline.
+      const take = (id: string, type: string, content: string, parent?: string, said?: number) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        if (seen.size > 1000) seen.delete(seen.values().next().value!);
+        return queue = queue.then(async () => {
+          let taken: Message;
+          try {
+            const own = parts(type, content);
+            const quote = parent ? await quoted(parent) : undefined;
+            const imageSources = [...(quote?.keys.map(key => [quote.id, key] as const) ?? []), ...own.keys.map(key => [id, key] as const)];
+            const fileSources = [...(quote?.files.map(f => [quote.id, f] as const) ?? []), ...own.files.map(f => [id, f] as const)];
+            if (imageSources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
+            if (fileSources.length > maxFiles) throw new Error(`一次最多发 ${maxFiles} 个文件`);
+            const signal = AbortSignal.timeout(downloadTime);
+            const [images, files] = await within(Promise.all([
+              Promise.all(imageSources.map(([from, key]) => download(from, key, "image", signal))),
+              Promise.all(fileSources.map(async ([from, f]) => ({ name: f.name, data: await download(from, f.key, "file", signal) }))),
+            ]), signal);
+            taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...quote ? { quote: quote.quote } : {} };
+          } catch (error) {
+            taken = { id, text: "", images: [], unread: reason(error) };
+          }
+          await receive(said ? { ...taken, said } : taken);
+        }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
+      };
       const dispatcher = new lark.EventDispatcher({}).register({
         "im.message.receive_v1": ({ sender, message }) => {
-          if (message.chat_type !== "p2p" || sender.sender_type !== "user" || seen.has(message.message_id)) return;
+          if (message.chat_type !== "p2p" || sender.sender_type !== "user") return;
           const user = sender.sender_id?.open_id ?? "";
           if (!allowed.has(user)) return console.error(`Dou on Feishu ignored a message from ${user}, who is not in DOU_FEISHU_USERS.`);
-          seen.add(message.message_id);
-          if (seen.size > 1000) seen.delete(seen.values().next().value!);
-          return queue = queue.then(async () => {
-            const id = message.message_id;
-            let taken: Message;
-            try {
-              const own = parts(message.message_type, message.content);
-              const quote = message.parent_id ? await quoted(message.parent_id) : undefined;
-              const imageSources = [...(quote?.keys.map(key => [quote.id, key] as const) ?? []), ...own.keys.map(key => [id, key] as const)];
-              const fileSources = [...(quote?.files.map(f => [quote.id, f] as const) ?? []), ...own.files.map(f => [id, f] as const)];
-              if (imageSources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
-              if (fileSources.length > maxFiles) throw new Error(`一次最多发 ${maxFiles} 个文件`);
-              const signal = AbortSignal.timeout(downloadTime);
-              const [images, files] = await within(Promise.all([
-                Promise.all(imageSources.map(([from, key]) => download(from, key, "image", signal))),
-                Promise.all(fileSources.map(async ([from, f]) => ({ name: f.name, data: await download(from, f.key, "file", signal) }))),
-              ]), signal);
-              taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...quote ? { quote: quote.quote } : {} };
-            } catch (error) {
-              taken = { id, text: "", images: [], unread: reason(error) };
-            }
-            await receive(taken);
-          }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
+          return take(message.message_id, message.message_type, message.content, message.parent_id);
         },
       });
-      const socket = new lark.WSClient({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000 });
+      // Feishu does not keep what was said while the socket was down (11-28/29: two photos said to an offline Dou were never
+      // seen), so after each connection the chat is read from the last message Dou took.
+      const catchUp = async () => {
+        const from = last();
+        if (!from) return;
+        try {
+          const { data } = await client.im.v1.message.get({ path: { message_id: from } });
+          const { chat_id, create_time } = data?.items?.[0] ?? {};
+          if (!chat_id) return;
+          let after = false;
+          for await (const page of await client.im.v1.message.listWithIterator({ params: { container_id_type: "chat",
+            container_id: chat_id, start_time: String(Math.floor(Number(create_time) / 1000)), sort_type: "ByCreateTimeAsc", page_size: 50 } })) {
+            for (const item of page?.items ?? []) {
+              const { message_id: id, msg_type: type, body, sender, deleted, parent_id, create_time: time } = item;
+              if (after && id && type && body && !deleted && sender?.sender_type === "user" && allowed.has(sender.id)) {
+                void take(id, type, body.content, parent_id, Number(time));
+              }
+              after ||= id === from;
+            }
+          }
+        } catch (error) {
+          console.error("Dou could not read what was said on Feishu while it was away:", reason(error));
+        }
+      };
+      const socket = new lark.WSClient({ appId, appSecret, logger, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000,
+        onReconnected: () => void catchUp() });
       await socket.start({ eventDispatcher: dispatcher });
+      void catchUp();
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
       return new Feishu(client, socket, [...allowed][0] ?? "");
     } catch (error) {
