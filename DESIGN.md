@@ -34,6 +34,8 @@ Max boxed three places on the shipped Mac window in red ("你觉得这样没问�
 
 On the shipped result, 2026-11-29: "都这都啥乱七八糟的". His screenshot was the bottom of the conversation after the Mac mini had been off for 43 hours: seven missed scheduled messages sent in the same second, run together under one time line, each with its own grey label ("⏱ 定时任务 ›" over "运行了 1 次命令 · 8.6 秒 ›", "⏱ 定时提醒"), "（晚了 13 小时）" glued to the text, and a status line quoting the raw instruction with nested brackets. The v8 captures had all been scrolled to a hand-picked exchange, never the bottom a window opens on.
 
+Same evening, on the fixed window: "左右两边那么空是要干嘛呢", then "学一下几个 personal agent 的 ui". The 640 pt column sits centred in a window at least 1000 pt wide (1428 by default), so each side is empty for 180 to 400 pt, and Dou himself is a 24 pt face in the toolbar. Research in `~/AI/Artifacts/Dou/UI/v10-桌面agent/`: Grok Bot and Muse both fill the window in three columns, with the agent himself (face, state, what he did today, what is scheduled) in the right one; ChatGPT Work gave the right to its browser and squeezed the chat, and was panned for it.
+
 ## Skeleton, not skin (Max, 2026-11-27)
 
 On the shipped 划线 conversation Max said "这 ui 感觉还是不对", and when asked whether that was the whole feel or particular places: "整体感觉". The agent's reading: five rounds (Grok B, coss A, C 在场, 划线) changed the skin while the skeleton stayed a web chat column centred in an empty window, under browser-like tabs (`Dou | Mail | +`) that suggest several chats. The next round compares skeletons, not palettes: `~/AI/Artifacts/Dou/UI/v6-骨架/`.
