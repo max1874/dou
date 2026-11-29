@@ -6,21 +6,27 @@ import SwiftUI
 /// lines it drew on highlighted as they stand in the notes, and what it did or changed as quiet lines with 查看 and 撤销.
 /// When it was said stands centred above it, where the conversation picks up again.
 struct ItemView: View {
+    @Environment(Model.self) private var model
     let item: Item
 
     var body: some View {
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
+            let scheduled = Scheduled(item, jobs: model.conversation.schedule?.jobs ?? [])
             VStack(alignment: .leading, spacing: 6) {
-                ScheduleMeta(label: "定时提醒", instruction: nil)
-                ReplyText(text: item.text)
+                ScheduleMeta(title: scheduled.title, instruction: nil)
+                ReplyText(text: scheduled.text)
             }
         case (.notice, _):
             EventLine(text: item.text)
         case (_, .schedule):
             VStack(alignment: .leading, spacing: 8) {
-                ScheduleMeta(label: item.isScheduledTest ? "定时任务试跑" : "定时任务", instruction: item.scheduleInstruction)
-                Reply(item: item)
+                ScheduleMeta(
+                    title: Scheduled(item, jobs: model.conversation.schedule?.jobs ?? []).title,
+                    instruction: item.scheduleInstruction
+                )
+                // Which job it was is the whole story; how many commands it took is not.
+                Reply(item: item, foldsSteps: false)
                 ForEach(item.events, id: \.self) { EventLine(text: $0) }
                 if !item.changes.isEmpty { ChangeCard(item: item) }
             }
@@ -91,8 +97,48 @@ private struct CopyUnderPointer: ViewModifier {
     }
 }
 
+/// What a message Dou sent on its schedule says about itself: which job, when it falls due, and how late it went out.
+struct Scheduled {
+    /// The job's name as 定时任务 lists it, or what kind of message it is: "GitHub 涨星", "定时提醒".
+    let name: String
+    /// "GitHub 涨星 · 每周日 09:00 · 晚了 12 小时".
+    let title: String
+    /// What was said, without the "（晚了 13 小时）" Feishu needs at its end.
+    let text: String
+
+    private static let lateness = /（(晚了 [^（）]+)）/
+
+    init(_ item: Item, jobs: [Schedule.Job]) {
+        var text = item.text
+        var late: String?
+        var when: String?
+        if item.kind == .notice {
+            if let match = text.firstMatch(of: Self.lateness), match.range.upperBound == text.endIndex {
+                late = String(match.1)
+                text.removeSubrange(match.range)
+            }
+        } else if let open = item.prompt.firstIndex(of: "（"), let close = item.prompt.range(of: "）：") {
+            // "定时任务到点了（每周日 09:00（晚了 12 小时））：…"
+            let inside = String(item.prompt[item.prompt.index(after: open)..<close.lowerBound])
+            late = inside.firstMatch(of: Self.lateness).map { String($0.1) }
+            when = inside.replacing(Self.lateness, with: "").trimmingCharacters(in: .whitespaces)
+        }
+        let said = item.kind == .notice ? text : item.scheduleInstruction
+        // A job's text up to its first placeholder ({剩余天数}) is what every message it sends starts with.
+        let job = jobs.first { job in
+            let fixed = job.text.prefix { $0 != "{" }
+            return !fixed.isEmpty && said.hasPrefix(fixed) && (when == nil || job.when == when)
+        }
+        name = job?.name ?? (item.kind == .notice ? "定时提醒" : "定时任务")
+        // A one-off job's date is the time line's above it; only a repeating one says when it comes round.
+        let rule = (when ?? job?.when).flatMap { $0.contains("每") ? $0 : nil }
+        title = [name, rule, item.isScheduledTest ? "试跑" : late].compactMap { $0 }.joined(separator: " · ")
+        self.text = text
+    }
+}
+
 private struct ScheduleMeta: View {
-    let label: String
+    let title: String
     let instruction: String?
     @State private var expanded = false
 
@@ -125,7 +171,7 @@ private struct ScheduleMeta: View {
     private func header(expandable: Bool) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "clock").douFont(10)
-            Text(label)
+            Text(title)
             if expandable {
                 Image(systemName: "chevron.right")
                     .douFont(8.5, weight: .semibold)
@@ -248,6 +294,7 @@ private struct MessageImageThumbnail: View {
 private struct Reply: View {
     @Environment(Model.self) private var model
     let item: Item
+    var foldsSteps = true
     /// Sent again: the new attempt is its own message below, so the button goes away.
     @State private var retried = false
     @State private var showingSources = false
@@ -261,7 +308,7 @@ private struct Reply: View {
                 Thinking(item: item)
                 if !item.text.isEmpty { ReplyText(text: item.text).padding(.top, 4) }
             case .done, .stopped, .unfinished:
-                if !item.steps.isEmpty { StepsFold(item: item) }
+                if foldsSteps, !item.steps.isEmpty { StepsFold(item: item) }
                 if item.status == .unfinished {
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Label("未完成：\(item.text)", systemImage: "exclamationmark.triangle")

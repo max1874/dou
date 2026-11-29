@@ -136,6 +136,9 @@ struct StatusLine: View {
     private func line(for item: Item, count: Int) -> String {
         let doing = item.status == .queued ? "排着队" : (item.background ? "在后台做" : "在做")
         let more = count > 1 ? " · 还有 \(count - 1) 件" : ""
-        return "Dou \(doing)：\(item.prompt.split(separator: "\n").first.map(String.init) ?? "")\(more)"
+        let what = item.entrance == .schedule
+            ? Scheduled(item, jobs: model.conversation.schedule?.jobs ?? []).name
+            : item.prompt.split(separator: "\n").first.map(String.init) ?? ""
+        return "Dou \(doing)：\(what)\(more)"
     }
 }

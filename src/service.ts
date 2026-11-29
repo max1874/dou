@@ -15,7 +15,7 @@ import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
-import { digest, jobText, latest, next, scheduleNote } from "./schedule.ts";
+import { digest, jobText, latest, next, scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
@@ -121,12 +121,14 @@ function taskList(list: readonly Task[]) {
   }).join("\n");
 }
 
-// How late a scheduled job is sent, when it is late enough to say.
-function late(ms: number) {
+// How long, as Max says it: "8 分钟", "13 小时", "3 天".
+function span(ms: number) {
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 5) return "";
-  return `（晚了 ${minutes < 60 ? minutes + " 分钟" : minutes < 2880 ? Math.round(minutes / 60) + " 小时" : Math.round(minutes / 1440) + " 天"}）`;
+  return minutes < 60 ? minutes + " 分钟" : minutes < 2880 ? Math.round(minutes / 60) + " 小时" : Math.round(minutes / 1440) + " 天";
 }
+
+// How late a scheduled job is sent, when it is late enough to say.
+const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${span(ms)}）`;
 
 
 export async function serve(location: Location) {
@@ -308,8 +310,7 @@ export async function serve(location: Location) {
   const fire = (job: Job, due: number, now: number, test = false) => {
     const key = digest(job.key + due + (test ? "test" : "")), lateness = test ? "（试跑）" : late(now - due);
     const body = jobText(job, due);
-    const record = store.value.schedule[job.key] ??= { checked: now };
-    record.runs = [...record.runs ?? [], { at: now, due, ...test ? { test } : {} }].slice(-10);
+    ran(job, due, now, test);
     if (job.action === "做") {
       const origin = "s-" + key;
       if (!agent.list().some(task => task.origin === origin)) {
@@ -319,6 +320,21 @@ export async function serve(location: Location) {
       notify("o-" + key, body + lateness);
       agent.record(`（定时任务${test ? "试跑" : "到点"}：${job.when}）`, body + lateness);
     }
+  };
+  const ran = (job: Job, due: number, now: number, test = false) => {
+    const record = store.value.schedule[job.key] ??= { checked: now };
+    record.runs = [...record.runs ?? [], { at: now, due, ...test ? { test } : {} }].slice(-10);
+  };
+  // Reminders that fell due while Dou was stopped go out as one message that says how long it was away, rather than one
+  // message each in the same second (2026-11-29: six after the Mac mini was off for 43 hours, "都这都啥乱七八糟的").
+  const sendMissed = (missed: { job: Job; due: number }[], now: number, since: number) => {
+    for (const { job, due } of missed) ran(job, due, now);
+    const key = "o-" + digest(missed.map(({ job, due }) => job.key + due).join("\n"));
+    if (store.value.outbox.some(item => item.key === key)) return;
+    const text = `Dou 停了 ${span(now - since)}，这期间到点的提醒：\n\n` +
+      missed.sort((a, b) => a.due - b.due).map(({ job, due }) => `- ${when(due, now)} · ${jobText(job, due)}`).join("\n");
+    notify(key, text);
+    agent.record("（定时任务到点：停机期间）", text);
   };
   // Once a minute, on the Dou that is on Feishu, after bringing in the notes: each job sends what fell due since it was last
   // checked. A job seen for the first time starts from now, and after a gap only its latest missed time is sent, marked late.
@@ -335,6 +351,8 @@ export async function serve(location: Location) {
       const records = store.value.schedule;
       const current = new Set<string>();
       let fired = false;
+      const missed: { job: Job; due: number }[] = [];
+      let since = now;
       for (const job of jobs) {
         if (current.has(job.key)) continue;
         current.add(job.key);
@@ -343,12 +361,24 @@ export async function serve(location: Location) {
         records[job.key] = { ...records[job.key], checked: now, ...due === undefined ? {} : { fired: due } };
         if (due === undefined) continue;
         fired = true;
+        if (job.action === "发" && late(now - due)) {
+          missed.push({ job, due });
+          since = Math.min(since, checked!);
+          continue;
+        }
         try {
           fire(job, due, now);
         } catch (error) {
           if (error instanceof StateError) throw error;
           console.error("Dou could not run a scheduled job:", errorMessage(error));
         }
+      }
+      try {
+        if (missed.length === 1) fire(missed[0]!.job, missed[0]!.due, now);
+        else if (missed.length) sendMissed(missed, now, since);
+      } catch (error) {
+        if (error instanceof StateError) throw error;
+        console.error("Dou could not send the missed reminders:", errorMessage(error));
       }
       for (const key of Object.keys(records)) if (!current.has(key)) delete records[key];
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
