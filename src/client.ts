@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { connect, location, receive, write } from "./local.ts";
-import type { Event, Location } from "./local.ts";
+import type { Event, Location, Output } from "./local.ts";
 import { errorMessage } from "./harness.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
 
@@ -141,7 +141,18 @@ async function terminal(place: Location, primary?: Primary) {
   // The task now in the conversation, as the service last reported it; lines typed meanwhile wait in the service's queue.
   let busy: number | undefined;
   let closing = false;
-  const results: string[] = [];
+  const results: Output[] = [];
+  // A slow stdout callback can confirm only its own screen, even if another message has since been typed.
+  let screen: { presentation?: number } = {};
+  const display = (event: Output) => {
+    const text = clean(event.text);
+    const here: typeof screen | undefined = text.trim() ? (screen = {}) : undefined;
+    process.stdout.write(event.type === "text" ? text : "\n" + text + "\n", error => {
+      if (error) return;
+      if (here) here.presentation = event.presentation;
+      if (event.receipt !== undefined) write(socket, { received: event.receipt });
+    });
+  };
   const disconnect = () => {
     if (closing) return;
     closing = true;
@@ -165,21 +176,21 @@ async function terminal(place: Location, primary?: Primary) {
       const event = value as Event;
       switch (event.type) {
         case "snapshot":
-          if (event.text) print("\n" + clean(event.text) + "\n");
+          if (event.text) display(event);
           resolve();
           break;
         case "busy":
           busy = event.id;
           break;
         case "text":
-          print(clean(event.text));
+          display(event);
           break;
         case "result":
-          results.push(event.text);
+          results.push(event);
           break;
         case "idle":
           busy = undefined;
-          for (const text of results.splice(0)) print("\n" + clean(text) + "\n");
+          for (const result of results.splice(0)) display(result);
           print(prompt);
           break;
       }
@@ -200,7 +211,8 @@ async function terminal(place: Location, primary?: Primary) {
         if (busy === undefined) print(prompt);
         continue;
       }
-      write(socket, { line });
+      write(socket, { line, after: screen.presentation ?? null });
+      screen = {};
     }
   } finally {
     disconnect();

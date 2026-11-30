@@ -216,13 +216,21 @@ export async function serve(location: Location) {
   plugins.register(mailPlugin);
   await plugins.start();
   const clients = new Map<Socket, Task | undefined>();
+  // During note finalization a task already has its final status. Offer it only after finished().
+  const terminalResults = new Map(store.value.tasks.filter(task => !task.origin && !task.delivered && ended(task)).map(task => [task.id, task]));
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
-  const broadcast = (event: Event, shown?: Task) => {
+  const broadcast = (event: Event, shown?: Task, finished?: Task) => {
     if (event.type === "text") midLine = !event.text.endsWith("\n");
+    if ("text" in event) {
+      if (shown?.presented) event.presentation = shown.id;
+      if (finished && !finished.origin) event.receipt = finished.id;
+    }
     for (const client of clients.keys()) {
       write(client, event);
-      if (event.type === "result" || (event.type === "text" && event.text.trim())) clients.set(client, shown);
+      // A result waits in the CLI until idle. Older terminals cannot attest which one they displayed.
+      if (event.type === "result") clients.set(client, undefined);
+      else if (event.type === "text" && event.text.trim()) clients.set(client, shown);
     }
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
@@ -266,12 +274,12 @@ export async function serve(location: Location) {
       idle();
     },
     finished: task => {
-      if (task.background) broadcast({ type: "result", text: taskResult(task) }, task);
-      else broadcast({ type: "text", text: replyEnd(task) });
+      if (!task.origin) terminalResults.set(task.id, task);
+      if (task.background) broadcast({ type: "result", text: taskResult(task) }, task, task);
+      else broadcast({ type: "text", text: replyEnd(task) }, undefined, task);
       if (task.changes.includes(scheduleNote)) publishSchedule();
       if (task.origin === app) agent.deliver([task]);
       else if (task.origin) answerAll();
-      else if (clients.size) agent.deliver([task]);
       idle();
       void check();
     },
@@ -521,10 +529,12 @@ export async function serve(location: Location) {
     socket.on("close", () => clients.delete(socket));
     // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
     const list = agent.list();
-    const unseen = list.filter(task => !task.delivered && !task.origin && ended(task));
-    const summary = [taskList(list.filter(task => task.status === "进行中" || task.status === "排队中")), ...unseen.map(taskResult)];
-    write(socket, { type: "snapshot", text: summary.filter(Boolean).join("\n\n") });
-    clients.set(socket, unseen.at(-1));
+    const current = agent.current;
+    write(socket, { type: "snapshot", text: taskList(list.filter(task => !ended(task))) });
+    for (const task of terminalResults.values()) {
+      write(socket, { type: "snapshot", text: taskResult(task), receipt: task.id, presentation: task.presented ? task.id : undefined });
+      clients.set(socket, task);
+    }
     // A state file that cannot be saved stops the service; any other error is the client's to see.
     const guard = (work: () => void) => {
       try {
@@ -535,27 +545,36 @@ export async function serve(location: Location) {
         if (!agent.busy) write(socket, { type: "idle" });
       }
     };
-    guard(() => agent.deliver(unseen));
-    const current = agent.current;
     if (current) {
-      clients.set(socket, undefined);
+      clients.set(socket, current.presented ? current : undefined);
       write(socket, { type: "busy", id: current.id });
-      write(socket, { type: "text", text: `Dou #${current.id} › ` });
+      write(socket, { type: "text", text: `Dou #${current.id} › ${current.result}`, presentation: current.presented ? current.id : undefined });
     } else if (!agent.busy) write(socket, { type: "idle" });
     receive(socket, data => {
       const input = data as Command | null;
       if (!input || typeof input !== "object") return socket.destroy();
+      if ("received" in input) {
+        const task = terminalResults.get(input.received);
+        if (task) guard(() => {
+          agent.deliver([task]);
+          terminalResults.delete(task.id);
+        });
+        return;
+      }
       if ("interrupt" in input) {
         if (!Number.isSafeInteger(input.interrupt)) return socket.destroy();
         return guard(() => agent.interrupt(input.interrupt));
       }
       if (typeof input.line !== "string") return socket.destroy();
-      const previous = presented(clients.get(socket));
+      const last = clients.get(socket);
+      const seen = typeof input.after === "number" ? (last?.id === input.after ? last : agent.list().find(task => task.id === input.after)) : undefined;
+      const previous = presented(seen) ?? (typeof input.after === "number" ? { text: "", earlier: true } : undefined);
+      const legacy = input.after === undefined ? { preview: presented(last)?.text } : undefined;
       clients.set(socket, undefined);
       guard(() => command(input.line.trim(), text => {
         write(socket, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
         if (!agent.busy) write(socket, { type: "idle" });
-      }, { text: input.line.trim(), at: Date.now(), previous }));
+      }, { text: input.line.trim(), at: Date.now(), previous, legacy }));
     });
   });
 

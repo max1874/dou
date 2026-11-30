@@ -1,5 +1,15 @@
 # Verification and regressions
 
+## Terminal result delivery
+
+Let Dou read a note and begin a two-part answer. Close the terminal after the first part, reopen while the second is still pending and compare the complete output and citation with the note. Also close before any answer, let the task finish and disconnect a second connection before it displays anything. The next ordinary terminal must show the waiting result. Restart the Core on either side of that delivery and check whether a further terminal receives it.
+
+Let a task run past the background threshold, start a different foreground task, and finish the background task while the terminal is still showing the foreground work. Close before the buffered result is printed. A new terminal must receive the first task’s full answer and source while the second task is still underway. Confirm that an uninterrupted terminal receives the usual answer and citation.
+
+Repeat with a background mail draft. While the foreground is asking an unrelated question and the terminal has yet to print the preview, reply “好”. The local receiver must remain empty. After the terminal displays the sender, recipients and complete body, confirm it and compare the receiver’s single message with the preview. A terminal without display receipts must require the displayed version number before sending an outstanding draft.
+
+Interrupt the Core after an isolated outside receiver records an action but before it returns a receipt. Preserve the original task, report the uncertainty and verify the receiver still has one entry after reopening and attempting a retry. Repeat when the task also edited a note. The user must be able to identify the note and understand why the outside action was not repeated. An ordinary successful run should show the receiver’s actual receipt.
+
 ## Channel mail subscriptions
 
 Name a connected Gmail mailbox in one channel and an IMAP mailbox in another. Only messages that reach each inbox after the request should appear in its channel, once, with the provider's sender and subject. Close both clients, receive mail and restart the primary. Reopen the channels and compare their rows with the original messages. Pause one channel, receive mail in both, then resume it. The paused interval stays empty while the other channel continues. Check the main conversation, search and event stream for the private subjects. A provider error must leave its cursor available for retry. Deleting a channel or changing the account behind an alias must never redirect its old subscription.

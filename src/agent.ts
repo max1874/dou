@@ -538,10 +538,11 @@ export class Agent {
         this.#launch(task);
       } else if (!untouched(task) || task.attempts >= 3) {
         task.status = "未完成";
-        task.result = task.changes.length
-          ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
-          : task.effects?.length
-            ? `重启打断了这件事。它已经动手做了笔记之外的事（${task.effects.join("；")}），怕做两遍，没有自动重来；你看一下，需要的话再跟 Dou 说。`
+        task.result = task.effects?.length
+          ? "主 Mac 在办这件事时重启了。上次操作可能已经生效，我没有重复执行。请先在对应的应用或文件里核对结果。" +
+            (task.changes.length ? "这次的笔记改动列在下面。" : "")
+          : task.changes.length
+            ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
             : "多次重启中断了这件事，请重新发起。";
         await this.#end(task);
         this.#trace.write({ task: task.id, kind: "end", status: task.status, reason: "restart" });

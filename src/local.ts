@@ -27,14 +27,13 @@ export async function location(directory: string, base = process.env.DOU_STATE_D
 
 export type Location = Awaited<ReturnType<typeof location>>;
 
-export type Command = { line: string } | { interrupt: number };
+export type Command = { line: string; after?: number | null } | { interrupt: number } | { received: number };
+export type Output = { type: "snapshot" | "text" | "result"; text: string; receipt?: number; presentation?: number };
 // `busy` names the task now in the conversation; `text` continues its output; `result` is an ended task the user did not
 // watch; `idle` means the conversation is free.
 export type Event =
-  | { type: "snapshot"; text: string }
-  | { type: "text"; text: string }
+  | Output
   | { type: "busy"; id: number }
-  | { type: "result"; text: string }
   | { type: "idle" };
 
 export function write(socket: Socket, message: Command | Event) {
