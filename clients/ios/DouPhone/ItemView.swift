@@ -195,15 +195,20 @@ private struct MessageImageThumbnail: View {
     let name: String
     @State private var image: UIImage?
     @State private var failed = false
+    @State private var opened = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 190, maxHeight: 190)
-                    .clipShape(.rect(cornerRadius: 18))
+                Button { opened = true } label: {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 190, maxHeight: 190)
+                        .clipShape(.rect(cornerRadius: 18))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("看大图")
             } else if failed {
                 Label("图片不可用", systemImage: "photo")
                     .font(.dou(12))
@@ -219,6 +224,7 @@ private struct MessageImageThumbnail: View {
             }
         }
         .motion(.presence, value: image)
+        .fullScreenCover(isPresented: $opened) { if let image { ImageViewer(image: image) } }
         .task(id: name) {
             if let data = await conversation.imageData(name), let decoded = UIImage(data: data) {
                 image = decoded

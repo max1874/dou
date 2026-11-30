@@ -266,6 +266,7 @@ private fun Prompt(item: Item, loadImage: suspend (String) -> ByteArray?) {
 private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> ByteArray?) {
     var bitmap by remember(name) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(name) { mutableStateOf(false) }
+    var open by rememberSaveable(name) { mutableStateOf(false) }
     LaunchedEffect(name) {
         val bytes = loadImage(name)
         val decoded = bytes?.let { data ->
@@ -283,7 +284,8 @@ private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> B
                 bitmap = loaded,
                 contentDescription = "图片",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.widthIn(max = 220.dp).heightIn(max = 180.dp).clip(shape),
+                modifier = Modifier.widthIn(max = 220.dp).heightIn(max = 180.dp).clip(shape)
+                    .clickable(onClickLabel = "看大图") { open = true },
             )
             failed -> Chip("图片不可用")
             else -> Box(Modifier.size(110.dp, 84.dp).background(Dou.colors.chip, shape), contentAlignment = Alignment.Center) {
@@ -291,6 +293,7 @@ private fun MessageImageThumbnail(name: String, loadImage: suspend (String) -> B
             }
         }
     }
+    if (open) bitmap?.let { ImageViewer(it) { open = false } }
 }
 
 /** Dou's answer to a task: the bubble, then the lines it drew on and the chips for what it changed and the pages it read. */

@@ -35,10 +35,9 @@ final class Model {
     private(set) var previous: Focus?
     var showsInspector = false
     /// Whether the right column (Dou, or what was opened) is out: the head's display button and its × toggle it, and opening
-    /// a note or a job brings it out. Both columns start put away, leaving only the conversation (Max, 2026-11-30).
+    /// a note or a job brings it out. It starts put away, leaving the rail and the conversation (Max, 2026-11-30).
     var showsPanel = false
-    /// Whether the sidebar is out: its own button, the head's, and ⌃⌘S toggle it.
-    var showsSidebar = false
+    var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
     /// What was pasted or dropped into the composer, sent with the draft.

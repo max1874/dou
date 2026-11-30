@@ -1,24 +1,17 @@
 import DouKit
 import SwiftUI
 
-/// Grok Bot's window (`DESIGN.md`, 2026-11-30) behind Codex's rail: the sidebar, the conversation (or a page in its place),
-/// and on the right Dou himself, or whatever Max opened from either, a note or a job, until it is closed.
+/// Codex's rail, then Grok Bot's window (`DESIGN.md`, 2026-11-30): the conversation (or a page in its place), and on the
+/// right Dou himself, or whatever Max opened, a note or a job, until it is put away. A picture opened from the conversation
+/// lies over all of it.
 struct MainView: View {
     @Environment(Model.self) private var model
-    static let sidebarWidth: CGFloat = 280
     static let sideWidth: CGFloat = 320
 
     var body: some View {
         HStack(spacing: 0) {
             Rail()
             Rectangle().fill(.line).frame(width: 1)
-            if model.showsSidebar {
-                Sidebar()
-                    .frame(width: Self.sidebarWidth)
-                    .background(.sidebar)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                Rectangle().fill(.line).frame(width: 1)
-            }
             VStack(spacing: 0) {
                 Head()
                 Group {
@@ -46,7 +39,15 @@ struct MainView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .motion(.panel, value: [model.showsSidebar, model.showsPanel])
+        .motion(.panel, value: model.showsPanel)
+        .disabled(model.viewing != nil)
+        .accessibilityHidden(model.viewing != nil)
+        .overlay {
+            if let photo = model.viewing {
+                ImageViewer(photo: photo).transition(.opacity)
+            }
+        }
+        .motion(.presence, value: model.viewing?.name)
         .background(TrafficLights())
         .ignoresSafeArea()
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
@@ -59,16 +60,12 @@ struct MainView: View {
 }
 
 /// Grok Bot's head over the middle column: 44 high, with Dou's face at 20 points and his name over the conversation, and at
-/// either end the button that brings back a column once it has been put away. The traffic lights stand over the rail and
-/// end before it does.
+/// its far end the button that brings back Dou's column once it has been put away.
 private struct Head: View {
     @Environment(Model.self) private var model
 
     var body: some View {
         Bar {
-            if !model.showsSidebar {
-                SidebarButton().padding(.leading, 6).transition(.opacity)
-            }
             if model.section == .dou {
                 Logo(size: 20)
                 Text("Dou").douFont(13, weight: .medium)
@@ -127,16 +124,5 @@ private struct TrafficLights: NSViewRepresentable {
                 button.setFrameOrigin(NSPoint(x: (Rail.width - 54) / 2 + CGFloat(index) * 20, y: (bar.bounds.height - size.height) / 2))
             }
         }
-    }
-}
-
-/// Puts the sidebar away, or brings it back (⌃⌘S).
-struct SidebarButton: View {
-    @Environment(Model.self) private var model
-
-    var body: some View {
-        Button { model.showsSidebar.toggle() } label: { Image(systemName: "sidebar.left").douFont(14) }
-            .buttonStyle(.coss(.ghost, size: .icon))
-            .help(model.showsSidebar ? "隐藏边栏（⌃⌘S）" : "显示边栏（⌃⌘S）")
     }
 }

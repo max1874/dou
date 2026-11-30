@@ -35,14 +35,14 @@ struct DouMacApp: App {
                 }
             }
             CommandGroup(after: .sidebar) {
-                Button(model.showsSidebar ? "隐藏边栏" : "显示边栏") { withMotion(.panel) { model.showsSidebar.toggle() } }
-                    .keyboardShortcut("s", modifiers: [.command, .control])
                 Button("搜索说过的话") { model.find() }
                     .keyboardShortcut("f", modifiers: .command)
+                    .disabled(model.viewing != nil)
                 // The right column shows Dou unless a note or job is open there.
                 if model.showsInspector || model.focus != nil {
                     Button(model.showsInspector ? "回到 Dou" : "显示刚才看的") { model.showsInspector.toggle() }
                         .keyboardShortcut("i", modifiers: [.command, .option])
+                        .disabled(model.viewing != nil)
                 }
                 Divider()
                 Button("放大字体") { model.zoomIn() }

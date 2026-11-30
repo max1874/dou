@@ -192,20 +192,26 @@ struct FileChip: View {
 private struct MessageImageThumbnail: View {
     @Environment(Model.self) private var model
     let name: String
-    @State private var image: NSImage?
+    @State private var photo: ConversationPhoto?
     @State private var failed = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         ZStack {
-            if let image {
+            if let photo {
                 // 160 high, as wide as the picture is up to 240, so a screenshot is not cropped to a portrait.
-                let size = image.size
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.height > 0 ? min(240, max(90, 160 * size.width / size.height)) : 120, height: 160)
-                    .clipShape(shape)
+                let size = photo.image.size
+                Button { model.viewing = photo } label: {
+                    Image(nsImage: photo.image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.height > 0 ? min(240, max(90, 160 * size.width / size.height)) : 120, height: 160)
+                        .clipShape(shape)
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .help("看大图")
+                .accessibilityLabel("看大图")
             } else if failed {
                 Label("图片不可用", systemImage: "photo")
                     .douFont(12)
@@ -221,10 +227,10 @@ private struct MessageImageThumbnail: View {
             }
         }
         .transition(.opacity)
-        .motion(.presence, value: image != nil || failed)
+        .motion(.presence, value: photo != nil || failed)
         .task(id: name) {
             if let data = await model.conversation.imageData(name), let decoded = NSImage(data: data) {
-                image = decoded
+                photo = ConversationPhoto(name: name, data: data, image: decoded)
             } else {
                 failed = true
             }

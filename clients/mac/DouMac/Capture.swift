@@ -12,8 +12,9 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
-/// - `DOU_CAPTURE_CLICK=<x>,<y>;…` clicks each point (from the window's top left) through the window's own event handling,
-///   without the pointer, and prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
+/// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
+///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys.
+///   It prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_PASTE=<path>;…` pastes those files into the composer from a private pasteboard, as ⌘V or a drop would,
 ///   leaving Max's clipboard alone.
@@ -110,16 +111,32 @@ private struct CaptureModifier: ViewModifier {
             _ = field.readSelection(from: board, type: .fileURL)
             try? await Task.sleep(for: .milliseconds(600))
         }
+        // The conversation settles at its end and its pictures load before anything in it is clicked.
+        if environment["DOU_CAPTURE_CLICK"] != nil { try? await Task.sleep(for: .seconds(1.5)) }
         for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
+            if point == "esc" || point == "return" {
+                let key = point == "esc" ? "\u{1b}" : "\r"
+                if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                                                keyCode: point == "esc" ? 53 : 36) {
+                    window.sendEvent(event)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                continue
+            }
             let xy = point.split(separator: ",").compactMap { Double($0) }
-            guard xy.count == 2 else { continue }
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(
-                    with: type, location: NSPoint(x: xy[0], y: window.frame.height - xy[1]), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
-                )
-                if let event { window.sendEvent(event) }
+            guard xy.count == 2 || xy.count == 3 else { continue }
+            let clicks = xy.count == 3 && xy[2] == 2 ? 2 : 1
+            for count in 1...clicks {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: xy[0], y: window.frame.height - xy[1]), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0
+                    )
+                    if let event { window.sendEvent(event) }
+                }
             }
             try? await Task.sleep(for: .milliseconds(400))
             print("clicked \(point) \(model.section)")
