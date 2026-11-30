@@ -42,7 +42,7 @@ if (!action || action === "-h" || action === "--help") {
   console.log([
     "Usage:",
     "  dou-tool cite <path> <quote>                          Record a verified source citation from a workspace note",
-    "  dou-tool recall [--words W] [--day YYYY-MM-DD]        Search Dou's full conversation memory",
+    "  dou-tool recall [--words W] [--day DATE] [--before CURSOR]   Search memory; continue with the returned next cursor",
     "  dou-tool digest [--day YYYY-MM-DD]                    Return a chronological digest of one day's turns for ~/AI consolidation",
     "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
     "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
@@ -66,6 +66,7 @@ if (coreActions.has(action)) {
     args = {
       ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
       ...(flags.day !== undefined ? { day: flags.day } : {}),
+      ...(flags.before !== undefined ? { before: flags.before } : {}),
     };
   } else if (action === "digest") {
     args = { ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}) };

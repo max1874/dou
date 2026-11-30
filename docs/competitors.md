@@ -48,7 +48,17 @@ This comparison starts with a job someone can give the product: tell it a person
 | Speak up at the right time | A reminder arrives at its due time, survives disconnection, and stops when withdrawn. For a condition such as incoming mail, only the agreed event causes a notification. | Calendar scheduling and catch-up exist. Mail-event observation and the general permission to interrupt still require product decisions. [Schedule](schedule.md) |
 | Start using a personal agent | On a new primary Mac a user can adopt their own notes, pair a second device, ask a sourced question and see a recorded correction. The secondary device must use that same primary. | The primary host and desktop client are still separate installations. A fresh install and second-user acceptance are open. [Productization](productization.md) |
 
-These scenarios give a future hands-on comparison the same inputs and expected results for each product. Comparative live runs, coverage of additional regional products, and a second-user Dou installation remain open. Release announcements leave source accuracy, permission enforcement and recovery after failure unmeasured.
+### Retrieving a detail from a long conversation
+
+On November 30, Dou and Hermes received the same archived question and 3,689-character reply. Its final sentence was “The copper shuttle is at gate C17.” The search words were `copper shuttle`. The follow-up asked where it departs, leaving out the gate number.
+
+| Product and entry point | What actually reached the caller |
+| --- | --- |
+| Dou before the change (`b197cf6`), through `dou-tool recall` | Found the exchange. The returned excerpt ended before the gate number. A local model substitute that could only quote the returned passage said it could not find the answer. |
+| Dou with excerpts around search matches, through the same running Core and tool | Returned the original sentence. The same substitute answered “The copper shuttle is at gate C17.” The archive kept the complete exchange. |
+| Hermes Agent v0.23.5, through its official `session_search` tool after reopening its store | Returned one assistant message. The search snippet included both highlighted terms and C17. Its message body matched the original reply in full. [Release](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5) · [Search implementation](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/tools/session_search_tool.py#L980) |
+
+The comparison exercised English keyword retrieval with synthetic conversations. Dou also filtered by the recorded day. Hermes used a single closed session with no date filter. A live model choosing a search, corrections from another device, and the other products' retrieval still need observation.
 
 ## Cindy (XD Inc.)
 

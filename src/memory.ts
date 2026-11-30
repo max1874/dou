@@ -23,9 +23,60 @@ export type Said = {
 
 const maxRecalled = 20;
 const maxTextChars = 1500;
+// Leave space for the cursor and for exec to JSON-encode stdout in its tool result.
+const recallPageBytes = 20 * 1024;
 const beijing = 8 * 3600_000;
 const movingStub = "（这件事转到后台接着做，做完再说）";
 export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
+
+// Keep the original spelling and context on both sides of each hit. Distant words
+// in the same message get separate passages, adjacent words share one.
+function excerpt(text: string, lower: string, words: string[]) {
+  if (text.length <= maxTextChars) return text;
+  const phrase = words.join(" ");
+  const together = phrase ? lower.indexOf(phrase) : -1;
+  const hits = together >= 0 ? [[together, phrase.length]] : words.flatMap(word => {
+    const at = lower.indexOf(word);
+    return at < 0 ? [] : [[at, word.length]];
+  }).sort((a, b) => a[0] - b[0]);
+  if (!hits.length) hits.push([0, 0]);
+
+  // Some letters, e.g. İ, gain a code unit when lowercased. Convert passage
+  // boundaries back to offsets in the original only when the lengths differ.
+  const offsets: number[] = [];
+  if (lower.length !== text.length) {
+    let source = 0;
+    for (const char of text) {
+      for (let n = char.toLowerCase().length; n > 0; n--) offsets.push(source);
+      source += char.length;
+    }
+    offsets.push(source);
+  }
+  const boundary = (offset: number) => {
+    const i = offsets[offset] ?? offset;
+    return i > 0 && /[\uDC00-\uDFFF]/u.test(text.charAt(i)) ? i - 1 : i;
+  };
+  const hitChars = hits.reduce((n, [, length]) => n + length, 0);
+  const context = words.length ? Math.max(0, Math.min(448, Math.floor((maxTextChars - hitChars) / hits.length) - 2)) : maxTextChars;
+  const parts: string[] = [];
+  let end = 0, remaining = maxTextChars;
+  for (const [at, length] of hits) {
+    const width = Math.min(remaining, length + context);
+    const start = Math.max(0, Math.min(lower.length - width, at - Math.floor(context / 2)));
+    const next = boundary(Math.min(lower.length, start + width));
+    const from = boundary(start);
+    if (from > end) { parts.push("…"); remaining--; }
+    if (next > end) {
+      const passage = text.slice(Math.max(from, end), next);
+      parts.push(passage);
+      remaining -= passage.length;
+    }
+    end = Math.max(end, next);
+    if (remaining <= 1) break;
+  }
+  if (end < text.length) parts.push("…");
+  return parts.join("");
+}
 
 // Everything said to Dou and what it answered, kept for good: one JSON line per turn, a file per Beijing day, in the private
 // state. The model is shown only the newest turns; `dou-tool recall` reaches the rest, so nothing said is forgotten (AGENTS.md:
@@ -75,43 +126,80 @@ export class Memory {
   // task, every reader gets it once. Old lines keep their existing IDs.
   #day(day: string) {
     const file = join(this.#directory, day + ".jsonl");
-    const rows = new Map<string, Said & { id: string }>();
+    const rows: (Said & { id: string })[] = [];
+    const positions = new Map<string, number>();
     if (existsSync(file)) {
       const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
       for (const [index, line] of lines.entries()) {
         try {
           const said: Said = JSON.parse(line);
           const id = said.task ? "t" + said.task.id : `m-${day}-${index}`;
-          if (said.replaces) rows.delete(said.replaces);
-          rows.set(id, { ...said, id });
+          // Keep the transcript's original position when a task snapshot replaces
+          // it, including when two turns have the same millisecond.
+          const slot = positions.get(id) ?? (said.replaces ? positions.get(said.replaces) : undefined) ?? rows.length;
+          positions.set(id, slot);
+          rows[slot] = { ...said, replaces: said.replaces ?? rows[slot]?.replaces, id };
         } catch { /* Ignore an unreadable line without losing the rest of the day. */ }
       }
     }
-    return [...rows.values()].sort((a, b) => a.at - b.at);
+    return rows.sort((a, b) => a.at - b.at);
   }
 
-  recall(args: { words?: unknown; day?: unknown }) {
-    const words = typeof args.words === "string" ? args.words.toLowerCase().split(/\s+/u).filter(Boolean) : [];
+  recall(args: { words?: unknown; day?: unknown; before?: unknown }) {
+    const words = typeof args.words === "string" ? [...new Set(args.words.toLowerCase().split(/\s+/u).filter(Boolean))] : [];
     const day = typeof args.day === "string" ? args.day.trim() : "";
-    if ((args.words !== undefined && typeof args.words !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day))) {
+    if ((args.words !== undefined && typeof args.words !== "string") || (args.day !== undefined && typeof args.day !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day))) {
       throw new Error("invalid recall arguments: give words, a day as YYYY-MM-DD, both, or neither for recent turns");
     }
+    const before = typeof args.before === "string" && /^(\d{4}-\d\d-\d\d)\/(t\d+|m-\d{4}-\d\d-\d\d-\d+)$/u.exec(args.before);
+    if (args.before !== undefined && (!before || (day && before[1] !== day))) throw new Error("invalid recall cursor");
     const found: object[] = [];
+    let bytes = 0;
+    let last = "";
     for (const date of day ? [day] : this.days()) {
-      for (const said of this.#day(date).reverse()) {
-        const combined = (said.prompt + "\n" + said.reply).toLowerCase();
-        if (!words.every(word => combined.includes(word))) continue;
-        const cut = (text: string) => text.length > maxTextChars ? text.slice(0, maxTextChars) + "…" : text;
+      if (before && date > before[1]) continue;
+      const rows = this.#day(date).reverse();
+      let start = 0;
+      if (before && date === before[1]) {
+        const index = rows.findIndex(row => row.id === before[2] || row.replaces === before[2]);
+        if (index < 0) throw new Error("recall cursor no longer exists; repeat the search");
+        start = index + 1;
+      }
+      for (const said of rows.slice(start)) {
+        const prompt = said.prompt.toLowerCase(), reply = said.reply.toLowerCase();
+        if (!words.every(word => prompt.includes(word) || reply.includes(word))) continue;
+        if (found.length === maxRecalled) return { turns: found, more: true, next: last };
         const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(said.at))) / 86_400_000);
-        found.push({
+        const turn = {
           time: when(said.at, 0),
           ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
-          user: cut(said.prompt),
-          dou: cut(said.reply),
+          user: excerpt(said.prompt, prompt, words),
+          dou: excerpt(said.reply, reply, words),
           ...said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status,
             citations: said.task.citations, links: said.task.links ?? [] } : {},
-        });
-        if (found.length === maxRecalled) return { turns: found, more: true };
+        };
+        let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
+        if (found.length && bytes + size > recallPageBytes) return { turns: found, more: true, next: last };
+        // A single answer can carry an unlimited number of web links. Return whole
+        // source records that fit, and say how many are available on the archived task.
+        if (size > recallPageBytes && turn.citations && turn.links) {
+          const { citations, links } = turn;
+          turn.citations = [];
+          turn.links = [];
+          size = Buffer.byteLength(JSON.stringify(turn)) + 128;
+          const fit = <T>(items: T[]) => items.filter(item => {
+            const cost = Buffer.byteLength(JSON.stringify(item)) + 1;
+            if (size + cost > recallPageBytes) return false;
+            size += cost;
+            return true;
+          });
+          turn.citations = fit(citations);
+          turn.links = fit(links);
+          Object.assign(turn, { omittedCitations: citations.length - turn.citations.length, omittedLinks: links.length - turn.links.length });
+        }
+        found.push(turn);
+        bytes += size;
+        last = `${date}/${said.id}`;
       }
     }
     return { turns: found };
