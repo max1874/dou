@@ -2,7 +2,14 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
-Three comparisons follow a request across all 31 products. [Returning to background work](background-work-comparison.md) follows the original task through client disconnection, executor restart and a missing external receipt. [Personal memory after a correction](personal-memory-comparison.md) asks what the user originally said, what is true now, and how to inspect or undo the change. [Channel mail reminders](mail-reminder-comparison.md) follows new mail from a named inbox through disconnection and reconnection. Each distinguishes observed behavior from the maker's published contract.
+Four comparisons follow a request across the same 31 products. Each distinguishes what we observed from what its maker documents.
+
+| Request | What the comparison follows |
+| --- | --- |
+| [Remember a correction](personal-memory-comparison.md) | Which fact is current, where the old statement came from, and how the owner can inspect or undo the change. |
+| [Finish something while I’m away](background-work-comparison.md) | The original task and its result across a client disconnect, an executor restart and a missing external receipt. |
+| [Show me the email before sending](action-approval-comparison.md) | The recipients and text the owner approved, a later edit or cancellation, and what the mailbox received when its acknowledgement was lost. |
+| [Tell me when mail arrives](mail-reminder-comparison.md) | New messages from a named inbox through disconnection and reconnection, including when the owner pauses the reminder. |
 
 ## Personal agents as of 2026-11-30
 
