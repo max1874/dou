@@ -29,4 +29,6 @@ Max's one Dou runs on the Mac mini (Max, 2026-11-19: "1. ok … 3. 是的 4. 是
 
 Keep the terminal separate from the agent. The agent owns chat history, the queue and tasks. The program gives it the workspace's AGENTS.md and root INDEX.md on every task, so it knows Max and what `~/AI` holds. Record the paths actually read and the paths changed, and trace every model and tool call. Treat commands and file access as program capabilities that require explicit code, not as instructions a note can grant.
 
+A change to what Max sees or does lands on the Mac, iPhone and Android apps in the same change, each in its own platform's idiom; one platform alone is unfinished work (Max, 2026-11-30, after the Mac lost its placeholder and its stop moved into the send button while the iPhone kept both: "所有平台 UI 应该一起改的才对"). After installing the Mac app, quit and reopen it: on 2026-11-30 the new build sat in `/Applications` for two hours while Max kept using the old one.
+
 Keep the macOS host in Swift and the agent in TypeScript. Use local IPC and private per-workspace state. Keep provider credentials out of state and logs.
