@@ -253,6 +253,11 @@ public struct MailAccountInfo: Codable, Hashable, Identifiable, Sendable {
     public var id: String { alias }
 }
 
+struct MailAccounts: Decodable, Sendable {
+    let accounts: [MailAccountInfo]
+    let gmailClientConfigured: Bool?
+}
+
 public struct Snapshot: Codable, Sendable {
     public var feishu: Bool
     /// The model's name as the provider knows it, e.g. "deepseek-flash".

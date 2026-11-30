@@ -1,5 +1,6 @@
 import DouKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Installed Dou plugins and their live status, each a card in Grok Bot's widget language (`DESIGN.md`, 2026-11-30).
 struct PluginsView: View {
@@ -124,39 +125,105 @@ private struct PluginCard: View {
 /// Max comes back to Dou. Google sends the browser back to the Mac that runs Dou, so only that Mac offers it.
 private struct ConnectGmail: View {
     @Environment(Model.self) private var model
+    @State private var choosingFile = false
+    @State private var imported = false
+    @State private var busy = false
     @State private var failure: String?
 
     var body: some View {
         if model.isLocalAccount {
-            HStack(spacing: 10) {
-                // Grok's secondary button: 32 high, radius 8, a 9 per cent grey.
-                Button { Task { await connect() } } label: {
-                    Text("连接 Gmail 账号…")
+            VStack(alignment: .leading, spacing: 9) {
+                if !imported && model.conversation.gmailClientConfigured == false {
+                    if model.isPrimary {
+                        Text("首次连接 Gmail").douFont(15, weight: .medium)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("在 Google [创建个人项目](https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true)，选择仅本人可用的「桌面应用」，下载客户端 JSON 文件。")
+                            Text("在同一项目[启用 Gmail API](https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com)，再把文件导入 Dou。")
+                        }
                         .douFont(14)
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
-                        .background(.frameBg, in: .rect(cornerRadius: 8))
-                        .contentShape(.rect)
+                        .foregroundStyle(.neutral)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Button("选择客户端 JSON 文件…", action: chooseFile)
+                            .buttonStyle(.coss(.secondary, size: .sm))
+                    } else {
+                        primaryHint
+                    }
+                } else {
+                    if imported {
+                        Text("已导入客户端。接下来用创建它的 Google 账号授权。")
+                            .douFont(13).foregroundStyle(.sub)
+                    }
+                    Button("连接 Gmail 账号…") { Task { await connect() } }
+                        .buttonStyle(.coss(.secondary, size: .sm))
                 }
-                .buttonStyle(.plain)
-                    .disabled(model.conversation.connection != .online)
                 if let failure {
                     Text(failure).douFont(12.5).foregroundStyle(.dangerFg)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .disabled(busy || model.conversation.connection != .online)
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
+                switch result {
+                case .success(let url): Task { await importFile(url) }
+                case .failure(let cause):
+                    if (cause as NSError).code != NSUserCancelledError { failure = "文件没能打开，请重新选择。" }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task { await model.conversation.refreshPlugins() }
             }
         } else {
-            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").douFont(13).foregroundStyle(.sub)
+            primaryHint
         }
     }
 
-    private func connect() async {
-        guard let client = model.conversation.client else { return }
+    private var primaryHint: some View {
+        Text("要连接新的邮箱，在主 Mac 上打开 Dou。").douFont(13).foregroundStyle(.sub)
+    }
+
+    private func chooseFile() {
+        failure = nil
+        #if DEBUG
+        if Capture.mode != nil, let file = Capture.environment["DOU_CAPTURE_GMAIL_FILE"] {
+            Task { await importFile(URL(filePath: file)) }
+            return
+        }
+        #endif
+        choosingFile = true
+    }
+
+    private func importFile(_ url: URL) async {
+        guard model.isPrimary, let client = model.conversation.client, !busy else { return }
+        busy = true
+        defer { busy = false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let file = try? FileHandle(forReadingFrom: url) else {
+            failure = "文件没能打开，请重新选择。"
+            return
+        }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: 65537), data.count <= 65536 else {
+            failure = "请选择从 Google 下载的桌面客户端 JSON 文件。"
+            return
+        }
         do {
-            NSWorkspace.shared.open(try await client.connectGmail())
+            try await client.importGmailClient(data)
+            imported = true
             failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+        await model.conversation.refreshPlugins()
+    }
+
+    private func connect() async {
+        guard let client = model.conversation.client, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let opened = NSWorkspace.shared.open(try await client.connectGmail())
+            failure = opened ? nil : "没能打开浏览器，请再点一次连接。"
         } catch {
             failure = error.localizedDescription
         }

@@ -73,6 +73,12 @@ The note `渡口.md` placed Saturday's meeting at the blue bench on the north si
 
 These observations cover the two configurations and their actual file and history operations. Autonomous decisions about which facts to remember were outside this run. [OpenClaw CLI](https://docs.openclaw.ai/cli/agent) · [HTTP conversation API](https://docs.openclaw.ai/gateway/openai-http-api) · [Session search](https://docs.openclaw.ai/concepts/session-search) · [Dou verification](verification.md)
 
+### Connecting a personal Gmail account
+
+Dou and the Google Workspace skill bundled with Hermes both accept a Google Desktop OAuth client chosen by its owner. In Hermes v0.23.5 we ran the official setup command against a synthetic Desktop client and saw it preserve both credentials in a private file. The skill then instructs the user to visit a consent URL and give Hermes the redirect code or URL. Its setup script requests access to several Workspace services. The Hermes run ended at file import. [Hermes setup workflow](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/skills/productivity/google-workspace/scripts/setup.py#L18-L30) · [Requested scopes](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/skills/productivity/google-workspace/scripts/setup.py#L51-L65)
+
+Dou's primary Mac offers the Desktop file picker in the mail card. Google returns the authorization to a listener on that Mac. In a running Core with a local provider, declining consent added no account. A second attempt granted the two Gmail scopes, and Dou read the same mailbox message using the renewed token after a Core restart. The actual user's Google consent screen remains a field observation. [First Gmail connection](plugins.md#connect-your-own-gmail-account)
+
 ### Approving a draft, changing it and repeating the decision
 
 The user sees the recipient, subject and body. While the decision is pending, the provider's copy changes. Which message can a later approval send? A second scenario drops the receipt after acceptance and repeats the approval.

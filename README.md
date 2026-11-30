@@ -41,6 +41,8 @@ If the model provider rejects your key, open **Dou → 设置** on the Mac where
 
 To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's Dou menu, **连接其他设备…** shows a pairing link and a QR code for phones. Every paired device reaches the same conversation and notes.
 
+To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you can import your own Google Desktop app JSON file and authorize the account in your browser. The same mailbox is then available through Dou's other entrances. [Connect your own Gmail account](docs/plugins.md#connect-your-own-gmail-account)
+
 ## In the terminal
 
 Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now. Ctrl+D disconnects the terminal and leaves the work running.

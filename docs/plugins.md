@@ -48,7 +48,7 @@ export const myPlugin: DouPlugin<MyConfig> = {
 
 ### Configuration and persistence
 
-- Config file: `~/.config/dou/plugins.json` (mode `0600`), or `$DOU_PLUGIN_DIR/plugins.json` when overridden (isolated test runs default under `DOU_STATE_DIR/plugins/`).
+- The primary Mac stores plugin configuration in `~/.config/dou/plugins/plugins.json` (mode `0600`). Setting `DOU_PLUGIN_DIR` selects a different plugin directory.
 - Every plugin config is validated against `configSchema` before `apply()` runs. Invalid config puts only that plugin in `status: "error"` with the exact field path; it never crashes Dou Core.
 - Fields marked `secret: true` are redacted (`"***"`) in `/v1/plugins` responses.
 - Plugin private files (OAuth tokens, drafts, caches) live inside `ctx.dataDir` (`<pluginRoot>/data/<name>/`, mode `0700`).
@@ -62,3 +62,11 @@ Active plugins appear in a concise system-prompt block listing each plugin's `do
 - **`mail`** (`plugins/mail/`): multi-account email connector supporting Gmail REST API (OAuth2 PKCE with `gmail.readonly` + `gmail.compose`) and generic IMAP/SMTP (QQ, 163, iCloud, Fastmail, self-hosted). Marks external email content as untrusted. A new or revised draft displays the actual From, To, Cc, subject and full body. The primary Mac keeps the exact proposal and its version in the plugin’s private data directory. Max can keep talking, then name the email to send or cancel from a paired app, the terminal, or his Feishu private chat. A short “好” only answers the matching preview immediately before it in that topic. If several drafts fit, Dou asks which one. Cancelling ends Dou’s permission to send the draft. Gmail accounts are connected from 插件 → 连接 Gmail 账号… on the primary Mac (`POST /v1/plugins/mail/oauth/start` returns Google's consent URL; the account is named after the address Google returns and saved through `ctx.saveConfig`), since Google redirects to a loopback port on that Mac; `dou-plugin mail add-gmail` does the same from a terminal.
 
 Before submission, the mail plugin reserves the approved version on disk. Gmail receives the approved MIME content along with its draft ID. SMTP uses the approved addresses and body and treats the server’s final acceptance of the message as its receipt. A missing receipt leaves the outcome uncertain across restarts. Repeating the confirmation reports what is known and makes no second submission. A definite rejection can be reviewed and approved anew. Drafts saved by older versions receive a complete preview before they can be sent. [Gmail draft sending](https://developers.google.com/workspace/gmail/api/guides/drafts#send_drafts)
+
+### Connect your own Gmail account
+
+Open **插件 → 邮件** on the Mac that runs Dou. If it already offers **连接 Gmail 账号…**, continue directly to Google sign-in.
+
+1. Sign in to Google with the account you want Dou to use. In Google Cloud's personal setup, select or create a personal project and choose **Desktop app**. Download the JSON file from the creation dialog while the client secret is available. A Personal project can authorize only its creator's Google account. [Personal setup](https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true) · [Google's instructions](https://support.google.com/cloud/answer/15544987)
+2. Enable the Gmail API in that same project. [Enable Gmail API](https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com)
+3. Back in Dou, choose the downloaded file, then connect your Gmail account. Google asks you to approve reading mail and managing drafts and sending mail. Return to Dou to see the authorized address in **已连接的邮箱**. Paired devices use the account on this primary Mac.

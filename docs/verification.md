@@ -69,6 +69,12 @@ Two ad-hoc builds had different Keychain access on November 30. With the same un
 
 Also exercise a migrated primary with its external launcher. On November 30 the bundled helper started a Node process but its HTTP endpoint, Feishu and relay stayed offline. The previous helper passed the launcher's exported settings to the child. Assigning `nil` to Foundation's `Process.environment` dropped them on macOS. For V5, launch the shipping helper through a synthetic external launcher that supplies a loopback model, query a note through the running Core, restart its Node child and compare the next answer with the same source. At rollout, read the paired client's history and connection status before accepting the installation.
 
+### First Gmail connection on the primary Mac
+
+Start with an existing IMAP account and no Google client. On November 30, selecting **连接 Gmail 账号…** in this state produced only “Dou 没能做到这件事”. Choose a Google Desktop client file on the primary Mac, approve the account and compare a message read through Dou with the message in the provider's mailbox. Reopen Dou and verify both accounts still work. The first-time import should preserve an already configured client. A Web app file, cancelling the file chooser and declining Google consent should leave the person able to continue.
+
+The browser previously reported success when the new account could not be saved. In an isolated run with the plugin configuration write blocked, the original callback returned HTTP 200 with zero registered accounts. The corrected callback returned HTTP 500 and left no new token. A normal callback returned success with the account and token already available. Also check reauthorization: the same address retains its refresh token when Google returns only a new access token, and a different address assigned the same CLI alias cannot use the previous address's credentials after a failed write.
+
 ## Static check
 
 On a remote runner, use `npm ci --ignore-scripts` and `npm run lint`. The lint parses TypeScript imports and checks the documented module dependencies. It rejects an unclassified source module, a dependency outside its allowed boundary, and a computed module path the checker cannot classify. To verify the guard, the current tree should pass, then adding `import "./workspace.ts";` to `src/client.ts` in a disposable copy should fail with that path and line in the diagnostic.

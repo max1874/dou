@@ -647,7 +647,7 @@ export async function serve(location: Location) {
       },
       plugins: {
         list: () => plugins.list(),
-        handle: (method, pathname, query, body) => plugins.handleRoute(method, pathname, query, body),
+        handle: (method, pathname, query, body, requireLocal) => plugins.handleRoute(method, pathname, query, body, requireLocal),
       },
     }, fail);
     await agent.resume();

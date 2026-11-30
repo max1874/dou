@@ -28,7 +28,7 @@ export type Routes = {
   };
   plugins?: {
     list(): unknown;
-    handle(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>): Promise<{ found: true; data: unknown } | { found: false }>;
+    handle(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>, requireLocal: () => void): Promise<{ found: true; data: unknown } | { found: false }>;
   };
 };
 
@@ -42,6 +42,7 @@ export type Call = { method: string; path: string; token?: string; body?: Record
 const maxBody = 12 << 20;
 
 class NotFound extends Error {}
+class PrimaryMacOnly extends Error {}
 
 // Buffer.from skips characters that are not base64, so a damaged image would pass as a shorter one.
 const base64 = /^[A-Za-z0-9+/]*={0,2}$/u;
@@ -55,11 +56,16 @@ async function body(request: IncomingMessage) {
     chunks.push(chunk);
   }
   // Decoded whole, so a character split between chunks stays intact.
-  return JSON.parse(Buffer.concat(chunks).toString() || "{}") as Call["body"];
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString() || "{}") as Call["body"];
+  } catch {
+    // V8's parse error may include the submitted text, including a credential.
+    throw new Error("提交的内容不是有效的 JSON。");
+  }
 }
 
 // One route of the interface, whichever way the request came.
-async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>) {
+async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>, local = false) {
   const { pathname, searchParams } = new URL(url, "http://dou");
   const route = `${method} ${pathname}`;
   const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo)$/u.exec(route);
@@ -101,7 +107,9 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   }
   if (route === "GET /v1/plugins" && routes.plugins) return { plugins: routes.plugins.list() };
   if (pathname.startsWith("/v1/plugins/") && routes.plugins) {
-    const handled = await routes.plugins.handle(method, pathname, searchParams, body);
+    const handled = await routes.plugins.handle(method, pathname, searchParams, body, () => {
+      if (!local) throw new PrimaryMacOnly("请在运行 Dou 的主 Mac 上设置。");
+    });
     if (handled.found) return handled.data;
   }
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
@@ -147,6 +155,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   };
   const failed = (error: unknown) => {
     if (error instanceof StateError) fatal(error);
+    if (error instanceof PrimaryMacOnly) return { status: 403, body: { error: error.message } };
     if (error instanceof NotFound || (error as NodeJS.ErrnoException)?.code === "ENOENT") {
       return { status: 404, body: { error: "找不到了，可能已经改名或删掉" } };
     }
@@ -172,7 +181,9 @@ export async function openApps(address: string, relay: string | undefined, lan: 
       return;
     }
     try {
-      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request)));
+      const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, "");
+      const local = peer === "::1" || peer?.startsWith("127.") === true;
+      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request), local));
     } catch (error) {
       if (response.headersSent) return response.destroy();
       const { status, body } = failed(error);

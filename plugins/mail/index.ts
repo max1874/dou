@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { PluginSetupError, type DouPlugin, type PluginActionContext } from "../../src/plugins.ts";
-import { GmailDriver, MailRejected, startGmailLoopbackAuth } from "./gmail.ts";
+import { bindLegacyGmailToken, GmailDriver, MailRejected, startGmailLoopbackAuth } from "./gmail.ts";
 import type { GmailAccountConfig, GmailOAuthClient, MailDraftResult, MailSummary } from "./gmail.ts";
 import { ImapDriver } from "./imap.ts";
 import type { ImapAccountConfig } from "./imap.ts";
@@ -35,6 +35,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
   title: "邮件",
   description: "读、搜、总结你的邮件，起草回复；发出去之前一定先问你",
   defaultEnabled: true,
+  localConfigOnly: true,
   configSchema: {
     type: "object",
     properties: {
@@ -66,8 +67,8 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
 
   apply(ctx, config) {
     const client: GmailOAuthClient = {
-      clientId: config.gmailClientId,
-      clientSecret: config.gmailClientSecret,
+      clientId: str(config.gmailClientId),
+      clientSecret: str(config.gmailClientSecret),
     };
     const drivers = new Map<string, AnyDriver>();
     for (const acc of config.accounts ?? []) {
@@ -377,30 +378,56 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         provider: d.account.provider,
         authorized: d instanceof GmailDriver ? await d.hasToken() : await d.hasSecret(),
       })));
-      return { accounts };
+      return { accounts, gmailClientConfigured: Boolean(client.clientId && client.clientSecret) };
+    });
+
+    ctx.route("POST", "/oauth/client", async request => {
+      request.requireLocal();
+      const input = await request.body() as { installed?: { client_id?: unknown; client_secret?: unknown } } | null;
+      const id = str(input?.installed?.client_id), secret = str(input?.installed?.client_secret);
+      if (!id || !secret || /[\s\p{Cc}]/u.test(id) || /[\s\p{Cc}]/u.test(secret) || secret === "***") {
+        throw new Error("请选择从 Google Cloud 下载的「桌面应用」OAuth 客户端 JSON 文件。");
+      }
+      // Google supplies other URLs in the export. Dou owns its OAuth endpoints.
+      await ctx.saveConfig(current => {
+        if (str(current.gmailClientId) && str(current.gmailClientSecret)) throw new Error("这台主 Mac 已设置 Gmail 客户端，可以直接连接账号。");
+        return { ...current, gmailClientId: id, gmailClientSecret: secret };
+      });
+      return { ok: true };
     });
 
     // Connects a Gmail account from the apps: the browser opens Google's consent page, and whichever address Max picks
     // there is added, or authorized again if it is already here. Runs on the primary Mac, where Google's redirect lands.
     ctx.route("POST", "/oauth/start", async () => {
       const aliasFor = (email: string) => {
-        for (const d of drivers.values()) if (d.account.email.toLowerCase() === email.toLowerCase()) return d.account.alias;
+        for (const d of drivers.values()) if (d instanceof GmailDriver && d.account.email.toLowerCase() === email.toLowerCase()) return d.account.alias;
         const base = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^[^a-z0-9]+/u, "").slice(0, 28) || "gmail";
         let alias = base;
         for (let n = 2; drivers.has(alias); n++) alias = `${base}-${n}`;
         return alias;
       };
-      const session = await startGmailLoopbackAuth({ client, alias: aliasFor, dataDir: ctx.dataDir });
+      const session = await startGmailLoopbackAuth({
+        client, alias: aliasFor, dataDir: ctx.dataDir,
+        async saveAccount({ email, alias }) {
+          // Saving a new account reloads this plugin. Keep this callback alive to deliver its result to the browser.
+          activeAuthSessions.delete(session.close);
+          if (drivers.has(alias)) return true;
+          await bindLegacyGmailToken(ctx.dataDir, alias);
+          let reconnecting = false;
+          await ctx.saveConfig(current => {
+            const accounts = (current.accounts ?? []) as MailAccountEntry[];
+            const existing = accounts.find(account => account.alias.toLowerCase() === alias);
+            if (existing && (existing.provider !== "gmail" || existing.email.toLowerCase() !== email.toLowerCase())) {
+              throw new Error("这个邮箱简称已经被使用，请重新连接。");
+            }
+            reconnecting = Boolean(existing);
+            return existing ? current : { ...current, accounts: [...accounts, { alias, email, provider: "gmail" }] };
+          });
+          return reconnecting;
+        },
+      });
       activeAuthSessions.add(session.close);
-      session.waitForResult()
-        .finally(() => activeAuthSessions.delete(session.close))
-        .then(
-          ({ email, alias }) => drivers.has(alias)
-            ? undefined
-            : ctx.saveConfig({ ...config, accounts: [...(config.accounts ?? []), { alias, email, provider: "gmail" }] }),
-          () => {}, // the auth flow has logged why
-        )
-        .catch(error => console.error("Dou could not save the new Gmail account:", error instanceof Error ? error.message : String(error)));
+      void session.waitForResult().catch(() => {}).finally(() => activeAuthSessions.delete(session.close));
       return { authUrl: session.authUrl };
     });
   },

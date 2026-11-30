@@ -29,7 +29,9 @@ public final class Conversation {
     public private(set) var topics: [Topic] = []
     /// Installed plugins and connected mail accounts, loaded on connect and refreshed on demand.
     public private(set) var plugins: [PluginInfo] = []
-    public private(set) var mailAccounts: [MailAccountInfo] = []
+    private var mail: MailAccounts?
+    public var mailAccounts: [MailAccountInfo] { mail?.accounts ?? [] }
+    public var gmailClientConfigured: Bool? { mail?.gmailClientConfigured }
     /// The scheduled jobs, read on connecting and kept current by the stream.
     public private(set) var schedule: Schedule?
     /// Whether Dou's Feishu entrance is on, as of the last snapshot.
@@ -65,7 +67,7 @@ public final class Conversation {
                     let snapshot = try await client.snapshot()
                     let schedule = try await client.schedule()
                     let plugins = (try? await client.plugins()) ?? []
-                    let accounts = (try? await client.mailAccounts()) ?? []
+                    let mail = try? await client.mailStatus()
                     let initialHistory = try? await client.history(limit: 100)
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
@@ -76,7 +78,7 @@ public final class Conversation {
                     self.historyDays = initialHistory?.days ?? []
                     self.topics = snapshot.topics
                     self.plugins = plugins
-                    self.mailAccounts = accounts
+                    self.mail = mail
                     self.schedule = schedule
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
@@ -169,7 +171,7 @@ public final class Conversation {
     public func refreshPlugins() async {
         guard let client else { return }
         if let list = try? await client.plugins() { plugins = list }
-        if let accounts = try? await client.mailAccounts() { mailAccounts = accounts }
+        if let mail = try? await client.mailStatus() { self.mail = mail }
     }
 
     /// Every 频道 at once, as the phones show the conversation; `nil` is Dou's main thread alone.

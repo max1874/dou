@@ -168,9 +168,33 @@ public struct DouClient: Sendable {
     }
 
     public func mailAccounts() async throws -> [MailAccountInfo] {
-        struct Reply: Decodable { var accounts: [MailAccountInfo] }
-        let reply: Reply = try await call("GET", "/v1/plugins/mail/accounts")
-        return reply.accounts
+        try await mailStatus().accounts
+    }
+
+    func mailStatus() async throws -> MailAccounts {
+        try await call("GET", "/v1/plugins/mail/accounts")
+    }
+
+    /// Import only the two desktop client fields, and only into the Core on this Mac.
+    public func importGmailClient(_ data: Data) async throws {
+        guard !relayed, let host = account.address?.host,
+              ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) else {
+            throw DouError(message: "请在主 Mac 上导入 Google 客户端文件。")
+        }
+        struct File: Codable {
+            struct Client: Codable {
+                let client_id: String
+                let client_secret: String
+            }
+            let installed: Client
+        }
+        guard let file = try? JSONDecoder().decode(File.self, from: data),
+              !file.installed.client_id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !file.installed.client_secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DouError(message: "请选择从 Google 下载的「桌面应用」客户端 JSON 文件。")
+        }
+        struct Done: Decodable { let ok: Bool }
+        let _: Done = try await call("POST", "/v1/plugins/mail/oauth/client", body: file)
     }
 
     /// Google's consent page for connecting a Gmail account; open it in a browser on the primary Mac.

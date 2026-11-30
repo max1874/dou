@@ -76,6 +76,7 @@ export type GmailOAuthClient = {
 };
 
 type StoredToken = {
+  email?: string;
   access_token: string;
   refresh_token?: string;
   expires_at: number;
@@ -97,6 +98,22 @@ export async function writeAtomicJson(file: string, data: unknown): Promise<void
   await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
   await chmod(tmp, 0o600).catch(() => {});
   await rename(tmp, file);
+}
+
+async function readGmailToken(file: string, email: string): Promise<StoredToken> {
+  const token = JSON.parse(await readFile(file, "utf8")) as StoredToken;
+  // Older installations assigned an alias to one address without storing it in the token.
+  if (token.email !== undefined && token.email.toLowerCase() !== email.toLowerCase()) throw new Error("Gmail 账号需要重新授权。");
+  return token;
+}
+
+// Pin an old token before changing who owns this alias. If no account owns an orphaned token, no address may use it.
+export async function bindLegacyGmailToken(dataDir: string, alias: string, previousEmail?: string): Promise<void> {
+  const file = join(dataDir, "tokens", `${alias}.json`);
+  let token: StoredToken;
+  try { token = JSON.parse(await readFile(file, "utf8")) as StoredToken; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+  if (token.email === undefined) await writeAtomicJson(file, { ...token, email: previousEmail ?? "" });
 }
 
 type GmailPart = {
@@ -169,7 +186,7 @@ export class GmailDriver {
 
   async hasToken(): Promise<boolean> {
     try {
-      const tok = JSON.parse(await readFile(this.#tokenFile, "utf8")) as StoredToken;
+      const tok = await readGmailToken(this.#tokenFile, this.account.email);
       return Boolean(tok.access_token || tok.refresh_token);
     } catch {
       return false;
@@ -179,7 +196,7 @@ export class GmailDriver {
   async #accessToken(signal?: AbortSignal): Promise<string> {
     let stored: StoredToken;
     try {
-      stored = JSON.parse(await readFile(this.#tokenFile, "utf8")) as StoredToken;
+      stored = await readGmailToken(this.#tokenFile, this.account.email);
     } catch {
       throw new Error(`Gmail account "${this.account.alias}" is not authorized yet. Run: dou-plugin mail add-gmail --alias ${this.account.alias}`);
     }
@@ -206,11 +223,12 @@ export class GmailDriver {
           body,
           signal,
         });
-        const data = await res.json().catch(() => ({})) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+        const data = await res.json().catch(() => ({})) as { access_token?: string; expires_in?: number };
         if (!res.ok || !data.access_token) {
-          throw new Error(`Gmail token refresh failed for "${this.account.alias}": ${data.error_description || data.error || res.status}`);
+          throw new Error(`Gmail token refresh failed for "${this.account.alias}" (HTTP ${res.status})`);
         }
         const updated: StoredToken = {
+          email: this.account.email,
           access_token: data.access_token,
           refresh_token: stored.refresh_token,
           expires_at: Date.now() + (data.expires_in ?? 3600) * 1000,
@@ -435,11 +453,13 @@ export async function startGmailLoopbackAuth(opts: {
   // The account's alias, or how to name it once Google says which address was authorized.
   alias: string | ((email: string) => string);
   dataDir: string;
+  // True if this very Gmail address already owned the alias and its saved refresh token.
+  saveAccount?: (account: { email: string; alias: string }) => Promise<boolean>;
   loginHint?: string;
   timeoutMs?: number;
 }): Promise<{ authUrl: string; waitForResult: () => Promise<{ email: string; alias: string }>; close: () => void }> {
   if (!opts.client.clientId || !opts.client.clientSecret) {
-    throw new Error("Gmail OAuth clientId and clientSecret must be configured first");
+    throw new Error("请先在运行 Dou 的主 Mac 上导入 Google 的桌面应用客户端文件，再连接 Gmail 账号。");
   }
   const verifier = base64Url(randomBytes(32));
   const challenge = base64Url(createHash("sha256").update(verifier).digest());
@@ -454,10 +474,12 @@ export async function startGmailLoopbackAuth(opts: {
     rejectDone = reject;
   });
 
-  // Max reads these pages in his browser; why it failed goes to the log.
+  const lifetime = new AbortController();
+  let processing = false;
   const page = (res: ServerResponse, status: number, text: string) => {
-    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><meta charset="utf-8"><title>Dou</title><p style="font: 17px -apple-system, sans-serif; margin: 4em auto; max-width: 30em">${text}</p>`);
+    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    res.end(`<!doctype html><meta charset="utf-8"><title>Dou</title><p style="font: 17px -apple-system, sans-serif; margin: 4em auto; max-width: 30em">${escaped}</p>`);
   };
   const failed = "授权没成功，回到 Dou 再试一次。";
   const server = createServer((req, res) => {
@@ -470,24 +492,26 @@ export async function startGmailLoopbackAuth(opts: {
     const err = url.searchParams.get("error");
     const code = url.searchParams.get("code");
     const gotState = url.searchParams.get("state");
-    if (err) {
-      console.error("Gmail authorization failed:", err);
-      page(res, 400, failed);
-      close();
-      rejectDone(new Error(`Google OAuth error: ${err}`));
-      return;
-    }
-    if (!code || gotState !== state) {
+    if (gotState !== state || processing || (!err && !code)) {
       page(res, 400, "这个授权链接已经失效了，回到 Dou 再试一次。");
       return;
     }
+    if (err || !code) {
+      page(res, 400, failed);
+      rejectDone(new Error("Google 没有完成这次 Gmail 授权。"));
+      close();
+      return;
+    }
+    processing = true;
     void (async () => {
+      let saving = false;
       try {
         const addr = server.address();
         const port = typeof addr === "object" && addr ? addr.port : 0;
         const redirectUri = `http://127.0.0.1:${port}/callback`;
         const exchange = await fetch(tokenUrl, {
           method: "POST",
+          signal: lifetime.signal,
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
             client_id: opts.client.clientId,
@@ -503,34 +527,44 @@ export async function startGmailLoopbackAuth(opts: {
           refresh_token?: string;
           expires_in?: number;
           scope?: string;
-          error?: string;
-          error_description?: string;
         };
         if (!exchange.ok || !tok.access_token) {
-          throw new Error(`Token exchange failed: ${tok.error_description || tok.error || exchange.status}`);
+          throw new Error("Token exchange failed");
         }
         const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+          signal: lifetime.signal,
           headers: { Authorization: `Bearer ${tok.access_token}` },
         });
         const profile = await profileRes.json().catch(() => ({})) as { emailAddress?: string };
-        if (!profileRes.ok || !profile.emailAddress) {
+        if (!profileRes.ok || typeof profile.emailAddress !== "string" || !profile.emailAddress) {
           throw new Error(`Failed to fetch Gmail profile (${profileRes.status})`);
         }
         const alias = typeof opts.alias === "string" ? opts.alias : opts.alias(profile.emailAddress);
-        await writeAtomicJson(join(opts.dataDir, "tokens", `${alias}.json`), {
+        const account = { email: profile.emailAddress, alias };
+        saving = true;
+        lifetime.signal.throwIfAborted();
+        const reconnecting = await opts.saveAccount?.(account);
+        lifetime.signal.throwIfAborted();
+        const tokenFile = join(opts.dataDir, "tokens", `${alias}.json`);
+        const previous = reconnecting && !tok.refresh_token
+          ? await readGmailToken(tokenFile, account.email).catch(() => undefined) : undefined;
+        await writeAtomicJson(tokenFile, {
+          email: account.email,
           access_token: tok.access_token,
-          refresh_token: tok.refresh_token,
+          refresh_token: tok.refresh_token || previous?.refresh_token,
           expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
           scope: tok.scope,
         } satisfies StoredToken);
         page(res, 200, `已把 ${profile.emailAddress} 连到 Dou，可以关掉这个页面了。`);
+        resolveDone(account);
         close();
-        resolveDone({ email: profile.emailAddress, alias });
-      } catch (error) {
-        console.error("Gmail authorization failed:", error instanceof Error ? error.message : String(error));
-        page(res, 500, failed);
+      } catch {
+        if (lifetime.signal.aborted) return;
+        const message = saving ? "Dou 没能在这台 Mac 上保存 Gmail 账号与授权，请回到 Dou 重试。" : failed;
+        console.error(saving ? "Dou could not save the Gmail authorization." : "Google did not complete Gmail authorization.");
+        page(res, 500, message);
+        rejectDone(new Error(message));
         close();
-        rejectDone(error);
       }
     })();
   });
@@ -542,15 +576,15 @@ export async function startGmailLoopbackAuth(opts: {
   const redirectUri = `http://127.0.0.1:${port}/callback`;
 
   const timer = setTimeout(() => {
-    close();
     rejectDone(new Error("Gmail OAuth timed out waiting for browser callback"));
+    close();
   }, opts.timeoutMs ?? 300_000);
   timer.unref();
 
-  let closed = false;
   function close() {
-    if (closed) return;
-    closed = true;
+    if (lifetime.signal.aborted) return;
+    lifetime.abort();
+    rejectDone(new Error("这次 Gmail 授权已结束。"));
     clearTimeout(timer);
     server.close();
     server.closeAllConnections();

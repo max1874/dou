@@ -42,9 +42,11 @@ export type PluginRouteRequest = {
   path: string;
   query: URLSearchParams;
   body: () => Promise<unknown>;
+  requireLocal(): void;
 };
 
 export type PluginRouteHandler = (req: PluginRouteRequest) => Promise<unknown> | unknown;
+type ConfigUpdate = Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>);
 
 export type PluginContext = {
   readonly name: string;
@@ -55,7 +57,7 @@ export type PluginContext = {
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
   effect(cleanup: () => Promise<void> | void): void;
   // Saves new settings and applies them by reloading the plugin, as when Max changes them on the plugins page.
-  saveConfig(config: Record<string, unknown>): Promise<void>;
+  saveConfig(config: ConfigUpdate): Promise<void>;
 };
 
 // Thrown by a plugin's apply when its settings are wrong; the message is shown to Max on the plugins page as is.
@@ -68,6 +70,7 @@ export type DouPlugin<TConfig extends Record<string, unknown> = Record<string, u
   readonly description: string;
   readonly configSchema: ConfigSchema;
   readonly defaultEnabled?: boolean;
+  readonly localConfigOnly?: boolean;
   apply(ctx: PluginContext, config: TConfig): Promise<void> | void;
 };
 
@@ -176,6 +179,7 @@ async function readJsonFile<T>(file: string, fallback: T): Promise<T> {
     return JSON.parse(await readFile(file, "utf8")) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    if (error instanceof SyntaxError) throw new Error("插件设置文件不是有效的 JSON。");
     throw error;
   }
 }
@@ -197,6 +201,7 @@ export class PluginHost {
   readonly #workspace: string;
   readonly #mounted = new Map<string, MountedPlugin>();
   #stored: StoredPluginsFile = { plugins: {} };
+  #updating = Promise.resolve();
 
   constructor(root: string, workspace: string) {
     this.root = root;
@@ -233,16 +238,27 @@ export class PluginHost {
     }
   }
 
-  async reload(name: string, patch?: { enabled?: boolean; config?: Record<string, unknown> }): Promise<PluginSummary> {
+  reload(name: string, patch?: { enabled?: boolean; config?: ConfigUpdate }): Promise<PluginSummary> {
+    const updated = this.#updating.then(() => this.#reload(name, patch));
+    this.#updating = updated.then(() => {}, () => {});
+    return updated;
+  }
+
+  async #reload(name: string, patch?: { enabled?: boolean; config?: ConfigUpdate }): Promise<PluginSummary> {
     const entry = this.#mounted.get(name);
     if (!entry) throw new Error(`unknown plugin: ${name}`);
-    const current = this.#stored.plugins[name] ?? {};
     if (patch) {
-      this.#stored.plugins[name] = {
+      // All plugins share the file; retain settings saved by the local admin CLI as well.
+      const stored = await readJsonFile(this.configFile, this.#stored);
+      const current = stored?.plugins?.[name] ?? {};
+      const config = current.config ?? {};
+      const update = {
         enabled: patch.enabled ?? current.enabled ?? entry.enabled,
-        config: patch.config !== undefined ? patch.config : (current.config ?? {}),
+        config: typeof patch.config === "function" ? patch.config(config) : patch.config ?? config,
       };
-      await writeAtomicJson(this.configFile, this.#stored);
+      const next = { ...stored, plugins: { ...stored?.plugins, [name]: update } };
+      await writeAtomicJson(this.configFile, next);
+      this.#stored = next;
     }
     await this.#unmount(entry);
     await this.#mount(name);
@@ -337,11 +353,14 @@ export class PluginHost {
     return await action.execute(args, callCtx);
   }
 
-  async handleRoute(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>): Promise<{ found: true; data: unknown } | { found: false }> {
+  async handleRoute(method: string, pathname: string, query: URLSearchParams, body: () => Promise<unknown>, requireLocal: () => void): Promise<{ found: true; data: unknown } | { found: false }> {
     const match = /^\/v1\/plugins\/([a-z][a-z0-9-]*)(\/.*)?$/u.exec(pathname);
     if (!match) return { found: false };
     const pluginName = match[1]!;
     const subPath = match[2] || "/";
+    // A route is briefly unmounted while its new settings are being applied.
+    await this.#updating;
+    const entry = this.#mounted.get(pluginName);
     if (method === "POST" && subPath === "/config") {
       const payload = await body();
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -352,13 +371,21 @@ export class PluginHost {
       if (config !== undefined && (!config || typeof config !== "object" || Array.isArray(config))) {
         throw new Error("config must be object");
       }
-      return { found: true, data: await this.reload(pluginName, { enabled, config: config as Record<string, unknown> | undefined }) };
+      let update: ConfigUpdate | undefined = config as Record<string, unknown> | undefined;
+      if (config && entry?.plugin.localConfigOnly) {
+        requireLocal();
+        const supplied = { ...config } as Record<string, unknown>;
+        for (const [field, schema] of Object.entries(entry.plugin.configSchema.properties)) {
+          if (schema.secret && supplied[field] === "***") delete supplied[field];
+        }
+        update = current => ({ ...current, ...supplied });
+      }
+      return { found: true, data: await this.reload(pluginName, { enabled, config: update }) };
     }
-    const entry = this.#mounted.get(pluginName);
     if (!entry || entry.status !== "active") return { found: false };
     const handler = entry.routes.get(`${method} ${subPath}`);
     if (!handler) return { found: false };
-    return { found: true, data: await handler({ method, path: subPath, query, body }) };
+    return { found: true, data: await handler({ method, path: subPath, query, body, requireLocal }) };
   }
 
   #summary(entry: MountedPlugin): PluginSummary {
