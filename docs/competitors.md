@@ -50,15 +50,28 @@ This comparison starts with a job someone can give the product: tell it a person
 
 ### Retrieving a detail from a long conversation
 
-On November 30, Dou and Hermes received the same archived question and 3,689-character reply. Its final sentence was “The copper shuttle is at gate C17.” The search words were `copper shuttle`. The follow-up asked where it departs, leaving out the gate number.
+On November 30, Dou, Hermes and OpenClaw received the same archived question and 3,689-character reply. Its final sentence was “The copper shuttle is at gate C17.” The search words were `copper shuttle`. Dou's follow-up asked where it departs, leaving out the gate number.
 
 | Product and entry point | What actually reached the caller |
 | --- | --- |
 | Dou before the change (`b197cf6`), through `dou-tool recall` | Found the exchange. The returned excerpt ended before the gate number. A local model substitute that could only quote the returned passage said it could not find the answer. |
 | Dou with excerpts around search matches, through the same running Core and tool | Returned the original sentence. The same substitute answered “The copper shuttle is at gate C17.” The archive kept the complete exchange. |
 | Hermes Agent v0.23.5, through its official `session_search` tool after reopening its store | Returned one assistant message. The search snippet included both highlighted terms and C17. Its message body matched the original reply in full. [Release](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5) · [Search implementation](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/tools/session_search_tool.py#L980) |
+| OpenClaw 2026.11.12, through a separate caller on its running Gateway | `sessions_search` returned one hit containing the sentence and C17. Passing its session and message IDs to `sessions_history` recovered the original 3,689 characters exactly. [Source version](https://github.com/openclaw/openclaw/tree/d8f98b6c6bcc6296fef81a2347bf6121138738d6) · [Session search](https://docs.openclaw.ai/concepts/session-search) · [Gateway tool API](https://docs.openclaw.ai/gateway/tools-invoke-http-api) |
 
-The comparison exercised English keyword retrieval with synthetic conversations. Dou also filtered by the recorded day. Hermes used a single closed session with no date filter. A live model choosing a search, corrections from another device, and the other products' retrieval still need observation.
+The comparison exercised English keyword retrieval with synthetic conversations. Dou also filtered by the recorded day. Hermes used one closed session. OpenClaw searched across sessions. Both competitor tools received the search terms directly. A live model deciding when and how to search remains a separate question.
+
+### Correcting a note from another entrance
+
+The note `渡口.md` placed Saturday's meeting at the blue bench on the north side. A second entrance changed it to the stone steps on the west side. A later terminal question asked for the meeting point without supplying either location. Each application ran its own file and conversation tools with a deterministic local model. In Dou the note existed when the primary Mac adopted it. In OpenClaw the first terminal request created the note.
+
+| Observation | Dou | OpenClaw 2026.11.12 |
+| --- | --- | --- |
+| What the later question returned | After the paired Mac client changed the note, the primary's terminal returned the west-side location, the path, line 3 and the verified quotation. | After the Gateway client changed the note, a fresh terminal session read it and returned the west-side location. The reply contained just that sentence. |
+| What the correction left on disk | One Git commit changed line 3. The conversation offered undo. | Line 3 contained the correction. In this workspace the file remained untracked and Git had zero commits. |
+| What survived reopening | The paired Mac app showed the original and corrected answers with each answer's own quotation. | After the Gateway restarted, a separate caller found both earlier answers through `sessions_search` and recovered their original wording using `sessions_history`. |
+
+These observations cover the two configurations and their actual file and history operations. Autonomous decisions about which facts to remember were outside this run. [OpenClaw CLI](https://docs.openclaw.ai/cli/agent) · [HTTP conversation API](https://docs.openclaw.ai/gateway/openai-http-api) · [Session search](https://docs.openclaw.ai/concepts/session-search) · [Dou verification](verification.md)
 
 ## Cindy (XD Inc.)
 
