@@ -43,6 +43,7 @@ if (!action || action === "-h" || action === "--help") {
     "Usage:",
     "  dou-tool cite <path> <quote>                          Record a verified source citation from a workspace note",
     "  dou-tool recall [--words W] [--day DATE] [--before CURSOR]   Find past exchanges and files by words, filename or date",
+    "  dou-tool recall --files-on DATE [--words W] [--before CURSOR]   Find files uploaded on a Beijing date",
     "  dou-tool digest [--day DATE] [--after CURSOR]         Review a day in order; continue with the returned next cursor",
     "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
     "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
@@ -66,6 +67,7 @@ if (coreActions.has(action)) {
     args = {
       ...(flags.words !== undefined ? { words: flags.words } : positionals.length ? { words: positionals.join(" ") } : {}),
       ...(flags.day !== undefined ? { day: flags.day } : {}),
+      ...(flags["files-on"] !== undefined ? { filesOn: flags["files-on"] } : {}),
       ...(flags.before !== undefined ? { before: flags.before } : {}),
     };
   } else if (action === "digest") {

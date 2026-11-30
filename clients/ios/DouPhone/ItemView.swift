@@ -135,7 +135,9 @@ private struct Prompt: View {
             }
             if !item.files.isEmpty {
                 FlowLayout(spacing: 6) {
-                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                    ForEach(item.files.indices, id: \.self) { index in
+                        FileChip(name: item.files[index].name, size: item.files[index].sizeText)
+                    }
                 }
             }
             if !item.words.isEmpty {

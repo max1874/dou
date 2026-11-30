@@ -35,9 +35,8 @@ function* postBodies(text: string, key: string, full: boolean, receiveId?: strin
 
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
-// `said` is when a message read from the chat after a time offline was sent.
-export type Attachment = { name: string; data: Buffer };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; ownerReplyAt?: number; previousReply?: string };
+export type Attachment = { name: string; data: Buffer; source: { message: string; at?: number; quoted?: true } };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; ownerReplyAt?: number; previousReply?: string };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -173,7 +172,7 @@ export class Feishu {
         const { text, keys, files } = parts(item.msg_type, item.body.content);
         const from = item.sender?.sender_type === "app" ? "dou" as const : "user" as const;
         const summary = text || (files.length ? files.map(f => `[文件] ${f.name}`).join("、") : "");
-        return { quote: { from, text: summary.length > maxQuote ? summary.slice(0, maxQuote) + "…" : summary, images: keys.length }, keys, files, id };
+        return { quote: { from, text: summary.length > maxQuote ? summary.slice(0, maxQuote) + "…" : summary, images: keys.length }, keys, files, id, at: Number(item.create_time) };
       };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("附件下载超时了，再发一次试试")), { once: true }))]);
@@ -189,20 +188,25 @@ export class Feishu {
             const own = parts(type, content);
             const quote = parent ? await quoted(parent) : undefined;
             const imageSources = [...(quote?.keys.map(key => [quote.id, key] as const) ?? []), ...own.keys.map(key => [id, key] as const)];
-            const fileSources = [...(quote?.files.map(f => [quote.id, f] as const) ?? []), ...own.files.map(f => [id, f] as const)];
+            const fileSources = [...(quote?.files.map(file => ({ file, message: quote.id, time: quote.at, quoted: true as const })) ?? []),
+              ...own.files.map(file => ({ file, message: id, time: at, quoted: undefined }))];
             if (imageSources.length > maxImages) throw new Error(`一次最多看 ${maxImages} 张图`);
             if (fileSources.length > maxFiles) throw new Error(`一次最多发 ${maxFiles} 个文件`);
             const signal = AbortSignal.timeout(downloadTime);
             const [images, files] = await within(Promise.all([
               Promise.all(imageSources.map(([from, key]) => download(from, key, "image", signal))),
-              Promise.all(fileSources.map(async ([from, f]) => ({ name: f.name, data: await download(from, f.key, "file", signal) }))),
+              Promise.all(fileSources.map(async ({ file, message, time, quoted }) => ({
+                name: file.name, data: await download(message, file.key, "file", signal),
+                source: { message, ...Number.isFinite(time) && time > 0 ? { at: time } : {}, ...quoted ? { quoted } : {} },
+              }))),
             ]), signal);
             taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...quote ? { quote: quote.quote } : {} };
           } catch (error) {
             taken = { id, text: "", images: [], unread: reason(error) };
           }
           if (Number.isFinite(at) && at > 0) {
-            if (offline) taken.said = at;
+            taken.said = at;
+            if (offline) taken.offline = true;
             if (sender === owner && type === "text" && !parent) {
               taken.ownerReplyAt = at;
               taken.previousReply = previous;

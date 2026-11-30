@@ -16,7 +16,7 @@ export type Said = {
     id: number; status: string; prompt: string; text: string; background: boolean;
     citations: { path: string; line: number; quote: string }[];
     links?: { url: string; title: string }[];
-    files?: { name: string; size: number; path: string; textPath?: string }[];
+    files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
     changes: string[]; commit: string;
   };
@@ -169,9 +169,13 @@ export class Memory {
     return rows.sort((a, b) => a.at - b.at);
   }
 
-  recall(args: { words?: unknown; day?: unknown; before?: unknown }) {
+  recall(args: { words?: unknown; day?: unknown; before?: unknown; filesOn?: unknown }) {
     const words = typeof args.words === "string" ? [...new Set(args.words.toLowerCase().split(/\s+/u).filter(Boolean))] : [];
     const day = typeof args.day === "string" ? args.day.trim() : "";
+    const filesOn = args.filesOn;
+    if (filesOn !== undefined && (typeof filesOn !== "string" || !/^\d{4}-\d\d-\d\d$/u.test(filesOn) || day)) {
+      throw new Error("give --files-on YYYY-MM-DD for uploads, or --day YYYY-MM-DD for conversations");
+    }
     if ((args.words !== undefined && typeof args.words !== "string") || (args.day !== undefined && typeof args.day !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day))) {
       throw new Error("invalid recall arguments: give words, a day as YYYY-MM-DD, both, or neither for recent turns");
     }
@@ -191,7 +195,9 @@ export class Memory {
       }
       for (const said of rows.slice(start)) {
         const prompt = said.prompt.toLowerCase(), reply = said.reply.toLowerCase();
-        const files = said.task?.files ?? [];
+        const attachments = said.task?.files ?? [];
+        const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
+        if (filesOn && !files.length) continue;
         if (!words.every(word => prompt.includes(word) || reply.includes(word) || files.some(file => file.name.toLowerCase().includes(word)))) continue;
         if (found.length === maxRecalled) return { turns: found, more: true, next: last };
         const position = `${date}/${said.id}`;

@@ -90,7 +90,8 @@ function appCitations(excerpts: Task["citations"]) {
 }
 
 // One entry of the conversation as the apps show it (docs/apps.md).
-const appFiles = (files?: { name: string; size: number }[]) => (files ?? []).map(({ name, size }) => ({ name, size }));
+const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
+  .map(({ name, size }) => ({ name, size }));
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: entrance(task),
@@ -465,7 +466,7 @@ export async function serve(location: Location) {
     store.value.feishu = message.id;
     store.save();
   };
-  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, ownerReplyAt, previousReply }: Message) => {
+  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, offline, ownerReplyAt, previousReply }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -477,13 +478,13 @@ export async function serve(location: Location) {
     feishu?.react(id);
     try {
       const savedPictures = await Promise.all(pictures.map(bytes => images.save(bytes)));
-      const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
+      const savedFiles = await Promise.all(files.map(async file => ({ ...await images.saveFile(file.name, file.data), source: file.source })));
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
-      const when = said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 发的，Dou 那时不在线）`;
+      const when = offline && said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai" })} 发的，Dou 那时不在线）`;
       const ownerReply = ownerReplyAt === undefined ? undefined : {
         text: text.trim(), at: ownerReplyAt, previous: previousReply,
       };
-      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, ownerReply, id, savedPictures, quote, savedFiles);
+      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, ownerReply, id, savedPictures, quote, savedFiles, said);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -537,8 +538,8 @@ export async function serve(location: Location) {
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
-  function command(line: string, reply: (text: string) => void, ownerReply?: OwnerReply, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = []) {
-    const task = agent.send(line, origin, pictures, quote, undefined, files, ownerReply);
+  function command(line: string, reply: (text: string) => void, ownerReply?: OwnerReply, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [], at?: number) {
+    const task = agent.send(line, origin, pictures, quote, undefined, files, ownerReply, at);
     // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
     if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }

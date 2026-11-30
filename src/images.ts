@@ -20,13 +20,14 @@ export type SavedFile = {
   path: string;
   size: number;
   textPath?: string;
+  source?: { message?: string; at?: number; quoted?: true };
   preview: string;
   truncated: boolean;
 };
 
 function sanitizeFileName(raw: string): string {
   const base = raw.split(/[\\/]/u).pop()?.trim() || "file";
-  const cleaned = base.replace(/[^\p{L}\p{N}._() -]+/gu, "_").replace(/^\.+/u, "").slice(0, 120).trim();
+  const cleaned = base.replace(/[^\p{L}\p{N}._() -]+/gu, "_").replace(/^[. ]+/u, "").slice(0, 120).trim();
   return cleaned || "file";
 }
 
@@ -45,6 +46,17 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function publishFile(directory: string, path: string, contents: Buffer | string) {
+  const temporary = join(directory, `.${randomBytes(12).toString("hex")}.tmp`);
+  try {
+    await writeFile(temporary, contents, { mode: 0o600, flag: "wx" });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 // The images Max sends, kept in the private state by the hash of their bytes, as long as a task or the history refers to
@@ -122,13 +134,15 @@ export class Images {
   // Saves a received file outside private state/workspace so the agent can inspect it, and extracts readable text for common formats.
   async saveFile(rawName: string, bytes: Buffer): Promise<SavedFile> {
     if (bytes.length > maxBytes) throw new Error("文件太大了，换一个 30 MB 以内的");
-    await mkdir(this.#inboxDir, { recursive: true, mode: 0o700 });
     const name = sanitizeFileName(rawName);
-    const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 10);
-    const filePath = join(this.#inboxDir, `${hash}-${name}`);
-    await writeFile(filePath, bytes, { mode: 0o600 });
-
     const ext = extname(name).toLowerCase();
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const directory = join(this.#inboxDir, "originals", hash);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    let leaf = name;
+    if (Buffer.byteLength(leaf) > 255) leaf = Buffer.byteLength("original" + ext) <= 255 ? "original" + ext : "original";
+    const filePath = join(directory, leaf);
+    await publishFile(directory, filePath, bytes);
     let extracted = "";
     try {
       if (textExts.has(ext)) {
@@ -156,8 +170,12 @@ export class Images {
     const { text: preview, truncated } = truncateUtf8(extracted, maxInlineFileBytes);
     let textPath: string | undefined;
     if (extracted && (truncated || !textExts.has(ext))) {
-      textPath = `${filePath}.txt`;
-      await writeFile(textPath, extracted + "\n", { mode: 0o600 });
+      // Identical bytes can be interpreted differently as .rtf and .txt. Neither
+      // conversion may claim a path in the originals or in the legacy flat inbox.
+      const textDirectory = join(this.#inboxDir, "text");
+      await mkdir(textDirectory, { recursive: true, mode: 0o700 });
+      textPath = join(textDirectory, hash + ext + ".txt");
+      await publishFile(textDirectory, textPath, extracted + "\n");
     }
     return { name, path: filePath, size: bytes.length, textPath, preview, truncated };
   }
@@ -169,7 +187,8 @@ export function attachments(files: readonly SavedFile[]): string {
   return files.map(f => {
     const { text: preview, truncated } = truncateUtf8(f.preview, perFileMax);
     const isTruncated = f.truncated || truncated;
-    const meta = `（附件：${f.name}，${formatSize(f.size)}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
+    const source = f.source && `${f.source.quoted ? "引用消息中的附件" : "本条新发的附件"}${f.source.at ? `（北京时间 ${new Date(f.source.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}）` : ""}`;
+    const meta = `（附件：${f.name}，${formatSize(f.size)}${source ? `，${source}` : ""}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
     if (audioExts.has(extname(f.name).toLowerCase())) {
       return meta + "\n（需要听录音时，用 exec 运行 dou-transcribe \"原文件路径\" [语言]，默认 zh-CN。每行是本机识别的一段，含起止秒数和转写。若输出被截断，可用 sed -n 分段读取。转写失败时说明原因。）";
     }
