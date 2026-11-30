@@ -13,7 +13,7 @@ import { StateError } from "./state.ts";
 export type Routes = {
   snapshot(): unknown;
   history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
-  message(text: string, images: Buffer[], topic?: string): Promise<unknown>;
+  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
   undo(task: number): Promise<unknown>;
@@ -51,7 +51,7 @@ async function body(request: IncomingMessage) {
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > maxBody) throw new Error("这条消息太大了，图片或文字少一些再发");
+    if (size > maxBody) throw new Error("这条消息太大了，图片、文件或文字少一些再发");
     chunks.push(chunk);
   }
   // Decoded whole, so a character split between chunks stays intact.
@@ -111,12 +111,14 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
-    const { text = "", images = [], topic } = await body() ?? {};
-    if (typeof text !== "string" || !Array.isArray(images) || images.some(image => typeof image !== "string" || !base64.test(image)) ||
-      (topic !== undefined && typeof topic !== "string")) {
-      throw new Error("send { text, images?, topic? }");
+    const { text = "", images = [], files = [], topic } = await body() ?? {};
+    const encoded = (data: unknown) => typeof data === "string" && base64.test(data);
+    if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
+      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string")) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic? }");
     }
-    return routes.message(text, images.map(image => Buffer.from(image, "base64")), topic);
+    return routes.message(text, images.map(image => Buffer.from(image, "base64")),
+      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic);
   }
   if (task) return routes[task[2] as "stop" | "undo"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");

@@ -36,6 +36,12 @@ The view layer rewritten to the redone A (`~/AI/Artifacts/Dou/UI/v12-重写/01-�
 
 On the shipped rewrite (2026-11-30), Max boxed the composer's placeholder: "这三个字去掉吧"; the field is empty, with no words in it. Then "先这样吧": leave it here for now, recorded as a pause rather than approval of the rewrite (the taste skill's reading of such answers).
 
+Later that day, three more (2026-11-30):
+
+- **今天 lists what got done, not what was said.** Max, on the column repeating the conversation beside it: "这有什么意义". It now holds only what left something outside the conversation (a note changed, a job added, a background task finished), and is absent on a day with none.
+- **A pasted or dropped file is sent, not its path.** A CleanShot image pasted on the MacBook arrived as `/Users/max/Library/…png 删`, a path that does not exist on the Mac mini where Dou runs. Images and files pasted or dropped into the composer show in it as attachments and travel as their bytes, and Dou takes them as he takes Feishu's. No attachment button on any platform: "直接粘贴 or 拖进去应该都可以 work；所有平台都应该这样".
+- **The phones follow 大刀阔斧** ("全部跟上"): bubbles on both sides, the palette, the composer (no placeholder, stop as the send button's other face), only quotes and changes under a bubble; the right column's state, 今天 and 接下来 live behind Dou's face in the top-left.
+
 ## Three visible fixes (Max, 2026-11-27)
 
 Max boxed three places on the shipped Mac window in red ("你觉得这样没问题？") and, told what was wrong with each, said "改，三条一起改". This supersedes 划线's "bar of words" and the Topics tabs and 聊天记录 page of 2026-11-23; everything else in 划线 stands. Before and after: `~/AI/Artifacts/Dou/UI/v8-三处修改/`.

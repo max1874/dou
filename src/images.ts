@@ -137,12 +137,12 @@ export class Images {
         extracted = stdout;
       } else if (ext === ".pdf") {
         const script = [
-          'ObjC.import("PDFKit");',
-          "function run(argv) {",
-          "  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));",
-          '  if (!doc || !doc.string) return "";',
-          "  return ObjC.unwrap(doc.string);",
-          "}",
+      'ObjC.import("PDFKit");',
+      "function run(argv) {",
+      "  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));",
+      '  if (!doc || !doc.string) return "";',
+      "  return ObjC.unwrap(doc.string);",
+      "}",
         ].join("\n");
         const { stdout } = await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, filePath], { timeout: 25_000, maxBuffer: 8 << 20 });
         extracted = stdout;
@@ -160,15 +160,16 @@ export class Images {
     }
     return { name, path: filePath, size: bytes.length, textPath, preview, truncated };
   }
+}
 
-  formatAttachmentBlock(files: readonly SavedFile[]): string {
-    const perFileMax = Math.min(maxInlineFileBytes, Math.floor(8_000 / Math.max(1, files.length)));
-    return files.map(f => {
-      const { text: preview, truncated } = truncateUtf8(f.preview, perFileMax);
-      const isTruncated = f.truncated || truncated;
-      const meta = `（附件：${f.name}，${formatSize(f.size)}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
-      if (!preview) return meta + "\n（未能自动提取纯文本，可用 exec 工具按原文件路径检查内容。）";
-      return `${meta}\n<attachment name="${f.name.replace(/"/gu, "'")}">\n${preview}${isTruncated ? "\n…（正文已截断，完整文本见上面的纯文本路径）" : ""}\n</attachment>`;
-    }).join("\n\n");
-  }
+// How the model sees the files sent with a message: each one's name and where it is kept, then as much of its text as fits.
+export function attachments(files: readonly SavedFile[]): string {
+  const perFileMax = Math.min(maxInlineFileBytes, Math.floor(8_000 / Math.max(1, files.length)));
+  return files.map(f => {
+    const { text: preview, truncated } = truncateUtf8(f.preview, perFileMax);
+    const isTruncated = f.truncated || truncated;
+    const meta = `（附件：${f.name}，${formatSize(f.size)}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
+    if (!preview) return meta + "\n（未能自动提取纯文本，可用 exec 工具按原文件路径检查内容。）";
+    return `${meta}\n<attachment name="${f.name.replace(/"/gu, "'")}">\n${preview}${isTruncated ? "\n…（正文已截断，完整文本见上面的纯文本路径）" : ""}\n</attachment>`;
+  }).join("\n\n");
 }

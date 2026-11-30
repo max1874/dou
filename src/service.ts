@@ -23,7 +23,7 @@ import { Trace } from "./trace.ts";
 import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
-import { Images } from "./images.ts";
+import { Images, type SavedFile } from "./images.ts";
 import { dayOf, Memory } from "./memory.ts";
 import type { Said } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
@@ -82,14 +82,15 @@ const item = (task: Task) => ({
   topic: task.topic ?? null,
   steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
   events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
+  files: (task.files ?? []).map(({ name, size }) => ({ name, size })),
   links: task.links ?? [], quote: task.quote ?? null,
   // Sending the words again is safe only when nothing happened yet and the words are all there was; a schedule reruns itself.
-  retryable: task.status === "未完成" && !task.changes.length && !task.effects?.length && !task.images?.length && !task.quote
+  retryable: task.status === "未完成" && !task.changes.length && !task.effects?.length && !task.images?.length && !task.files?.length && !task.quote
     && !task.origin?.startsWith("s-"),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance, topic: topic ?? null,
-  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [],
+  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [],
   links: [], quote: null,
 });
 const archivedItem = (entry: Said & { id: string }) => {
@@ -102,7 +103,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: null, kind, at: entry.at, prompt: kind === "notice" ? "" : entry.prompt,
     status: "已完成", text: entry.reply, entrance, topic: entry.topic ?? null,
-    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [],
+    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [],
     links: [], quote: null,
   };
 };
@@ -424,11 +425,9 @@ export async function serve(location: Location) {
     try {
       const savedPictures = await Promise.all(pictures.map(bytes => images.save(bytes)));
       const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
-      const fileBlock = savedFiles.length ? images.formatAttachmentBlock(savedFiles) : "";
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
       const when = said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 发的，Dou 那时不在线）`;
-      const combined = [text.trim(), fileBlock, when].filter(Boolean).join("\n\n");
-      command(combined, reply, id, savedPictures, quote);
+      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, id, savedPictures, quote, savedFiles);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -478,8 +477,8 @@ export async function serve(location: Location) {
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
-  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote) {
-    const task = agent.send(line, origin, pictures, quote);
+  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = []) {
+    const task = agent.send(line, origin, pictures, quote, undefined, files);
     // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
     if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }
@@ -561,8 +560,10 @@ export async function serve(location: Location) {
         return { items: page, hasMore, days, total };
       },
       // A message answers with the task it became, whose progress follows as events.
-      message: async (text, pictures, topic) => {
-        return { task: agent.send(text.trim(), app, await Promise.all(pictures.map(bytes => images.save(bytes))), undefined, topic).id };
+      message: async (text, pictures, files, topic) => {
+        const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
+          Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
+        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),

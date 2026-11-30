@@ -1,7 +1,7 @@
 import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
-import type { Images } from "./images.ts";
+import { attachments, type Images, type SavedFile } from "./images.ts";
 import type { Memory } from "./memory.ts";
 import type { PluginHost } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
@@ -77,7 +77,7 @@ Earlier replies of yours in this conversation may be longer and more formatted t
 
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
-export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; task?: number; running?: string; topic?: string };
+export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; files?: SavedFile[]; task?: number; running?: string; topic?: string };
 
 // The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
 // task's images.
@@ -89,6 +89,8 @@ const asked = ({ prompt, quote }: Pick<Task, "prompt" | "quote">) => quote
   : prompt;
 // Turns saved before they kept their time have none.
 const sent = (at: number | undefined, text: string) => at ? `[${when(at)}] ${text}` : text;
+// The files sent with a message follow its words in what the model reads; the conversation shows them apart.
+const filed = (files?: SavedFile[]) => files?.length ? "\n\n" + attachments(files) : "";
 // What became of a task, as Dou remembers it: the model's words, then what the program knows it changed. A rendered citation
 // line there would teach the model to write its own; where a note was recorded is the program's to say, not the reply's.
 function told(task: Task) {
@@ -114,6 +116,8 @@ export type Task = {
   prompt: string;
   // The images sent with the message, by their names in the image store.
   images?: string[];
+  // The files sent with it, kept in the inbox, where the model reads them.
+  files?: SavedFile[];
   quote?: Quote;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
@@ -278,8 +282,9 @@ export class Agent {
 
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
-  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string) {
-    prompt = prompt.trim() || (images.length ? `（发了 ${images.length} 张图）` : "");
+  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = []) {
+    const sentOnly = [images.length && `${images.length} 张图`, files.length && `${files.length} 个文件`].filter(Boolean).join("和");
+    prompt = prompt.trim() || (sentOnly && `（发了${sentOnly}）`);
     if (!prompt) throw new Error("这条消息是空的");
     if (Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("这段话太长了，分几次发吧");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
@@ -298,14 +303,14 @@ export class Agent {
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
         (current.images?.length ?? 0) + images.length <= maxImages &&
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
-      return this.#join(current, asked({ prompt, quote }), origin, images);
+      return this.#join(current, asked({ prompt, quote }), origin, images, files);
     }
     const bucket = this.#tasks.filter(task => (task.topic ?? "") === (cleanTopic ?? ""));
     const ended = this.#tasks.findIndex(task => (task.topic ?? "") === (cleanTopic ?? "") && task.status !== "排队中" && task.status !== "进行中");
     const evicted = bucket.length >= maxRecent && ended >= 0 && this.#tasks.splice(ended, 1)[0];
     const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
-      ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...quote ? { quote } : {} };
+      ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     if (evicted) this.#pruneImages();
     this.#store.save();
@@ -316,14 +321,16 @@ export class Agent {
     return task;
   }
 
-  #join(task: Task, prompt: string, origin: string | undefined, images: string[]) {
+  #join(task: Task, prompt: string, origin: string | undefined, images: string[], files: SavedFile[]) {
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
+    if (files.length) task.files = [...task.files ?? [], ...files];
     if (origin && origin !== task.origin) (task.joined ??= []).push(origin);
     const turn = this.#turn(task);
     if (turn) {
       turn.prompt = asked(task);
       if (task.images) turn.images = task.images;
+      if (task.files) turn.files = task.files;
       turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply);
     }
     this.#store.save();
@@ -344,7 +351,8 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.images?.length ? { images: task.images } : {} });
+    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.images?.length ? { images: task.images } : {},
+      ...task.files ? { files: task.files } : {} });
     this.#events.started(task);
     this.#launch(task);
   }
@@ -584,10 +592,10 @@ export class Agent {
       `${topicGuide.trimStart()}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
       `answer about times from these, not from earlier replies.`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
-      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt), (turn.images ?? []).filter(name => shown.get(name) === turn)),
+      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt) + filed(turn.files), (turn.images ?? []).filter(name => shown.get(name) === turn)),
       reply: turn.reply,
     })));
-    const prompt = await this.#content(running + sent(task.at, asked(task)) + "\n\n" + replying, task.images ?? []);
+    const prompt = await this.#content(running + sent(task.at, asked(task)) + filed(task.files) + "\n\n" + replying, task.images ?? []);
 
     const { token, dispose } = this.#bridge.register(async (action, args) => {
       const bridgeStart = performance.now();
@@ -796,7 +804,8 @@ export class Agent {
       this.#memory.keep({ at, prompt: turn.prompt, reply, ...task.topic ? { topic: task.topic } : {} });
       this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at, ...task.topic ? { topic: task.topic } : {} });
     } else {
-      this.#history({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {} });
+      this.#history({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
+        ...task.files ? { files: task.files } : {} });
     }
   }
 
