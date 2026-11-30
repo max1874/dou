@@ -62,6 +62,7 @@ export type ReconcileResult = {
 };
 
 export class Workspace {
+  onScheduleObserved?: (jobs: readonly Job[]) => void;
   readonly #root: string;
   readonly #identity: BigIntStats;
   #context = "";
@@ -234,7 +235,7 @@ export class Workspace {
     if (schedule?.errors.length) {
       throw new Error(`${scheduleNote} would have lines the program cannot read; keep each job in the note's format: ${schedule.errors.join("; ")}`);
     }
-    const before = schedule && replace ? (await this.schedule()).jobs : [];
+    const before = schedule && replace ? (await this.#readSchedule()).jobs : [];
     await this.#rooted();
     let directory = this.#root;
     for (const name of names.slice(0, -1)) {
@@ -255,6 +256,7 @@ export class Workspace {
     await rm(temporary, { force: true });
     await writeFile(temporary, content, { flag: "wx", mode: info ? info.mode & 0o777 : 0o644 });
     await rename(temporary, join(directory, name));
+    if (schedule) this.onScheduleObserved?.(schedule.jobs);
     const result = { path: relative(this.#root, await realpath(join(directory, name))), created: !info };
     if (!schedule) return result;
     const now = Date.now();
@@ -301,11 +303,17 @@ export class Workspace {
   }
 
   // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.
-  async schedule() {
+  schedule() {
+    return this.#serial(() => this.#readSchedule());
+  }
+
+  async #readSchedule() {
     const note = await this.#read(scheduleNote, noteLimit).catch(error => {
       if (!missing(error)) throw error;
     });
-    return parseSchedule(note?.text ?? "");
+    const schedule = parseSchedule(note?.text ?? "");
+    this.onScheduleObserved?.(schedule.jobs);
+    return schedule;
   }
 
   // Validated schedule summary with next run times, served to every harness via `dou-tool schedule`.
@@ -408,7 +416,7 @@ export class Workspace {
           continue;
         }
         if (entry.path === scheduleNote) {
-          const parsed = await this.schedule();
+          const parsed = await this.#readSchedule();
           if (parsed.errors.length) {
             await this.#restore(entry.path, untracked).catch(() => {});
             invalidSchedule.push(...parsed.errors);

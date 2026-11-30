@@ -22,7 +22,7 @@ export type State = {
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
   // marked) for the apps' run history.
-  schedule: Record<string, { checked: number; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
+  schedule: Record<string, { checked: number; paused?: boolean; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
   // Scheduled messages recorded before they are sent, until Feishu has taken them.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.

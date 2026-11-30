@@ -134,6 +134,13 @@ function span(ms: number) {
 // How late a scheduled job is sent, when it is late enough to say.
 const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${span(ms)}）`;
 
+// The first line with a given key owns its timing and pause state.
+function jobsByKey(jobs: readonly Job[]) {
+  const byKey = new Map<string, Job>();
+  for (const job of jobs) if (!byKey.has(job.key)) byKey.set(job.key, job);
+  return byKey;
+}
+
 
 export async function prepareWorkspace(folder: string, name?: string, email?: string) {
   const workspace = await Workspace.open(folder);
@@ -161,6 +168,19 @@ export async function serve(location: Location) {
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
   const store = openState(location.state, location.workspace);
+  // A pause and resume can both fall between ticks. Workspace observes the actual file in read/write order.
+  workspace.onScheduleObserved = jobs => {
+    const now = Date.now();
+    let changed = false;
+    for (const job of jobsByKey(jobs).values()) {
+      const record = store.value.schedule[job.key];
+      if (!record || job.paused === Boolean(record.paused)) continue;
+      record.checked = now;
+      record.paused = job.paused;
+      changed = true;
+    }
+    if (changed) store.save();
+  };
   const trace = new Trace(location.state);
   // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
@@ -336,6 +356,10 @@ export async function serve(location: Location) {
   };
   const ran = (job: Job, due: number, now: number, test = false) => {
     const record = store.value.schedule[job.key] ??= { checked: now };
+    if (!test) {
+      record.checked = now;
+      record.fired = due;
+    }
     record.runs = [...record.runs ?? [], { at: now, due, ...test ? { test } : {} }].slice(-10);
   };
   // Reminders that fell due while Dou was stopped go out as one message that says how long it was away, rather than one
@@ -362,21 +386,22 @@ export async function serve(location: Location) {
       const { jobs, errors } = await workspace.schedule();
       const now = Date.now();
       const records = store.value.schedule;
-      const current = new Set<string>();
+      const current = jobsByKey(jobs);
       let fired = false;
       const missed: { job: Job; due: number }[] = [];
       let since = now;
-      for (const job of jobs) {
-        if (current.has(job.key)) continue;
-        current.add(job.key);
-        const checked = records[job.key]?.checked;
-        const due = checked === undefined || job.paused ? undefined : latest(job, checked, now);
-        records[job.key] = { ...records[job.key], checked: now, ...due === undefined ? {} : { fired: due } };
-        if (due === undefined) continue;
+      for (const job of current.values()) {
+        const record = records[job.key] ??= { checked: now, paused: job.paused };
+        const due = job.paused ? undefined : latest(job, record.checked, now);
+        if (due === undefined) {
+          record.checked = now;
+          continue;
+        }
         fired = true;
         if (job.action === "发" && late(now - due)) {
           missed.push({ job, due });
-          since = Math.min(since, checked!);
+          // Another job can save the whole state before the summary is queued. Leave this one due until then.
+          since = Math.min(since, record.checked);
           continue;
         }
         try {
@@ -401,7 +426,6 @@ export async function serve(location: Location) {
       }
       unreadable = problem;
       store.save();
-      flush();
       // The apps hear of jobs that fired and of the note edited by hand.
       const shape = JSON.stringify([jobs.map(job => [job.key, job.paused, job.line]), errors]);
       if (fired || shape !== seen) publishSchedule();
@@ -411,6 +435,8 @@ export async function serve(location: Location) {
       console.error("Dou could not check the schedule:", errorMessage(error));
     } finally {
       ticking = false;
+      // A queued delivery is already durable even when today's schedule note cannot be read.
+      if (!closing) flush();
     }
   };
   const retry = setInterval(() => {

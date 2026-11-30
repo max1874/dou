@@ -1,6 +1,6 @@
 # Scheduled tasks
 
-Status: agreed with Max on 2026-11-19 ("1. 好 2. 好 3. 好" to the three questions at the end); being built.
+The primary Mac runs the scheduled tasks agreed with Max on November 19.
 
 ## Why
 
@@ -50,7 +50,9 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 
 ## Missed occurrences
 
-On start, and after any gap, each job fires only its latest missed occurrence, once, with "（晚了 3 小时）". Older misses are dropped: a "每天读书" missed for three days is one message, not three. A one-off date that passed while Dou was off fires once, late.
+On start, each job contributes only its latest missed occurrence. A recurring reminder missed for three days contributes one occurrence. A one-off date that passed while Dou was off also fires once. One late reminder carries a delay such as “（晚了 3 小时）”. Multiple late fixed reminders arrive together, with their due times in order. On-time reminders and scheduled work run separately.
+
+The clock records an occurrence alongside the task or outgoing reminder that represents it. A crash while preparing another job leaves unfinished reminders due. Pausing and resuming an existing job skips its paused interval, even when both changes happen between clock checks. A repeated resume of an active job leaves its original due time intact. A message already queued for delivery keeps its key through pauses, restarts and a later failure to read the schedule note.
 
 ## Moving off Hermes
 
