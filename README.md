@@ -37,6 +37,8 @@ Open `Dou.app` on the Mac that will keep your notes. Choose **在这台 Mac 上�
 
 Ask a question whose answer is in your notes. Dou shows the filename, line number and original quotation. Existing `AGENTS.md` and `INDEX.md` guide its search and where it records decisions.
 
+If the model provider rejects your key, open **Dou → 设置** on the Mac where you first entered it. Enter the replacement under **模型 API 密钥** and choose **更换**. Once Dou confirms the change, new model requests use that key, including the next step of a running task. If the failed question offers **再试一次**, you can retry it in the same conversation.
+
 To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's Dou menu, **连接其他设备…** shows a pairing link and a QR code for phones. Every paired device reaches the same conversation and notes.
 
 ## In the terminal

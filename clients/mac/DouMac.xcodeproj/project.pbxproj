@@ -6,10 +6,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D0000000000000000000000E /* Supervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0000000000000000000000D; };
 		D0000000000000000000000A /* DouKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0000000000000000000000B /* DouKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D0000000000000000000000D /* Supervisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../host/Supervisor.swift; sourceTree = SOURCE_ROOT; };
 		D00000000000000000000007 /* Dou.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dou.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -24,7 +26,7 @@
 /* Begin PBXGroup section */
 		D00000000000000000000002 = {
 			isa = PBXGroup;
-			children = (D00000000000000000000004, D00000000000000000000003);
+			children = (D00000000000000000000004, D0000000000000000000000D, D00000000000000000000003);
 			sourceTree = "<group>";
 		};
 		D00000000000000000000003 /* Products */ = {
@@ -96,7 +98,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		D00000000000000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D0000000000000000000000E); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */

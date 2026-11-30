@@ -34,7 +34,7 @@ export type {
 export type DouSdkOptions = {
   baseUrl?: string;
   model?: string;
-  apiKey?: string;
+  apiKey?: string | (() => string);
   /** Execution policy for built-in `exec`: `"off"` | `"readonly"` | `"auto"` (default from `DOU_EXEC` or `"auto"`). */
   execMode?: ExecMode;
   /** Directories scanned for `SKILL.md` skills (later directories override earlier ones on name collision). */

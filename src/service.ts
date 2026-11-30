@@ -1,4 +1,6 @@
 import { lstat, unlink } from "node:fs/promises";
+import { closeSync, constants, openSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
@@ -143,10 +145,11 @@ export async function serve(location: Location) {
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
   const preferred = (process.env.DOU_HARNESS ?? "dou-sdk").trim();
+  let providerKey = process.env.DOU_API_KEY ?? "";
   const harnesses = new HarnessRegistry(createDouSdk({
     baseUrl: process.env.DOU_BASE_URL,
     model: process.env.DOU_MODEL,
-    apiKey: process.env.DOU_API_KEY,
+    apiKey: process.env.DOU_KEY_UPDATES === "1" ? () => providerKey : providerKey,
     protectedFiles: ["agents.md", "claude.md"],
     skillDirs: [
       join(homedir(), ".agents/skills"),
@@ -528,6 +531,27 @@ export async function serve(location: Location) {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   process.stdin.once("end", shutdown);
+  // Only the primary's supervisor holds the writing end of this anonymous pipe.
+  // Terminal and paired clients never exchange credentials.
+  const updates = process.env.DOU_KEY_UPDATES === "1" ? createInterface({ input: process.stdin }) : undefined;
+  if (updates) {
+    const acknowledge = (revision: unknown) => {
+      if (typeof revision === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(revision)) {
+        const fd = openSync(join(location.state, "key-applied"),
+          constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+        try { writeFileSync(fd, revision); } finally { closeSync(fd); }
+      }
+    };
+    updates.on("line", line => {
+      try {
+        const update = JSON.parse(line);
+        if (typeof update.providerKey !== "string" || !update.providerKey) return;
+        providerKey = update.providerKey;
+        acknowledge(update.revision);
+      } catch { console.error("Dou could not acknowledge a model credential update."); }
+    });
+    acknowledge(process.env.DOU_KEY_REVISION);
+  }
   process.stdin.resume();
   try {
     server.listen(location.socket);
@@ -633,6 +657,7 @@ export async function serve(location: Location) {
   } finally {
     shutdown();
     await agent.close();
+    updates?.close();
     process.stdin.pause();
     process.stdin.off("end", shutdown);
     process.off("SIGTERM", shutdown);

@@ -12,6 +12,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
+/// - `DOU_CAPTURE_SETTINGS=1` opens the Settings window and takes that instead.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
 ///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys.
 ///   `field=<x>,<y>` clicks a native text field, then `text=<fixture text>` types without using the system pasteboard.
@@ -45,7 +46,7 @@ enum Capture {
 }
 
 /// The windows a capture can take.
-enum CaptureWindow { case main, pair }
+enum CaptureWindow { case main, pair, settings }
 
 extension View {
     func capture(_ window: CaptureWindow) -> some View {
@@ -62,6 +63,7 @@ private struct CaptureModifier: ViewModifier {
     let kind: CaptureWindow
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @State private var window: NSWindow?
 
     func body(content: Content) -> some View {
@@ -85,6 +87,7 @@ private struct CaptureModifier: ViewModifier {
                 await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
+            if environment["DOU_CAPTURE_SETTINGS"] != nil { return openSettings() }
             if let section = environment["DOU_CAPTURE_SECTION"] {
                 model.select(["schedule": .schedule, "plugins": .plugins, "search": .search][section] ?? .dou)
             }

@@ -2,6 +2,18 @@ import DouKit
 import SwiftUI
 
 @main
+enum DouEntry {
+    @MainActor static func main() {
+        if CommandLine.arguments == [CommandLine.arguments[0], "--supervise-primary"] {
+            do { try PrimaryMac.superviseSelectedNotes() }
+            catch {
+                FileHandle.standardError.write(Data(("Dou: " + error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+        } else { DouMacApp.main() }
+    }
+}
+
 struct DouMacApp: App {
     @State private var model = Model()
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate

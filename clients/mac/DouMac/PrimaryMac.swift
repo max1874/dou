@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import notify
 import Security
 import ServiceManagement
 import SystemConfiguration
@@ -13,6 +14,7 @@ final class PrimaryMac {
         var baseURL: String
         var model: String
         var hasKey: Bool
+        var keySlot: UUID?
     }
 
     private struct Installation {
@@ -46,6 +48,7 @@ final class PrimaryMac {
     static var configured: Bool { [saved, migrated, autostart].contains { files.fileExists(atPath: $0.path) } }
     static var workspace: URL? { try? installation().folder }
     static var stateDirectory: URL? { try? installation().state }
+    static var managesModelKey: Bool { !files.fileExists(atPath: remote.path) && (try? installation().settings) != nil }
     private var child: Process?
     private var checkedLogin = false
     private(set) var loginNotice: String?
@@ -200,38 +203,124 @@ final class PrimaryMac {
             }
         } else { try await prepareWorkspace(folder, authorName: authorName, authorEmail: authorEmail) }
         let settings = Settings(folder: folder.path, baseURL: endpoint, model: modelName, hasKey: !key.isEmpty)
-        if !key.isEmpty { try saveKey(key, for: folder) }
-        try JSONEncoder().encode(settings).write(to: saved, options: .atomic)
+        if key.isEmpty { try JSONEncoder().encode(settings).write(to: saved, options: .atomic) }
+        else { _ = try store(key: key, for: folder, settings: settings) }
     }
 
-    private static func keyItem(for folder: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.max1874.dou.mac.model",
-         kSecAttrAccount as String: workspaceID(folder)]
-    }
-
-    private static func saveKey(_ key: String, for folder: URL) throws {
-        let item = keyItem(for: folder)
-        let value = [kSecValueData as String: Data(key.utf8)]
-        var status = SecItemUpdate(item as CFDictionary, value as CFDictionary)
-        if status == errSecItemNotFound {
-            var added = item.merging(value) { _, new in new }
-            added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            added[kSecAttrLabel as String] = "Dou 模型服务"
-            status = SecItemAdd(added as CFDictionary, nil)
+    private static func keyItem(for folder: URL, slot: UUID?, adding: Bool = false) throws -> [String: Any] {
+        let account = workspaceID(folder) + (slot.map { "." + $0.uuidString } ?? "")
+        var item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: "com.max1874.dou.mac.model",
+                                   kSecAttrAccount as String: account]
+        if isolated {
+            // Isolated instances must never search or write the user's login keychain.
+            let path = config.appending(path: "provider.keychain-db").path
+            var keychain: SecKeychain?
+            guard environment["DOU_CONFIG_DIR"] != nil, files.fileExists(atPath: path),
+                  SecKeychainOpen(path, &keychain) == errSecSuccess, let keychain else {
+                throw message("隔离配置没有可用的专用钥匙串。")
+            }
+            SecKeychainSetUserInteractionAllowed(false)
+            if adding { item[kSecUseKeychain as String] = keychain }
+            else { item[kSecMatchSearchList as String] = [keychain] }
         }
-        guard status == errSecSuccess else { throw message("API 密钥未能存入这台 Mac 的钥匙串（\(status)）。") }
+        return item
     }
 
-    private static func readKey(for folder: URL) throws -> String {
-        var item = keyItem(for: folder)
+    // Publish the reference only after its new item exists. Replacing a key must
+    // still work when an earlier build's signature owns the old item's ACL.
+    private static func store(key: String, for folder: URL, settings: Settings) throws -> UUID {
+        let slot = UUID()
+        var added = try keyItem(for: folder, slot: slot, adding: true)
+        added[kSecValueData as String] = Data(key.utf8)
+        added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        added[kSecAttrLabel as String] = "Dou 模型服务"
+        let status = SecItemAdd(added as CFDictionary, nil)
+        guard status == errSecSuccess else { throw message("API 密钥未能存入这台 Mac 的钥匙串（\(status)）。") }
+        var updated = settings
+        updated.keySlot = slot
+        updated.hasKey = true
+        do { try JSONEncoder().encode(updated).write(to: saved, options: .atomic) }
+        catch { removeKey(for: folder, slot: slot); throw error }
+        if let previous = settings.keySlot { removeKey(for: folder, slot: previous) }
+        return slot
+    }
+
+    private static func removeKey(for folder: URL, slot: UUID) {
+        guard var item = try? keyItem(for: folder, slot: slot) else { return }
+        item[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        SecItemDelete(item as CFDictionary)
+    }
+
+    private static func readKey(for folder: URL, slot: UUID?) throws -> String? {
+        var item = try keyItem(for: folder, slot: slot)
         item[kSecReturnData as String] = true
         var raw: CFTypeRef?
         let status = SecItemCopyMatching(item as CFDictionary, &raw)
+        if [errSecInteractionNotAllowed, errSecAuthFailed, errSecItemNotFound].contains(status) { return nil }
         guard status == errSecSuccess, let data = raw as? Data, let key = String(data: data, encoding: .utf8) else {
             throw message("Dou 无法读取模型密钥，请解锁这台 Mac 的钥匙串后重试。")
         }
         return key
+    }
+
+    private static func keyNotification(for state: URL) -> String {
+        "com.max1874.dou.model-key." + workspaceID(state)
+    }
+
+    func replaceModelKey(_ input: String) async throws {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, key.utf8.count <= 8192, key.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+            throw Self.message("请输入完整的模型密钥。")
+        }
+        let revision: UUID
+        let state: URL
+        do {
+            let lock = try Self.roleLock()
+            defer { close(lock) }
+            let install = try Self.installation()
+            guard !Self.files.fileExists(atPath: Self.remote.path), let settings = install.settings else {
+                throw Self.message("请在最初配置模型密钥的主 Mac 上更换。")
+            }
+            revision = try Self.store(key: key, for: install.folder, settings: settings)
+            state = install.state
+        }
+        try start()
+        notify_post(Self.keyNotification(for: state))
+        let receipt = state.appending(path: "key-applied")
+        for _ in 0..<50 {
+            if (try? String(contentsOf: receipt, encoding: .utf8)) == revision.uuidString { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Self.message("新密钥已保存，Dou 还没有载入。若服务在升级前就已运行，请在当前任务结束后重新登录这台主 Mac。")
+    }
+
+    // The same signed executable that saved the item reads it for its fixed,
+    // bundled Core. The supervisor stays alive when the user closes the app.
+    static func superviseSelectedNotes() throws {
+        SecKeychainSetUserInteractionAllowed(false)
+        let install = try installation()
+        let folder = try canonicalFolder(install.folder.path)
+        guard !files.fileExists(atPath: remote.path), let settings = install.settings,
+              install.state.lastPathComponent == workspaceID(folder) else { throw message("这台 Mac 没有选择在本机运行 Dou。") }
+        var env = launchEnvironment
+        if isolated { env["DOU_STATE_DIR"] = base.path }
+        env["DOU_BASE_URL"] = settings.baseURL
+        env["DOU_MODEL"] = settings.model
+        env["DOU_HTTP"] = isolated ? environment["DOU_HTTP"] ?? "127.0.0.1:8686" : "0.0.0.0:8686"
+        if isolated {
+            if let relay = environment["DOU_RELAY"], let host = URLComponents(string: relay)?.host?.lowercased(),
+               ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) { env["DOU_RELAY"] = relay }
+            env["DOU_LAN"] = environment["DOU_LAN"]
+        } else {
+            env["DOU_RELAY"] = "wss://relay.yourdou.com"
+            if let name = SCDynamicStoreCopyLocalHostName(nil) as String? { env["DOU_LAN"] = "http://\(name).local:8686" }
+        }
+        try supervise(state: install.state.path, node: node.path, script: script.path, workspace: folder.path, environment: env, providerKey: {
+            guard let current = try installation().settings, current.folder == settings.folder else { throw message("主 Mac 的笔记配置已变更。") }
+            let key = current.hasKey ? try readKey(for: folder, slot: current.keySlot) : nil
+            return (key, key == nil ? nil : current.keySlot?.uuidString)
+        }, changeNotification: keyNotification(for: install.state))
     }
 
     func start() throws {
@@ -274,26 +363,20 @@ final class PrimaryMac {
         if inherited["DOU_STATE_DIR"] != nil || install.state.deletingLastPathComponent().path != Self.files.homeDirectoryForCurrentUser.appending(path: ".local/state/dou").path {
             env["DOU_STATE_DIR"] = install.state.deletingLastPathComponent().path
         }
-        if let settings = install.settings {
-            if settings.hasKey { env["DOU_API_KEY"] = try Self.readKey(for: install.folder) }
-            env["DOU_BASE_URL"] = settings.baseURL
-            env["DOU_MODEL"] = settings.model
-            env["DOU_HTTP"] = Self.isolated ? inherited["DOU_HTTP"] ?? "127.0.0.1:8686" : "0.0.0.0:8686"
-            if Self.isolated {
-                if let relay = inherited["DOU_RELAY"], let host = URLComponents(string: relay)?.host?.lowercased(),
-                   ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) { env["DOU_RELAY"] = relay }
-                env["DOU_LAN"] = inherited["DOU_LAN"]
-            } else {
-                env["DOU_RELAY"] = "wss://relay.yourdou.com"
-                if let name = SCDynamicStoreCopyLocalHostName(nil) as String? { env["DOU_LAN"] = "http://\(name).local:8686" }
-            }
+        if install.settings != nil && Self.isolated {
+            for key in ["DOU_CONFIG_DIR", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"] { env[key] = inherited[key] }
         }
         let log = open(install.state.appending(path: "host.log").path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard log >= 0 else { throw Self.message("无法打开 Dou 的运行日志。") }
         let output = FileHandle(fileDescriptor: log, closeOnDealloc: true)
         let process = Process()
-        process.executableURL = install.launcher ?? helper
-        process.arguments = (install.launcher == nil ? [] : [helper.path]) + [install.state.path, node.path, script.path, install.folder.path]
+        if let launcher = install.launcher {
+            process.executableURL = launcher
+            process.arguments = [helper.path, install.state.path, node.path, script.path, install.folder.path]
+        } else {
+            process.executableURL = Bundle.main.executableURL
+            process.arguments = ["--supervise-primary"]
+        }
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output

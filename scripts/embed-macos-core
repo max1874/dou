@@ -72,9 +72,9 @@ for arch in $ARCHS; do
     http+=("$cache/$git_name/libexec/git-core/git-remote-http")
 
     host="$cache/DouHost-$arch-$MACOSX_DEPLOYMENT_TARGET-${XCODE_PRODUCT_BUILD_VERSION:-local}"
-    if [[ ! -f "$host" || "$repo/host/Dou.swift" -nt "$host" || "$0" -nt "$host" ]]; then
+    if [[ ! -f "$host" || "$repo/host/Dou.swift" -nt "$host" || "$repo/host/Supervisor.swift" -nt "$host" || "$0" -nt "$host" ]]; then
         xcrun --sdk macosx swiftc -O -target "$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET" \
-            -module-cache-path "$cache/swift-modules" "$repo/host/Dou.swift" -o "$host"
+            -module-cache-path "$cache/swift-modules" "$repo/host/Dou.swift" "$repo/host/Supervisor.swift" -o "$host"
     fi
     hosts+=("$host")
 done

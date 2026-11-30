@@ -38,6 +38,11 @@ final class Model {
     private let primary = PrimaryMac()
     private var starting = false
     var loginNotice: String? { primary.loginNotice }
+    var canReplaceModelKey: Bool { isPrimary && PrimaryMac.managesModelKey }
+    func replaceModelKey(_ key: String) async throws {
+        try await primary.replaceModelKey(key)
+        if account == nil { retryPrimary() }
+    }
     var pairingLink: String? {
         isLocalAccount ? Account.localPairing(in: PrimaryMac.stateDirectory) : account?.pairingLink
     }

@@ -35,7 +35,7 @@ lib="$HOME/.local/lib/dou-agent"
 bin="$HOME/.local/bin"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-swiftc -O -module-cache-path "$build/modules" host/Dou.swift -o "$build/Dou"
+swiftc -O -module-cache-path "$build/modules" host/Dou.swift host/Supervisor.swift -o "$build/Dou"
 mkdir -p "$app/Contents/MacOS" "$lib" "$bin"
 cp host/Info.plist "$app/Contents/"
 mv "$build/Dou" "$app/Contents/MacOS/Dou"

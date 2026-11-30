@@ -45,7 +45,8 @@ const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =
 export class Model {
   readonly #endpoint: string;
   readonly #name: string;
-  readonly #key: string;
+  readonly #key: () => string;
+  readonly #local: boolean;
   readonly #deepseek: boolean;
   // The provider's own web search exists only on deepseek-flash: deepseek-v4-pro refuses every request that carries it (2026-11-26).
   readonly #searches: boolean;
@@ -53,7 +54,7 @@ export class Model {
   // The model's name as the provider knows it, e.g. deepseek-flash.
   get name() { return this.#name; }
 
-  constructor(base = "", name = "", key = "") {
+  constructor(base = "", name = "", key: string | (() => string) = "") {
     let url: URL;
     try {
       url = new URL(base || "https://api.deepseek.com");
@@ -65,17 +66,17 @@ export class Model {
       throw new Error("DOU_BASE_URL must be an API base URL without credentials, query or fragment");
     }
     const host = url.hostname;
-    const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    this.#local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    if (url.protocol !== "https:" && !(this.#local && url.protocol === "http:")) {
       throw new Error("the model endpoint must use HTTPS or be on localhost");
     }
     this.#deepseek = host === "api.deepseek.com";
     this.#name = name || (this.#deepseek ? "deepseek-flash" : "");
     this.#searches = this.#deepseek && this.#name === "deepseek-flash";
     if (!this.#name) throw new Error("set DOU_MODEL for your model endpoint");
-    if (!key && !local) throw new Error("set DOU_API_KEY or select a local model endpoint");
+    this.#key = typeof key === "function" ? key : () => key;
+    if (typeof key === "string" && !key && !this.#local) throw new Error("set DOU_API_KEY or select a local model endpoint");
     this.#endpoint = url.href.replace(/\/+$/u, "") + "/chat/completions";
-    this.#key = key;
   }
 
   // Nothing has reached the caller yet, so a rate limit, a server error or a dropped connection is safe to send again. A
@@ -88,6 +89,8 @@ export class Model {
     for (;;) {
       const request = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
       let failure: unknown;
+      const key = this.#key();
+      if (!key && !this.#local) throw new Error("Dou 读不到模型密钥，请在主 Mac 的设置里重新填写。");
       try {
         const response = await fetch(this.#endpoint, {
           method: "POST",
@@ -96,7 +99,7 @@ export class Model {
           headers: {
             "Content-Type": "application/json",
             Accept: "text/event-stream",
-            ...(this.#key ? { Authorization: "Bearer " + this.#key } : {}),
+            ...(key ? { Authorization: "Bearer " + key } : {}),
           },
           body,
         });
@@ -134,13 +137,16 @@ export class Model {
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }), waiting);
     if (response.status !== 200 || !response.body) {
-      // The provider says why it refused; the log keeps that reason and the status.
+      // Some providers echo the rejected credential in an authentication error.
+      const status = response.status;
+      if (status === 401 || status === 403) {
+        await response.body?.cancel();
+        throw failed("模型服务不认 Dou 的密钥，要在主 Mac 上换一个", `refused (${status})`);
+      }
       const text = await response.text().catch(() => "");
       let reason: string | undefined;
       try { reason = (JSON.parse(text) as { error?: { message?: string } }).error?.message; } catch { reason = text.slice(0, 200); }
-      const status = response.status;
-      throw failed(status === 401 || status === 403 ? "模型服务不认 Dou 的密钥，要在主 Mac 上换一个"
-        : status === 402 ? "模型服务的余额用完了，充值后再试"
+      throw failed(status === 402 ? "模型服务的余额用完了，充值后再试"
         : status === 429 || status >= 500 ? busy
         : "模型服务不接受这次请求，原样再试也一样，换个说法试试", `refused (${status}): ${reason ?? ""}`);
     }

@@ -4,8 +4,12 @@ import SwiftUI
 /// 设置 (⌘,): how large the words are, and how this Mac reaches Dou. The primary Mac pairs the others; another Mac can let
 /// go of it.
 struct SettingsView: View {
+    private enum KeyChange: Equatable { case idle, saving, saved, failed(String) }
+
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @State private var newKey = ""
+    @State private var keyChange = KeyChange.idle
 
     var body: some View {
         Form {
@@ -38,9 +42,53 @@ struct SettingsView: View {
                     Text("这台 Mac 还没连上 Dou").foregroundStyle(.sub)
                 }
             }
+            if model.canReplaceModelKey {
+                SwiftUI.Section {
+                    LabeledContent("模型 API 密钥") {
+                        HStack {
+                            SecureField("新的模型 API 密钥", text: Binding(
+                                get: { newKey },
+                                set: { newKey = $0; keyChange = .idle }
+                            ), prompt: Text("输入新密钥"))
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 170)
+                                .onSubmit(replaceKey)
+                            Button(keyChange == .saving ? "正在更换…" : "更换", action: replaceKey)
+                                .disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        .disabled(keyChange == .saving)
+                    }
+                    switch keyChange {
+                    case .saved: Text("模型密钥已更换。").foregroundStyle(.secondary)
+                    case .failed(let message): Text(message).foregroundStyle(.dangerFg)
+                    case .idle, .saving: EmptyView()
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
+        .onDisappear {
+            newKey = ""
+            if keyChange != .saving { keyChange = .idle }
+        }
+        .capture(.settings)
+    }
+
+    private func replaceKey() {
+        let key = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, keyChange != .saving else { return }
+        keyChange = .saving
+        Task {
+            do {
+                try await model.replaceModelKey(key)
+                newKey = ""
+                keyChange = .saved
+            } catch {
+                keyChange = .failed(error.localizedDescription)
+            }
+        }
     }
 }
