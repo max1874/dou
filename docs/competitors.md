@@ -77,6 +77,17 @@ These observations cover the two configurations and their actual file and histor
 
 In nanobot v0.4.2 the terminal created and then corrected the meeting point on line 19 of `memory/MEMORY.md`. A fresh CLI session and a separate WebSocket client connected to its official Gateway both received the west-side steps. That answer carried the sentence alone. A search of the earlier exchange still returned the blue bench. After the direct edit, the working tree held the correction and the Git log contained only the memory store's initialization. Periodic consolidation was outside this run. Each answer used a local model with the product's real file and session tools. [Memory workflow](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/skills/memory/SKILL.md#L16-L33)
 
+### Correcting a note while a background reader is still working
+
+In both products, a second entrance changed a line after a background task had read it. The task then read the note again. The products used their own file tools and local model substitutes. The substitutes requested the reads and returned the passage found on disk. These runs do not measure how often a live model decides to reread.
+
+| What the user received | Dou | OpenClaw 2026.11.12 |
+| --- | --- | --- |
+| Result delivered after the second read | The background answer and its source card both said ten at the west pier on line 3. Before the fix, the answer named the west pier but its card still quoted nine at the east pier. | The child read gate C17, then gate K42 after the edit. The parent received K42 and its history showed that sentence as plain text. |
+| Earlier evidence and a later question | History retained the east-pier quotation for the answer completed before the edit. A later question about the current plan returned the west-pier line. | In a separate run the child read only before the edit. Its result delivered C17 and the later CLI question read K42. Both runs left K42 in the file. |
+
+Dou's run used a terminal correction and the running Mac client's history. OpenClaw used a Gateway child, a separate HTTP session for the correction and the parent's original CLI for the follow-up. [OpenClaw subagents at the tested revision](https://github.com/openclaw/openclaw/blob/d8f98b6c6bcc6296fef81a2347bf6121138738d6/docs/tools/subagents.md) · [Result delivery](https://github.com/openclaw/openclaw/blob/d8f98b6c6bcc6296fef81a2347bf6121138738d6/docs/tools/subagents/announce.md)
+
 ### Connecting a personal Gmail account
 
 Dou and the Google Workspace skill bundled with Hermes both accept a Google Desktop OAuth client chosen by its owner. In Hermes v0.23.5 we ran the official setup command against a synthetic Desktop client and saw it preserve both credentials in a private file. The skill then instructs the user to visit a consent URL and give Hermes the redirect code or URL. Its setup script requests access to several Workspace services. The Hermes run ended at file import. [Hermes setup workflow](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/skills/productivity/google-workspace/scripts/setup.py#L18-L30) · [Requested scopes](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/skills/productivity/google-workspace/scripts/setup.py#L51-L65)

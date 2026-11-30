@@ -264,18 +264,28 @@ export class Workspace {
       jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${job.name ? `「${job.name}」` : ""}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
   }
 
-  // Verifies a verbatim quotation against a real workspace note on disk and returns its exact line number.
-  // Called uniformly via `dou-tool cite` by every peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`).
-  async cite(rawPath: string, rawQuote: string): Promise<Citation> {
+  // Recheck this answer's excerpts from the same note against the version just read.
+  async cite(rawPath: string, rawQuote: string, citations: Citation[]): Promise<Citation> {
     const quote = rawQuote.trim();
     if (!rawPath.trim()) throw new Error("give a workspace-relative note path");
     if (!quote || quote.length > 500 || quote.includes("\n")) throw new Error("quote one line of at most 500 characters");
     const note = await this.#read(rawPath.trim(), noteLimit);
     const lines = note.text.split("\n");
-    const matches = lines.flatMap((line, index) => line.includes(quote) ? [index + 1] : []);
+    const matchingLines = (words: string) => lines.flatMap((line, index) => line.includes(words) ? [index + 1] : []);
+    const matches = matchingLines(quote);
     if (!matches.length) throw new Error("the quote does not appear in this note; copy it exactly");
     if (matches.length > 1) throw new Error(`the quote appears on ${matches.length} lines; quote more of the line`);
-    return { path: note.path, line: matches[0]!, quote };
+    const citation = { path: note.path, line: matches[0]!, quote };
+    const current = citations.flatMap(prior => {
+      if (prior.path !== note.path) return [prior];
+      if (prior.quote === quote) return [citation];
+      const found = matchingLines(prior.quote);
+      return found.length === 1 ? [{ ...prior, line: found[0]! }] : [];
+    });
+    if (!current.includes(citation)) current.push(citation);
+    if (current.length > 8) throw new Error("this answer already has 8 citations");
+    citations.splice(0, citations.length, ...current);
+    return citation;
   }
 
   // A change the app asks for on one scheduled job, made by the program on that job's line and committed on its own.

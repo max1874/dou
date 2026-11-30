@@ -721,13 +721,9 @@ export class Agent {
       try {
         let result: unknown;
         if (action === "cite") {
-          const citation = await this.#workspace.cite(String(args.path ?? ""), String(args.quote ?? ""));
+          const citation = await this.#workspace.cite(String(args.path ?? ""), String(args.quote ?? ""), task.citations);
           paths.add(citation.path);
-          if (!task.citations.some(({ path, line }) => path === citation.path && line === citation.line)) {
-            if (task.citations.length >= 8) throw new Error("this answer already has 8 citations");
-            task.citations.push(citation);
-            this.#events.changed(task);
-          }
+          this.#events.changed(task);
           result = citation;
         } else if (action === "recall") {
           const subject = [args.words, args.day].filter(v => typeof v === "string" && v).join(" ");
