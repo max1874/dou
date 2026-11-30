@@ -50,7 +50,7 @@ This comparison starts with a job someone can give the product: tell it a person
 
 ### Retrieving a detail from a long conversation
 
-On November 30, Dou, Hermes and OpenClaw received the same archived question and 3,689-character reply. Its final sentence was “The copper shuttle is at gate C17.” The search words were `copper shuttle`. Dou's follow-up asked where it departs, leaving out the gate number.
+Dou, Hermes and OpenClaw received the same question and 3,689-character reply on November 30. QwenPaw and nanobot received them on December 1. The question was “What did the coordinators ultimately choose?” To reproduce the reply, repeat “The meeting continued with a routine discussion of stationery.” followed by a space 58 times, then append a newline and “The copper shuttle is at gate C17.” The search words were `copper shuttle`. Dou's follow-up asked where it departs, leaving out the gate number.
 
 | Product and entry point | What actually reached the caller |
 | --- | --- |
@@ -58,8 +58,10 @@ On November 30, Dou, Hermes and OpenClaw received the same archived question and
 | Dou with excerpts around search matches, through the same running Core and tool | Returned the original sentence. The same substitute answered “The copper shuttle is at gate C17.” The archive kept the complete exchange. |
 | Hermes Agent v0.23.5, through its official `session_search` tool after reopening its store | Returned one assistant message. The search snippet included both highlighted terms and C17. Its message body matched the original reply in full. [Release](https://github.com/NousResearch/hermes-agent/releases/tag/v0.23.5) · [Search implementation](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/tools/session_search_tool.py#L980) |
 | OpenClaw 2026.11.12, through a separate caller on its running Gateway | `sessions_search` returned one hit containing the sentence and C17. Passing its session and message IDs to `sessions_history` recovered the original 3,689 characters exactly. [Source version](https://github.com/openclaw/openclaw/tree/d8f98b6c6bcc6296fef81a2347bf6121138738d6) · [Session search](https://docs.openclaw.ai/concepts/session-search) · [Gateway tool API](https://docs.openclaw.ai/gateway/tools-invoke-http-api) |
+| QwenPaw v2.3.0.post1, through its released history writer and the search function used by `recall_history` | After the writer exited, a second process opened a different session for the same agent. One match returned the original question and the full reply, all 3,689 characters intact. A search for the unrelated `teal turbine` returned zero matches. This run exercised the history library directly. [Release](https://github.com/agentscope-ai/QwenPaw/releases/tag/v2.3.0.post1) · [Search implementation](https://github.com/agentscope-ai/QwenPaw/blob/ee58cb1a64f2b21e825c525f73dc44bc7941edea/src/qwenpaw/agents/context/scroll/recall_tool.py#L823) |
+| nanobot v0.4.2, through the CLI in a fresh session | The search excerpt contained C17 and a reference to the original session. `read_session` returned the final sentence, which the terminal displayed. The database preserved all 3,689 characters. Reading the turn through the tool collapsed a space and newline into one space, yielding 3,688 characters. [Release](https://github.com/HKUDS/nanobot/releases/tag/v0.4.2) · [Session tools](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/agent/tools/sessions.py#L81-L136) |
 
-The comparison exercised English keyword retrieval with synthetic conversations. Dou also filtered by the recorded day. Hermes used one closed session. OpenClaw searched across sessions. Both competitor tools received the search terms directly. A live model deciding when and how to search remains a separate question.
+All five runs exercised English keyword retrieval with synthetic conversations. Dou also filtered by the recorded day. Hermes used one closed session. OpenClaw, QwenPaw and nanobot searched across sessions. The search terms were fixed. A live model deciding when and how to search remains a separate question.
 
 ### Correcting a note from another entrance
 
@@ -72,6 +74,8 @@ The note `渡口.md` placed Saturday's meeting at the blue bench on the north si
 | What survived reopening | The paired Mac app showed the original and corrected answers with each answer's own quotation. | After the Gateway restarted, a separate caller found both earlier answers through `sessions_search` and recovered their original wording using `sessions_history`. |
 
 These observations cover the two configurations and their actual file and history operations. Autonomous decisions about which facts to remember were outside this run. [OpenClaw CLI](https://docs.openclaw.ai/cli/agent) · [HTTP conversation API](https://docs.openclaw.ai/gateway/openai-http-api) · [Session search](https://docs.openclaw.ai/concepts/session-search) · [Dou verification](verification.md)
+
+In nanobot v0.4.2 the terminal created and then corrected the meeting point on line 19 of `memory/MEMORY.md`. A fresh CLI session and a separate WebSocket client connected to its official Gateway both received the west-side steps. That answer carried the sentence alone. A search of the earlier exchange still returned the blue bench. After the direct edit, the working tree held the correction and the Git log contained only the memory store's initialization. Periodic consolidation was outside this run. Each answer used a local model with the product's real file and session tools. [Memory workflow](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/skills/memory/SKILL.md#L16-L33)
 
 ### Connecting a personal Gmail account
 
