@@ -13,7 +13,7 @@ struct PluginsView: View {
             if plugins.isEmpty {
                 CossEmpty(
                     title: "没有已安装的插件",
-                    icon: "powerplug",
+                    icon: "powerplug.portrait",
                     description: "Dou 现在没有装任何插件。"
                 )
             } else {
@@ -63,7 +63,7 @@ private struct PluginCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug", size: 36)
+                TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug.portrait", size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(plugin.title ?? plugin.name).douFont(14, weight: .medium)

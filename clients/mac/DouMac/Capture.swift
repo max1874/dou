@@ -84,7 +84,10 @@ private struct CaptureModifier: ViewModifier {
             if let section = environment["DOU_CAPTURE_SECTION"] {
                 model.select(section == "schedule" ? .schedule : section == "plugins" ? .plugins : .dou)
             }
-            if let text = environment["DOU_CAPTURE_SEARCH"] { model.search = text }
+            if let text = environment["DOU_CAPTURE_SEARCH"] {
+                model.select(.search)
+                model.search = text
+            }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.inspect(.job(job.id))
             }

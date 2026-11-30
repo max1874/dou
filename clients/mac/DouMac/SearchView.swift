@@ -2,8 +2,8 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// What the sidebar's search found in everything said (`GET /v1/history`), newest first under a heading per day. It stands
-/// in for the conversation while the field holds text, and clearing the field brings the conversation back.
+/// The search page the rail and ⌘F open: a field at the top, and under it what was found in everything said
+/// (`GET /v1/history`), newest first under a heading per day. Escape goes back to the conversation.
 struct SearchView: View {
     @Environment(Model.self) private var model
     @State private var items: [Item] = []
@@ -23,8 +23,28 @@ struct SearchView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            SearchBox()
+                .frame(maxWidth: 720)
+                .padding(.horizontal, 28)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity)
+            results.frame(maxHeight: .infinity)
+        }
+        // Typing waits a moment before asking, and each new query drops the one before.
+        .task(id: query) {
+            guard !query.isEmpty else { return items = [] }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            await search()
+        }
+    }
+
+    @ViewBuilder private var results: some View {
         Group {
-            if let error {
+            if query.isEmpty {
+                Color.clear
+            } else if let error {
                 CossEmpty(title: "没搜成", icon: "exclamationmark.triangle", description: error)
             } else if items.isEmpty {
                 if loading {
@@ -71,12 +91,6 @@ struct SearchView: View {
                 }
             }
         }
-        // Typing waits a moment before asking, and each new query drops the one before.
-        .task(id: query) {
-            try? await Task.sleep(for: .milliseconds(220))
-            guard !Task.isCancelled else { return }
-            await search()
-        }
     }
 
     private func search() async {
@@ -113,6 +127,39 @@ struct SearchView: View {
 
     private func page(before: Date? = nil) async throws -> HistoryPage {
         try await model.conversation.fetchHistory(before: before, query: query, limit: 100)
+    }
+}
+
+/// The field: 36 high, a 9 per cent grey with a hairline, as Grok draws its search; it takes the cursor whenever the page is
+/// asked for, and Escape clears it and goes back to the conversation.
+private struct SearchBox: View {
+    @Environment(Model.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").douFont(13).foregroundStyle(.sub)
+            TextField("", text: $model.search, prompt: Text("搜索说过的话").foregroundStyle(.faint))
+                .textFieldStyle(.plain)
+                .douFont(14)
+                .focused($focused)
+                .onExitCommand { model.select(.dou) }
+            if !model.search.isEmpty {
+                Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.faint) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(.frameBg, in: .rect(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.line, lineWidth: 0.5))
+        .task(id: model.focusesSearch) {
+            guard model.focusesSearch else { return }
+            focused = true
+            model.focusesSearch = false
+        }
     }
 }
 

@@ -2,11 +2,12 @@ import DouKit
 import Foundation
 import Observation
 
-/// What occupies the middle column: the conversation, or one of the two pages the sidebar and Dou's column open.
+/// What occupies the middle column: the conversation, or one of the pages the rail opens.
 enum Section: Hashable {
     case dou
     case schedule
     case plugins
+    case search
 }
 
 /// What the inspector shows.
@@ -45,9 +46,9 @@ final class Model {
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// The sidebar's search over everything said; while it holds text, its results stand in for the conversation.
+    /// The search page's query over everything said.
     var search = ""
-    /// Set by ⌘F until the search field, which may only now be coming out with the sidebar, has taken the cursor.
+    /// Set by ⌘F and the rail until the search page's field, which may only now be appearing, has taken the cursor.
     var focusesSearch = false
     /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
     var textScale: CGFloat = {
@@ -67,10 +68,9 @@ final class Model {
         UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
     }
 
-    /// ⌘F: the search is in the sidebar, so it comes out first.
+    /// ⌘F: the search page, with the cursor in its field.
     func find() {
-        withMotion(.panel) { showsSidebar = true }
-        focusesSearch = true
+        if section == .search { focusesSearch = true } else { select(.search) }
     }
 
     /// An item for the conversation to scroll to, from the panel; a new value each time, so the same row works twice.
@@ -127,6 +127,7 @@ final class Model {
     func select(_ next: Section) {
         section = next
         search = ""
+        if next == .search { focusesSearch = true }
         if next == .plugins {
             Task { await conversation.refreshPlugins() }
         }

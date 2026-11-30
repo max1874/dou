@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Grok Bot's window (`DESIGN.md`, 2026-11-30) behind Codex's rail: the sidebar, the conversation (or a page, or search results, in its place),
+/// Grok Bot's window (`DESIGN.md`, 2026-11-30) behind Codex's rail: the sidebar, the conversation (or a page in its place),
 /// and on the right Dou himself, or whatever Max opened from either, a note or a job, until it is closed.
 struct MainView: View {
     @Environment(Model.self) private var model
@@ -22,14 +22,11 @@ struct MainView: View {
             VStack(spacing: 0) {
                 Head()
                 Group {
-                    if !model.search.isEmpty {
-                        SearchView()
-                    } else {
-                        switch model.section {
-                        case .dou: ConversationView()
-                        case .schedule: ScheduleView()
-                        case .plugins: PluginsView()
-                        }
+                    switch model.section {
+                    case .dou: ConversationView()
+                    case .schedule: ScheduleView()
+                    case .plugins: PluginsView()
+                    case .search: SearchView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,7 +68,7 @@ private struct Head: View {
             if !model.showsSidebar {
                 SidebarButton().padding(.leading, 6).transition(.opacity)
             }
-            if model.section == .dou && model.search.isEmpty {
+            if model.section == .dou {
                 Logo(size: 20)
                 Text("Dou").douFont(13, weight: .medium)
                 // With both columns away, the head is the one place left to say Dou cannot be reached.

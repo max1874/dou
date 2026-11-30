@@ -13,18 +13,18 @@ struct Rail: View {
             item(.dou, "Dou") {
                 Logo(size: 24)
             }
-            item(.schedule, "定时任务") { Image(systemName: "calendar") }
-            item(.plugins, "插件") { Image(systemName: "powerplug") }
-            RailButton(title: "搜索说过的话（⌘F）", selected: !model.search.isEmpty, action: model.find) {
-                Image(systemName: "magnifyingglass")
-            }
+            item(.schedule, "定时任务") { Image(systemName: "clock") }
+            item(.plugins, "插件") { Image(systemName: "powerplug.portrait") }
+            item(.search, "搜索说过的话（⌘F）") { Image(systemName: "magnifyingglass") }
             Spacer(minLength: 0)
             SettingsLink {
+                // Grok's face for a person at the sidebar's foot: 28 points, near white, a hairline.
                 Text(NSFullUserName().first.map(String.init) ?? "")
                     .douFont(12, weight: .medium)
-                    .foregroundStyle(.onMine)
+                    .foregroundStyle(.ink)
                     .frame(width: 28, height: 28)
-                    .background(.mine, in: .circle)
+                    .background(.surface, in: .circle)
+                    .overlay(Circle().strokeBorder(.line, lineWidth: 0.5))
             }
             .buttonStyle(.plain)
             .help("设置（⌘,）")
@@ -35,7 +35,7 @@ struct Rail: View {
     }
 
     private func item(_ section: Section, _ title: String, @ViewBuilder icon: () -> some View) -> some View {
-        RailButton(title: title, selected: model.section == section && model.search.isEmpty, action: { model.select(section) }, icon: icon)
+        RailButton(title: title, selected: model.section == section, action: { model.select(section) }, icon: icon)
     }
 }
 
@@ -51,6 +51,8 @@ private struct RailButton<Icon: View>: View {
         Button(action: action) {
             icon
                 .font(.system(size: 17))
+                // As in Codex: the place shown is filled and full ink, the others outlined at 60 per cent.
+                .symbolVariant(selected ? .fill : .none)
                 .foregroundStyle(selected ? .ink : .sub)
                 .frame(width: 40, height: 40)
                 .background(selected || hovered ? .frameBg : .clear, in: .rect(cornerRadius: 10))
@@ -63,8 +65,8 @@ private struct RailButton<Icon: View>: View {
     }
 }
 
-/// Grok Bot's sidebar beside the rail (`DESIGN.md`, 2026-11-30): search and the roster, which there is one Dou in. It
-/// starts put away, and the button by the traffic lights brings it out.
+/// Grok Bot's sidebar beside the rail (`DESIGN.md`, 2026-11-30): the roster, which there is one Dou in. It starts put away,
+/// and the button by the traffic lights brings it out.
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -75,44 +77,10 @@ struct Sidebar: View {
             .frame(height: 44)
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
             .padding(.bottom, 4)
-            SearchBox()
-            DouRow().padding(.top, 8)
+            DouRow()
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
-    }
-}
-
-/// 32 high, a 9 per cent grey with a hairline; each ⌘F puts the cursor in it, and its text searches everything said.
-private struct SearchBox: View {
-    @Environment(Model.self) private var model
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        @Bindable var model = model
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").douFont(12).foregroundStyle(.ink)
-            TextField("", text: $model.search, prompt: Text("搜索").foregroundStyle(.faint))
-                .textFieldStyle(.plain)
-                .douFont(14)
-                .focused($focused)
-                .onExitCommand { model.search = "" }
-            if !model.search.isEmpty {
-                Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.faint) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("清除")
-            }
-        }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .frame(height: 32)
-        .background(.frameBg, in: .rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.line, lineWidth: 0.5))
-        .task(id: model.focusesSearch) {
-            guard model.focusesSearch else { return }
-            focused = true
-            model.focusesSearch = false
-        }
     }
 }
 
@@ -141,7 +109,7 @@ private struct DouRow: View {
                 }
             }
             .padding(8)
-            .background(model.section == .dou && model.search.isEmpty ? .selected : .clear, in: .rect(cornerRadius: 10))
+            .background(model.section == .dou ? .selected : .clear, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
