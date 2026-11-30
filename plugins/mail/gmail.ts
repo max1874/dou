@@ -38,9 +38,10 @@ export type MailSummary = {
 
 export type InboxChanges = {
   cursor: string;
-  messages: { id: string; from: string; subject: string }[];
+  messages: { id: string; from: string; subject: string; at?: number }[];
   more: boolean;
   reset?: true;
+  uncertainStart?: true;
 };
 
 class GmailApiError extends Error {
@@ -294,7 +295,66 @@ export class GmailDriver {
     return profile.historyId!;
   }
 
+  // Save the history watermark before listing. Arrivals during the scan are also
+  // covered by history, and the channel's transaction deduplicates their IDs.
+  async inboxStart(since: number, signal?: AbortSignal): Promise<string> {
+    return `since:${since}:${await this.inboxCursor(signal)}`;
+  }
+
+  async #inboxHeaders(ids: Iterable<string>, signal?: AbortSignal, since?: number) {
+    const messages: InboxChanges["messages"] = [];
+    for (const id of ids) {
+      const path = "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,labelIds,internalDate,payload/headers";
+      let mail: GmailMessage;
+      try { mail = await this.#api("GET", path, undefined, signal); }
+      catch (error) { if (error instanceof GmailApiError && error.status === 404) continue; throw error; }
+      if (mail.id !== id) throw new Error("Gmail 返回了不同的邮件。");
+      if (!mail.labelIds?.includes("INBOX") || mail.labelIds.includes("DRAFT")) continue;
+      const at = /^\d+$/u.test(mail.internalDate ?? "") ? Number(mail.internalDate) : NaN;
+      if (since !== undefined) {
+        if (!Number.isSafeInteger(at)) throw new Error("Gmail 没有返回邮件的接收时间。");
+        if (at < since) continue;
+      }
+      messages.push({ id, from: headerOf(mail, "From"), subject: headerOf(mail, "Subject"),
+        ...(Number.isSafeInteger(at) ? { at } : {}) });
+    }
+    return messages;
+  }
+
   async inboxChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
+    if (cursor.startsWith("since:")) {
+      const match = /^since:(\d+)(?::(\d+)(?::([^:]+))?)?$/u.exec(cursor);
+      if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error("Gmail 的起始收件时间无法读取。");
+      const since = Number(match[1]), history = match[2], token = match[3];
+      if (!history) return { cursor: await this.inboxStart(since, signal), messages: [], more: true };
+      // Gmail search uses seconds; include the preceding second and check exact
+      // provider milliseconds in metadata rather than the sender's Date header.
+      const q = "after:" + Math.max(0, Math.floor(since / 1000) - 1);
+      const query = new URLSearchParams({ labelIds: "INBOX", q, maxResults: "20", fields: "messages/id,nextPageToken" });
+      if (token) query.set("pageToken", decodeURIComponent(token));
+      let page: { messages?: { id: string }[]; nextPageToken?: string };
+      try { page = await this.#api("GET", "/messages?" + query, undefined, signal); }
+      catch (error) {
+        if (token && error instanceof GmailApiError && [400, 404].includes(error.status)) {
+          return { cursor: await this.inboxStart(since, signal), messages: [], more: true };
+        }
+        throw error;
+      }
+      const messages = await this.#inboxHeaders(new Set((page.messages ?? []).map(m => m.id)), signal, since);
+      const next = page.nextPageToken ? `since:${since}:${history}:${encodeURIComponent(page.nextPageToken)}` : `handoff:${since}:${history}`;
+      if (next === cursor) throw new Error("Gmail 的邮件分页没有继续。");
+      return { cursor: next, messages, more: true };
+    }
+    // A long stop can expire the watermark captured before the scan. Keep the
+    // requested time until history has caught up, so mail arriving mid-scan survives.
+    const handoff = /^handoff:(\d+):(.+)$/u.exec(cursor);
+    const page = await this.#historyChanges(handoff?.[2] ?? cursor, signal);
+    if (handoff && page.reset) return { cursor: `since:${handoff[1]}:${page.cursor}`, messages: [], more: true };
+    if (handoff && page.more) return { ...page, cursor: `handoff:${handoff[1]}:${page.cursor}` };
+    return page;
+  }
+
+  async #historyChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
     // Between pages, keep Google's page token and the last fully examined record.
     // If the page token expires, that record is a durable place from which to continue.
     const [start, checkpoint, token] = cursor.split(":");
@@ -309,24 +369,13 @@ export class GmailDriver {
       page = await this.#api("GET", "/history?" + query, undefined, signal);
     } catch (error) {
       if (!(error instanceof GmailApiError)) throw error;
-      if (token && checkpoint && [400, 404].includes(error.status)) return this.inboxChanges(checkpoint, signal);
+      if (token && checkpoint && [400, 404].includes(error.status)) return this.#historyChanges(checkpoint, signal);
       if (error.status !== 404) throw error;
       return { cursor: await this.inboxCursor(signal), messages: [], more: false, reset: true };
     }
     const history = page.history ?? [];
     const ids = new Set(history.flatMap(change => (change.messagesAdded ?? []).map(added => added.message.id)));
-    const messages: InboxChanges["messages"] = [];
-    for (const id of ids) {
-      // A message can be expunged or archived between its addition and this read.
-      const path = "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,labelIds,payload/headers";
-      let mail: GmailMessage;
-      try { mail = await this.#api("GET", path, undefined, signal); }
-      catch (error) { if (error instanceof GmailApiError && error.status === 404) continue; throw error; }
-      if (mail.id !== id) throw new Error("Gmail 返回了不同的邮件。");
-      if (mail.labelIds?.includes("INBOX") && !mail.labelIds.includes("DRAFT")) {
-        messages.push({ id, from: headerOf(mail, "From"), subject: headerOf(mail, "Subject") });
-      }
-    }
+    const messages = await this.#inboxHeaders(ids, signal);
     const end = page.nextPageToken ? history.at(-1)?.id ?? checkpoint ?? start : page.historyId;
     if (typeof end !== "string" || !/^\d+$/u.test(end)) throw new Error("Gmail 没有返回下一次收件的进度。");
     const next = page.nextPageToken ? [start, end, encodeURIComponent(page.nextPageToken)].join(":") : end;

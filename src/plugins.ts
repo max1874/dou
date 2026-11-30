@@ -20,6 +20,7 @@ export type ConfigSchema = {
 
 export type PluginActionContext = {
   taskId: number;
+  requestedAt(part?: unknown): number;
   topic?: string;
   signal: AbortSignal;
   confirmedReply?: true;

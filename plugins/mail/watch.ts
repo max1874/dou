@@ -10,6 +10,7 @@ type Driver = GmailDriver | ImapDriver;
 type Subscription = { topic: string; account: string; mailbox: string; cursor: string; version: string };
 const connectionError = "暂时连不上邮箱。恢复连接后会继续检查。";
 const historyGap = "邮箱已无法提供上次断开后的完整记录。这段时间可能有遗漏。";
+const sameSecond = "邮箱的收件时间只精确到秒，和订阅请求同一秒、无法确定先后的邮件已略过。";
 
 function identity({ account }: Driver) {
   return JSON.stringify([account.provider, account.email.toLowerCase(),
@@ -38,7 +39,7 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
           id INTEGER PRIMARY KEY, topic TEXT NOT NULL, mailbox TEXT NOT NULL, source TEXT NOT NULL,
           at TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, UNIQUE (topic, mailbox, source)
         );
-        CREATE INDEX IF NOT EXISTS channel_messages ON messages (topic, id);
+        CREATE INDEX IF NOT EXISTS channel_arrivals ON messages (topic, at, id);
       `);
     } catch (error) { connection.close(); throw error; }
     db = connection;
@@ -60,8 +61,9 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
     const topic = requireTopic(query.get("topic"));
     const before = query.get("before");
     if (before !== null && !/^[1-9]\d{0,15}$/u.test(before)) throw new Error("无法读取这页邮件提醒。");
+    const earlier = before ? "AND (at, id) < (SELECT at, id FROM messages WHERE topic=? AND id=?)" : "";
     const messages = db?.prepare(`SELECT CAST(id AS TEXT) AS id, at, sender AS "from", subject FROM messages
-      WHERE topic=? AND id < ? ORDER BY messages.id DESC LIMIT 101`).all(topic, before ?? Number.MAX_SAFE_INTEGER) ?? [];
+      WHERE topic=? ${earlier} ORDER BY at DESC, messages.id DESC LIMIT 101`).all(topic, ...(before ? [topic, before] : [])) ?? [];
     const more = messages.length > 100;
     if (more) messages.pop();
     return { subscriptions: subscriptions(topic), messages, ...(more ? { next: messages.at(-1)!.id } : {}) };
@@ -81,7 +83,7 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let polling = false;
 
-  async function poll(row: Subscription) {
+  async function poll(row: Subscription, starting = false) {
     const store = database();
     const matches = " WHERE topic=? AND account=? AND version=? AND active=1";
     const keys = [row.topic, row.account, row.version];
@@ -91,24 +93,24 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
       store.prepare("DELETE FROM messages WHERE topic=?").run(row.topic);
       return;
     }
-    if (!driver) return;
+    if (!driver || [...requests].some(r => r.topic === row.topic && r.account === row.account && !r.controller.signal.aborted)) return;
     let cursor = row.cursor;
     const current = request(row.topic, row.account);
     try {
       // Bound each turn so a large backlog doesn't hold up the next check of other accounts.
-      for (let page = 0; page < 10; page++) {
-        const result = await driver.inboxChanges(cursor, AbortSignal.any([current.signal, AbortSignal.timeout(60_000)]));
+      for (let page = 0; page < (starting ? 1 : 10); page++) {
+        const result = await driver.inboxChanges(cursor, AbortSignal.any([current.signal, AbortSignal.timeout(starting ? 3_000 : 60_000)]));
         if (current.signal.aborted || !hasTopic(row.topic)) return;
         store.exec("BEGIN IMMEDIATE");
         try {
           // A pause or a new baseline while awaiting the provider invalidates this whole page.
           const updated = store.prepare("UPDATE subscriptions SET cursor=?, status=NULL, gap=coalesce(?,gap)" + matches + " AND cursor=?")
-            .run(result.cursor, result.reset ? historyGap : null, ...keys, cursor);
+            .run(result.cursor, result.reset ? historyGap : result.uncertainStart ? sameSecond : null, ...keys, cursor);
           if (updated.changes) {
             const insert = store.prepare(`INSERT INTO messages (topic,mailbox,source,at,sender,subject) VALUES (?,?,?,?,?,?)
               ON CONFLICT (topic,mailbox,source) DO NOTHING`);
-            const at = new Date().toISOString();
-            for (const m of result.messages) insert.run(row.topic, row.mailbox, m.id, at, m.from, m.subject);
+            const checkedAt = Date.now();
+            for (const m of result.messages) insert.run(row.topic, row.mailbox, m.id, new Date(m.at ?? checkedAt).toISOString(), m.from, m.subject);
           }
           store.exec("COMMIT");
           if (!updated.changes || !result.more) return;
@@ -127,7 +129,7 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
       polling = true;
       try {
         const active = database().prepare("SELECT * FROM subscriptions WHERE active=1").all() as Subscription[];
-        await Promise.all(active.map(poll));
+        await Promise.all(active.map(row => poll(row)));
       } catch { console.error("Dou could not update mail subscriptions."); }
       finally { polling = false; schedule(); }
     }, cadence);
@@ -135,8 +137,8 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
   }
 
   ctx.action("watch", {
-    description: "Manage new inbox mail in this channel. Start only for a mailbox the user named. Pause this channel on request (all its mailboxes when none is named). Resume from now. List returns subscriptions only.",
-    usage: "dou-tool mail watch --mode start|pause|resume|list [--account <alias or email>]",
+    description: "Manage new inbox mail in this channel. Start only for a mailbox the user named. For joined messages use the first part that made both the request and mailbox clear. Pause this channel on request (all its mailboxes when none is named). Resume from now. List returns subscriptions only.",
+    usage: "dou-tool mail watch --mode start|pause|resume|list [--account <alias or email>] [--request-part <message number>]",
     async execute(args, call) {
       const topic = requireTopic(call.topic);
       const mode = args.mode;
@@ -161,24 +163,21 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>,
       const mailbox = identity(driver);
       const previous = db?.prepare("SELECT mailbox, active FROM subscriptions WHERE topic=? AND account=?").get(topic, account);
       if (!previous?.active || mailbox !== previous.mailbox) {
-        if ([...requests].some(r => r.topic === topic && r.account === account && !r.controller.signal.aborted)) {
-          throw new Error("这个邮箱的提醒正在设置中。");
-        }
-        const current = request(topic, account);
-        try {
-          const signal = AbortSignal.any([current.signal, call.signal, AbortSignal.timeout(60_000)]);
-          const cursor = await driver.inboxCursor(signal).catch(() => {
-            throw new Error("没能连接这个邮箱，提醒还没有开启。请检查邮箱授权后再试。");
-          });
-          signal.throwIfAborted();
-          requireTopic(topic);
-          call.recordSideEffect(`开启 ${driver.account.email} 的频道邮件提醒`);
-          database().prepare(`INSERT OR REPLACE INTO subscriptions (topic, account, mailbox, cursor, version, active)
-            VALUES (?,?,?,?,?,1)`).run(topic, account, mailbox, cursor, randomUUID());
-          schedule();
-        } finally { current.finish(); }
+        const row = { topic, account, mailbox, cursor: `since:${call.requestedAt(args["request-part"])}`, version: randomUUID() };
+        call.recordSideEffect(`开启 ${driver.account.email} 的频道邮件提醒`);
+        database().prepare(`INSERT OR REPLACE INTO subscriptions (topic, account, mailbox, cursor, version, active, status)
+          VALUES (?,?,?,?,?,1,?)`).run(topic, account, mailbox, row.cursor, row.version, "正在连接邮箱。");
+        schedule();
+        // The request survives an unavailable provider or a restart before its first reply.
+        await poll(row, true);
       }
-      call.present(`会在这个频道提醒你 ${driver.account.email} 的新邮件，只显示发件人和主题。`);
+      call.signal.throwIfAborted();
+      lifetime.signal.throwIfAborted();
+      const sub = database().prepare("SELECT active, cursor FROM subscriptions WHERE topic=? AND account=?").get(requireTopic(topic), account);
+      if (!sub?.active) call.present(`这个频道里 ${driver.account.email} 的新邮件提醒已暂停。`);
+      else if (/^since:\d+$/u.test(String(sub.cursor))) {
+        call.present(`已记下要在这里关注 ${driver.account.email}。连上邮箱后，会补查从你指定它起收到的来信。`);
+      } else call.present(`会在这个频道提醒你 ${driver.account.email} 的新邮件，只显示发件人和主题。`);
       return { subscriptions: subscriptions(topic) };
     },
   });

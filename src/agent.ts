@@ -126,6 +126,8 @@ export type Task = {
   // When the message arrived, in ms since the epoch.
   at: number;
   prompt: string;
+  // Offsets into prompt preserve the individual messages when several inputs become one task.
+  additions?: { at: number; offset: number }[];
   // The images sent with the message, by their names in the image store.
   images?: string[];
   // The files sent with it, kept in the inbox, where the model reads them.
@@ -345,7 +347,7 @@ export class Agent {
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
       const joinedFiles = files.length && dayOf(at) !== dayOf(current.at)
         ? files.map(file => file.source ? file : { ...file, source: { at } }) : files;
-      return this.#join(current, asked({ prompt, quote }), origin, images, joinedFiles);
+      return this.#join(current, asked({ prompt, quote }), origin, images, joinedFiles, at);
     }
     const task: Task = { id: ++this.#store.value.nextID, at, prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
@@ -361,7 +363,8 @@ export class Agent {
     return task;
   }
 
-  #join(task: Task, prompt: string, origin: string | undefined, images: string[], files: SavedFile[]) {
+  #join(task: Task, prompt: string, origin: string | undefined, images: string[], files: SavedFile[], at: number) {
+    (task.additions ??= []).push({ at, offset: task.prompt.length + 1 });
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
     if (files.length) task.files = [...task.files ?? [], ...files];
@@ -668,6 +671,17 @@ export class Agent {
     this.#events.changed(task);
     return this.#plugins.invoke(plugin, action, args, {
       taskId: task.id, topic: task.topic, signal, ...mode === "confirmed" ? { confirmedReply: true as const } : {},
+      requestedAt: part => {
+        const inputs = [{ at: task.at, offset: 0 }, ...task.additions ?? []];
+        if (part === undefined && inputs.length === 1) return task.at;
+        const index = /^[1-9]\d*$/u.test(String(part)) ? Number(part) - 1 : -1;
+        if (Number.isInteger(index) && inputs[index]) return inputs[index].at;
+        const numbered = inputs.map(({ offset }, i) => {
+          const next = inputs[i + 1];
+          return `${i + 1}. ${task.prompt.slice(offset, next ? next.offset - 1 : undefined)}`;
+        });
+        throw new Error("请用 --request-part 指定用户明确提出这项操作的那条消息。\n" + numbered.join("\n"));
+      },
       present: (text, onPresent) => {
         (run.presentations ??= []).push({ text, onPresent });
       },

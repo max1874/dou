@@ -268,7 +268,8 @@ async function examineInbox(client: ImapClient) {
   const validity = /\[UIDVALIDITY ([1-9]\d*)\]/iu.exec(response)?.[1];
   const next = Number(/\[UIDNEXT (\d+)\]/iu.exec(response)?.[1]);
   if (!validity || !Number.isSafeInteger(next) || next <= 0) throw new Error("IMAP 没有返回收件箱的 UIDVALIDITY 和 UIDNEXT。");
-  return { validity, next };
+  const exists = Number(/^\* (\d+) EXISTS$/imu.exec(response)?.[1]);
+  return { validity, next, exists };
 }
 
 // IMAP4rev1 returns SEARCH; rev2 can return compact UID ranges in ESEARCH instead.
@@ -289,6 +290,26 @@ function firstInboxUids(lines: string[], first: number, end: number) {
     if (uids.size === 21) break;
   }
   return [...uids];
+}
+
+// A plain SEARCH can send every matching UID in one line. Keep each initial search bounded;
+// on large mailboxes ESEARCH MIN skips old UIDs without enumerating years of messages.
+async function initialInboxWindow(client: ImapClient, first: number, end: number, exists: number, since: number) {
+  const window = 4096;
+  // SEARCH SINCE ignores the stored timezone. An arrival since the instant may still have yesterday's local date.
+  const date = new Date(since - 86_400_000).toUTCString().slice(5, 16).replaceAll(" ", "-");
+  const filter = ` SINCE ${date}`;
+  if (end - first <= window || exists <= window) return { first, end, filter };
+  const capabilities = (await client.command("CAPABILITY")).lines.join(" ");
+  if (/\b(?:ESEARCH|IMAP4rev2)\b/iu.test(capabilities)) {
+    const { lines } = await client.command(`UID SEARCH RETURN (MIN) UID ${first}:${end - 1}${filter}`);
+    const result = lines.find(line => /^\* ESEARCH\b.*\bUID\b/iu.test(line));
+    if (!result) throw new Error("IMAP 没有返回收件箱的搜索结果。");
+    const min = Number(/\bMIN (\d+)\b/iu.exec(result)?.[1] ?? end);
+    if (min < first || min > end) throw new Error("IMAP 返回了范围外的邮件。");
+    first = min;
+  }
+  return { first, end: Math.min(first + window, end), filter };
 }
 
 export class ImapDriver {
@@ -355,30 +376,52 @@ export class ImapDriver {
     }, signal);
   }
 
+  async inboxStart(since: number, signal = AbortSignal.timeout(60_000)): Promise<string> {
+    if (!Number.isSafeInteger(since) || since < 0 || !Number.isFinite(new Date(since).getTime())) throw new Error("无法读取开始提醒的时间。");
+    // Freeze UIDNEXT before acknowledging the watch. Later UIDs do not need a second-precision date comparison.
+    return `${await this.inboxCursor(signal)}:${since}:1`;
+  }
+
   async inboxChanges(cursor: string, signal = AbortSignal.timeout(60_000)): Promise<InboxChanges> {
-    const position = /^([1-9]\d*):([1-9]\d*)$/u.exec(cursor);
+    const pending = /^since:(\d+)$/u.exec(cursor);
+    if (pending) return { cursor: await this.inboxStart(Number(pending[1]), signal), messages: [], more: true };
+    // Live: validity:next. Initial scan: validity:frozenNext:requestTime:firstUnscanned.
+    const position = /^([1-9]\d*):([1-9]\d*)(?::(\d+):([1-9]\d*))?$/u.exec(cursor);
     if (!position) throw new Error("IMAP 的收件进度无法读取。");
-    const first = Number(position[2]);
+    const since = position[3] === undefined ? undefined : Number(position[3]);
+    const first = Number(position[4] ?? position[2]);
     return this.#withImap(async client => {
-      const { validity, next } = await examineInbox(client);
-      const checkpoint = `${validity}:${next}`;
-      if (position[1] !== validity) return { cursor: checkpoint, messages: [], more: false, reset: true };
-      if (first > next) throw new Error("IMAP 的收件进度早于上次记录。");
-      if (first === next) return { cursor, messages: [], more: false };
+      const { validity, next, exists } = await examineInbox(client);
+      if (position[1] !== validity) return { cursor: `${validity}:${next}`, messages: [], more: false, reset: true };
+      const end = since === undefined ? next : Number(position[2]);
+      if (first > end || end > next) throw new Error("IMAP 的收件进度早于上次记录。");
+      const page = since !== undefined && first < end ? await initialInboxWindow(client, first, end, exists, since) : { first, end, filter: "" };
       // Use a fixed upper bound: in IMAP a range ending in * can include the last OLD message.
-      const result = await client.command(`UID SEARCH UID ${first}:${next - 1}`);
-      const uids = firstInboxUids(result.lines, first, next);
+      const uids = page.first < page.end ? firstInboxUids(
+        (await client.command(`UID SEARCH UID ${page.first}:${page.end - 1}${page.filter}`)).lines, page.first, page.end,
+      ) : [];
       const messages: InboxChanges["messages"] = [];
+      let uncertainStart = false;
       for (const uid of uids.slice(0, 20)) {
-        const fetched = await client.command(`UID FETCH ${uid} (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`);
+        const fetched = await client.command(`UID FETCH ${uid} (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`);
         const header = fetched.literals[0];
         if (!header) continue; // Expunged after SEARCH.
-        if (!new RegExp(`\\bUID ${uid}\\b`, "iu").test(fetched.lines.join(" "))) throw new Error("IMAP 返回了不同的邮件。");
+        const attrs = fetched.lines.join(" ");
+        if (!new RegExp(`\\bUID ${uid}\\b`, "iu").test(attrs)) throw new Error("IMAP 返回了不同的邮件。");
+        const at = Date.parse(/\bINTERNALDATE "([\d A-Za-z:+-]+)"/iu.exec(attrs)?.[1] ?? "");
+        if (since !== undefined) {
+          if (!Number.isFinite(at)) throw new Error("IMAP 没有返回有效的收信时间。");
+          if (at < since) {
+            if (since - at < 1000) uncertainStart = true;
+            continue;
+          }
+        }
         const { from, subject } = parseMimeMessage(header.toString("utf8") + "\r\n\r\n");
-        messages.push({ id: `${validity}:${uid}`, from, subject });
+        messages.push({ id: `${validity}:${uid}`, from, subject, ...(Number.isFinite(at) && { at }) });
       }
-      const more = uids.length > 20;
-      return { cursor: more ? `${validity}:${uids[19]! + 1}` : checkpoint, messages, more };
+      const resume = uids.length > 20 ? uids[19]! + 1 : page.end;
+      const prefix = since !== undefined && resume < end ? `${validity}:${end}:${since}` : validity;
+      return { cursor: `${prefix}:${resume}`, messages, more: resume < next, ...(uncertainStart && { uncertainStart: true }) };
     }, signal);
   }
 
