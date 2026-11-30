@@ -52,7 +52,7 @@ node_dist() {
     fi
 }
 
-nodes=() hosts=() gits=() http=()
+nodes=() hosts=() gits=() http=() transcribers=()
 for arch in $ARCHS; do
     case "$arch" in
         arm64)  cpu=arm64; git_hash=a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79 ;;
@@ -77,6 +77,12 @@ for arch in $ARCHS; do
             -module-cache-path "$cache/swift-modules" "$repo/host/Dou.swift" "$repo/host/Supervisor.swift" -o "$host"
     fi
     hosts+=("$host")
+    transcriber="$cache/dou-transcribe-$arch-$MACOSX_DEPLOYMENT_TARGET-${XCODE_PRODUCT_BUILD_VERSION:-local}"
+    if [[ ! -f "$transcriber" || "$repo/host/Transcribe.swift" -nt "$transcriber" || "$0" -nt "$transcriber" ]]; then
+        xcrun --sdk macosx swiftc -O -target "$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET" \
+            -module-cache-path "$cache/swift-modules" "$repo/host/Transcribe.swift" -o "$transcriber"
+    fi
+    transcribers+=("$transcriber")
 done
 
 sign_helper() {
@@ -89,6 +95,7 @@ sign_helper() {
 }
 sign_helper dou-node "${nodes[@]}"
 sign_helper DouHost "${hosts[@]}"
+sign_helper dou-transcribe "${transcribers[@]}"
 sign_helper git "${gits[@]}"
 sign_helper git-remote-http "${http[@]}"
 ln -sfn git-remote-http "$helpers/git-remote-https"
@@ -128,6 +135,7 @@ EOF
     chmod 755 "$core/bin/$cli"
 done
 ln -sfn ../../../Helpers/dou-node "$core/bin/node"
+ln -sfn ../../../Helpers/dou-transcribe "$core/bin/dou-transcribe"
 rsync -a --delete "$cache/$git_name/share/git-core/templates/" "$core/git-templates/"
 cat > "$core/bin/git" <<'EOF'
 #!/bin/sh

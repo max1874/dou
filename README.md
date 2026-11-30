@@ -89,6 +89,8 @@ For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-ho
 
 Feishu reaches the same Dou on the primary Mac. Dou accepts private messages from the users listed in `DOU_FEISHU_USERS`, including text, pictures and file attachments. A reaction acknowledges the message, and the result returns to Feishu in one reply. You can ask Dou to stop work in plain words. When the notes are a git clone with a remote, each task pulls committed updates and pushes its changes.
 
+Attach a recording as a file in the app or Feishu and ask Dou about it. For example, ask which meeting place the speaker finally chose and what your notes say about it. When the words are needed, the primary Mac transcribes the file with an installed Apple speech model. Mandarin is the default. You can name another language in the request. The configured language model receives the resulting text to answer your question.
+
 Existing launcher-based Feishu installations keep their settings when the desktop app takes over. The manual installation below uses a Feishu self-built app with the bot capability and the permissions `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Its launcher reads `~/.config/dou/<workspace-id>/env` (mode 600):
 
 ```sh

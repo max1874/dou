@@ -27,6 +27,7 @@ const readOnlyPrefixes = [
   /^cd(?:\s+[^;&|]+)?$/u,
   /^(?:ls|ll|pwd|whoami|uname|date|which|command\s+-v|type|echo|printf|cat|head|tail|wc|file|stat|du|df|env|printenv)\b/u,
   /^(?:\/usr\/bin\/)?textutil\s+-convert\s+txt\s+-stdout\b/u,
+  /^dou-transcribe(?:\s|$)/u,
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
   /^dou-tool\s+(?:cite|recall|schedule|digest|--help|-h)\b/u,
@@ -266,7 +267,7 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
 
 export const execToolDefinition: Tool = tool(
   "exec",
-  "Run a local CLI or shell command (such as dou-tool, lark-cli, gh, or read-only inspection commands). " +
+  "Run a local CLI or shell command (such as dou-tool, dou-transcribe for a received recording, lark-cli, or gh). " +
   "Use the dedicated read/locate/grep/write/edit tools for workspace files instead of shell redirection.",
   ["command", "purpose"],
   {

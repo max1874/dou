@@ -12,6 +12,7 @@ const textExts = new Set([
   ".py", ".go", ".rs", ".swift", ".sh", ".sql", ".css",
 ]);
 const textutilExts = new Set([".doc", ".docx", ".rtf", ".odt", ".webarchive"]);
+const audioExts = new Set([".aac", ".aif", ".aiff", ".amr", ".caf", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm"]);
 const maxInlineFileBytes = 5_500;
 
 export type SavedFile = {
@@ -169,6 +170,9 @@ export function attachments(files: readonly SavedFile[]): string {
     const { text: preview, truncated } = truncateUtf8(f.preview, perFileMax);
     const isTruncated = f.truncated || truncated;
     const meta = `（附件：${f.name}，${formatSize(f.size)}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
+    if (audioExts.has(extname(f.name).toLowerCase())) {
+      return meta + "\n（需要听录音时，用 exec 运行 dou-transcribe \"原文件路径\" [语言]，默认 zh-CN。每行是本机识别的一段，含起止秒数和转写。若输出被截断，可用 sed -n 分段读取。转写失败时说明原因。）";
+    }
     if (!preview) return meta + "\n（未能自动提取纯文本，可用 exec 工具按原文件路径检查内容。）";
     return `${meta}\n<attachment name="${f.name.replace(/"/gu, "'")}">\n${preview}${isTruncated ? "\n…（正文已截断，完整文本见上面的纯文本路径）" : ""}\n</attachment>`;
   }).join("\n\n");
