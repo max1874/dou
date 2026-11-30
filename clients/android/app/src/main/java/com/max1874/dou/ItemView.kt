@@ -74,8 +74,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** A note to show, at a line when one is cited. */
-data class NoteReference(val path: String, val line: Int? = null)
+/** Ordinary links keep their line. A citation also carries the wording saved with the answer. */
+data class NoteReference(val path: String, val line: Int? = null, val quote: String? = null) {
+    constructor(citation: Citation) : this(citation.path, citation.line, citation.quote)
+}
 
 /**
  * One entry of the conversation (`DESIGN.md`, "大刀阔斧"): what Max said in a bubble on the right, Dou's answer in a bubble
@@ -496,7 +498,7 @@ private fun QuoteCard(citation: Citation, open: (NoteReference) -> Unit, modifie
         modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Dou.colors.chip)
-            .clickable { open(NoteReference(citation.path, citation.line)) }
+            .clickable { open(NoteReference(citation)) }
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = "出处：${citation.path} 第 ${citation.line} 行：${citation.quote}" },
         verticalArrangement = Arrangement.spacedBy(6.dp),

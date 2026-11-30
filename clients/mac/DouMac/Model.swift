@@ -12,7 +12,7 @@ enum Section: Hashable {
 
 /// What the inspector shows.
 enum Focus: Hashable {
-    case note(path: String, line: Int?)
+    case note(NoteReference)
     case job(Schedule.Job.ID)
 }
 

@@ -99,7 +99,7 @@ struct JobInspector: View {
                 CossSeparator()
 
                 Button {
-                    model.inspect(.note(path: scheduleNote, line: job.line))
+                    model.inspect(.note(NoteReference(path: scheduleNote, line: job.line)))
                 } label: {
                     Text("在笔记里看 · \((scheduleNote as NSString).deletingPathExtension) · 第 \(job.line) 行")
                         .douFont(12)

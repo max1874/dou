@@ -12,7 +12,9 @@ struct TasksView: View {
                 Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
             }
             ForEach(conversation.tasks) { item in
-                NavigationLink(value: item.id) {
+                NavigationLink {
+                    if let current = conversation.items.first(where: { $0.id == item.id }) { TaskView(item: current) }
+                } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.prompt).lineLimit(2)
@@ -41,10 +43,6 @@ struct TasksView: View {
         }
         .navigationTitle("后台任务")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: Item.ID.self) { id in
-            if let item = conversation.items.first(where: { $0.id == id }) { TaskView(item: item) }
-        }
-        .navigationDestination(for: NoteReference.self) { NoteView(reference: $0) }
     }
 }
 
@@ -76,7 +74,7 @@ private struct TaskView: View {
             if !item.changes.isEmpty {
                 Section {
                     ForEach(item.changes, id: \.self) { path in
-                        NavigationLink(path, value: NoteReference(path: path))
+                        NavigationLink(path) { NoteView(reference: NoteReference(path: path)) }
                     }
                 } header: {
                     Text("改了的笔记")
@@ -84,8 +82,10 @@ private struct TaskView: View {
             }
             if !item.citations.isEmpty {
                 Section("出处") {
-                    ForEach(item.citations) { citation in
-                        NavigationLink(value: NoteReference(path: citation.path, line: citation.line)) {
+                    ForEach(item.citations, id: \.self) { citation in
+                        NavigationLink {
+                            NoteView(reference: NoteReference(citation))
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(Markdown.plainSummary(citation.quote)).font(.subheadline).lineLimit(3)
                                 Text("来自你的笔记 · \(citation.path.noteName) · 第 \(citation.line) 行").font(.footnote).foregroundStyle(.secondary)

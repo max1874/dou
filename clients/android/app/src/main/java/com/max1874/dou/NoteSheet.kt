@@ -40,6 +40,24 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private sealed interface NoteReading {
+    data class Current(val lines: List<String>, val line: Int?, val mismatch: String? = null) : NoteReading
+    data class Unavailable(val reason: String) : NoteReading
+}
+
+private fun NoteReference.resolve(text: String): NoteReading.Current {
+    val lines = text.split("\n")
+    val words = quote ?: return NoteReading.Current(lines, line)
+    // Match the original Markdown, using the same case-sensitive, single-line rule as dou-tool cite.
+    var found: Int? = null
+    for ((index, source) in lines.withIndex()) {
+        if (words.isEmpty() || !source.contains(words)) continue
+        if (found != null) return NoteReading.Current(lines, null, "现在的笔记里有多行包含这句话。")
+        found = index + 1
+    }
+    return if (found == null) NoteReading.Current(lines, null, "现在的笔记里找不到这句话了。") else NoteReading.Current(lines, found)
+}
+
 /**
  * A whole note with line numbers, over whatever screen opened it, scrolled to the line an answer drew on, which carries the
  * same highlighter mark as in the conversation. Lines show as they read, not as they are typed.
@@ -49,27 +67,39 @@ import kotlinx.coroutines.launch
 fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var lines by remember(reference) { mutableStateOf<List<String>?>(null) }
-    var error by remember(reference) { mutableStateOf<String?>(null) }
+    var lastRead by remember { mutableStateOf<NoteReading.Current?>(null) }
+    var reading by remember(client) { mutableStateOf<NoteReading?>(null) }
+    val current = reading as? NoteReading.Current
+    val error = (reading as? NoteReading.Unavailable)?.reason
+    val shown = current ?: lastRead?.takeIf { error == null }
+    val quoteStatus = if (current != null) current.mismatch else error ?:
+        if (client == null) "还没连上 Dou，暂时无法核对现在的笔记。" else "正在核对现在的笔记…"
     val list = rememberLazyListState()
 
     LaunchedEffect(reference, client) {
         client ?: return@LaunchedEffect
         try {
-            lines = client.note(reference.path).split("\n")
+            val loaded = reference.resolve(client.note(reference.path))
+            lastRead = loaded
+            reading = loaded
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            error = failure.reason()
+            reading = NoteReading.Unavailable(if (reference.quote != null) "暂时打不开这条笔记。" else failure.reason())
         }
     }
-    LaunchedEffect(lines) {
-        val index = (reference.line ?: return@LaunchedEffect) - 1
-        if (index !in lines.orEmpty().indices) return@LaunchedEffect
+    LaunchedEffect(current, shown) {
+        if (reference.quote != null && quoteStatus != null) {
+            list.scrollToItem(0)
+            return@LaunchedEffect
+        }
+        val index = (current?.line ?: return@LaunchedEffect) - 1
+        if (index !in current.lines.indices) return@LaunchedEffect
         list.scrollToItem(index)
-        // scrollToItem puts the line at the top; centre it instead.
-        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
-        list.scrollBy(-(list.layoutInfo.viewportSize.height - item.size) / 2f)
+        val layout = list.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
+        val centred = layout.viewportStartOffset + (layout.viewportEndOffset - layout.viewportStartOffset - item.size).coerceAtLeast(0) / 2
+        list.scrollBy((item.offset - centred).toFloat())
     }
 
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
@@ -77,7 +107,11 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             Column(Modifier.weight(1f)) {
                 Text(reference.path.noteName, style = MaterialTheme.typography.titleMedium)
                 // The note's folder, if it is not at the top of ~/AI, and the cited line.
-                val subtitle = listOfNotNull(reference.path.folder.ifEmpty { null }, reference.line?.let { "第 $it 行" }).joinToString(" · ")
+                val line = if (reference.quote == null) reference.line else current?.line
+                val stale = if (reference.quote == null && current == null && shown != null) {
+                    if (client == null) "已离线 · 上次读取的笔记" else "上次读取的笔记 · 正在重新读取…"
+                } else null
+                val subtitle = listOfNotNull(reference.path.folder.ifEmpty { null }, line?.takeIf { stale == null }?.let { "第 $it 行" }, stale).joinToString(" · ")
                 if (subtitle.isNotEmpty()) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -87,19 +121,35 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             }
         }
         val missing = when {
+            reference.quote != null || shown != null -> null
             error != null -> "打不开这条笔记" to error
             // Reconnecting: say so, rather than spin with no reason.
             client == null -> "还没连上 Dou" to "连上就会打开。"
-            lines == null -> null to null
-            else -> null
+            else -> null to null
         }
         PlaceholderOver(missing) {
             SelectionContainer {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
-                    itemsIndexed(lines.orEmpty()) { index, line -> NoteLine(index + 1, line, cited = index + 1 == reference.line) }
+                    if (reference.quote != null && quoteStatus != null) item {
+                        SavedQuote(reference.quote, quoteStatus)
+                        if (shown != null) {
+                            Text(if (current == null) "上次读取的笔记" else "现在的笔记",
+                                Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    itemsIndexed(shown?.lines.orEmpty()) { index, line -> NoteLine(index + 1, line, cited = index + 1 == current?.line) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SavedQuote(quote: String, reason: String) {
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("当时引用的原文", style = MaterialTheme.typography.titleSmall)
+        Text(quote, style = MaterialTheme.typography.bodyLarge)
+        Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

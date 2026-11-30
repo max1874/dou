@@ -1,13 +1,6 @@
 import DouKit
 import SwiftUI
 
-/// A note to show, at a line when one is cited.
-struct NoteReference: Hashable, Identifiable {
-    var path: String
-    var line: Int?
-    var id: Self { self }
-}
-
 /// Screens pushed onto the conversation.
 enum Screen: Hashable {
     case schedule
@@ -254,7 +247,7 @@ struct ConversationView: View {
         case "account": sheet = .account
         case "note":
             if let citation = conversation.items.last(where: { !$0.citations.isEmpty })?.citations.first {
-                sheet = .note(NoteReference(path: citation.path, line: citation.line))
+                sheet = .note(NoteReference(citation))
             }
         default: break
         }

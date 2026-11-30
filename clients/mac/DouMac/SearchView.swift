@@ -218,6 +218,7 @@ private struct SearchResultRow: View {
                     .foregroundStyle(.sub)
                 }
             }
+            if !item.citations.isEmpty { Quotes(citations: item.citations) }
         }
         .padding(.vertical, 14)
     }

@@ -30,6 +30,8 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 
 An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, retryable, took, images, files }`.
 
+A citation records the path, line and exact quotation at the time of the answer. When someone opens it, the app looks for the quotation in the current note. It marks the line only if exactly one line contains those words, even if the line moved. If the wording changed, occurs on several lines, or the note cannot be opened, the reader shows the original quotation and explains why it could not locate one current line. Schedule entries still link directly to their numbered line.
+
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
 - `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message that was sent or a warning about the schedule note (entrance `schedule`), or what Dou found wrong on its own, such as notes changed and not committed (entrance `schedule` too, until the apps have a label for it), or a job paused, resumed or deleted from an app (entrance `app`).
 - `entrance` is where it came from: `app`, `feishu`, `terminal` or `schedule`.

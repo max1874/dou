@@ -380,7 +380,7 @@ private struct ChangeChips: View {
 
     var body: some View {
         ForEach(item.changes, id: \.self) { path in
-            Button { model.inspect(.note(path: path, line: nil)) } label: {
+            Button { model.inspect(.note(NoteReference(path: path))) } label: {
                 Label(undone ? "已撤销 \(name(path))" : name(path), systemImage: undone ? "arrow.uturn.backward" : "doc.text")
             }
             .buttonStyle(ChipStyle())
@@ -454,7 +454,7 @@ private struct SourcesPill: View {
 
 /// The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: the proof is the thing
 /// to read, not a file name. The first two show; the rest wait behind one chip. Clicking one opens the note at that line.
-private struct Quotes: View {
+struct Quotes: View {
     let citations: [Citation]
     @State private var showsAll = false
 
@@ -462,7 +462,7 @@ private struct Quotes: View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(shown) { QuoteCard(citation: $0).transition(.reveal) }
+            ForEach(shown, id: \.self) { QuoteCard(citation: $0).transition(.reveal) }
             if unique.count > 2 {
                 Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
                     .buttonStyle(ChipStyle())
@@ -480,7 +480,7 @@ private struct QuoteCard: View {
     var body: some View {
         let note = ((citation.path as NSString).lastPathComponent as NSString).deletingPathExtension
         let quote = Markdown.plainSummary(citation.quote)
-        Button { model.inspect(.note(path: citation.path, line: citation.line)) } label: {
+        Button { model.inspect(.note(NoteReference(citation))) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 if !quote.isEmpty {
                     Text(quote)

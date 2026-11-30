@@ -99,7 +99,7 @@ private struct CaptureModifier: ViewModifier {
                 model.inspect(.job(job.id))
             }
             if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
-                model.inspect(.note(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil))
+                model.inspect(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
             }
         }
         for _ in 0..<(environment["DOU_CAPTURE_OLDER"].flatMap(Int.init) ?? 0) {

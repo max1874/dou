@@ -43,14 +43,14 @@ struct Inspector: View {
 
     /// The folder a note is in, beside its name.
     private var detail: String? {
-        guard case .note(let path, _) = model.focus else { return nil }
-        let folder = (path as NSString).deletingLastPathComponent
+        guard case .note(let reference) = model.focus else { return nil }
+        let folder = (reference.path as NSString).deletingLastPathComponent
         return folder.isEmpty ? nil : folder
     }
 
     private var title: String {
         switch model.focus {
-        case .note(let path, _): ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        case .note(let reference): ((reference.path as NSString).lastPathComponent as NSString).deletingPathExtension
         case .job: "定时任务"
         case nil: ""
         }
@@ -58,8 +58,8 @@ struct Inspector: View {
 
     @ViewBuilder private var content: some View {
         switch model.focus {
-        case .note(let path, let line):
-            NoteInspector(path: path, line: line).id(model.inspection)
+        case .note(let reference):
+            NoteInspector(reference: reference).id(model.inspection)
         case .job(let key):
             if let job = model.conversation.schedule?.jobs.first(where: { $0.id == key }) {
                 JobInspector(job: job, sends: model.conversation.schedule?.sends ?? false)

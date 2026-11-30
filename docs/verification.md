@@ -35,6 +35,8 @@ For a change on the main user path, exercise the actual command or client using 
 
 A controlled model can hold a task open to verify ordering, isolation, and recovery. It cannot establish real model routing or answer quality. Use a real provider run for a change that affects those outcomes. Use isolated state and known identities for boundary checks.
 
+For V2 and V18, open the source from the original answer after the note changes. On December 1, inserting three lines above a quoted meeting point left both the Mac and iPhone apps marking a sentence about a shop at line 3. The meeting point was now on line 6. Open the source from the conversation and from history. A single current line containing the exact saved words should be marked, even if those words occur twice on that line. Replace the wording or repeat it on two lines, including the old line. The reader should show the original quotation alongside the updated note, with no line marked. If the file cannot be opened, the original quote should still be readable. Disconnect with the note open, then reconnect after an edit. Check which text the reader identifies as the last copy and which line, if any, it marks after reloading. A schedule link that specifies only a line must still open that line.
+
 For conversation photos, open a visible thumbnail in the Mac, iPhone and Android apps. Zoom in on a detail, return to fit, and dismiss the viewer. The detail must grow, the same conversation and draft must remain, and viewing the picture must send nothing. On Mac also check Escape, the close button and a click beside the picture.
 
 ## Before changing how Dou answers or records

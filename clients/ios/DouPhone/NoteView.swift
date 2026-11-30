@@ -6,60 +6,17 @@ import SwiftUI
 struct NoteView: View {
     let reference: NoteReference
     @Environment(Conversation.self) private var conversation
-    @State private var lines: [Substring]?
-    @State private var error: String?
-    @State private var position: Int?
     @ScaledMetric(relativeTo: .caption) private var numberWidth = 24
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(zip(1..., lines ?? [])), id: \.0) { number, line in
-                    row(number: number, line: line)
-                }
-            }
-            .scrollTargetLayout()
-            .padding(.vertical, 8)
-            .textSelection(.enabled)
-        }
-        .scrollPosition(id: $position, anchor: .center)
-        .overlay {
-            Group {
-                switch placeholder {
-                case .offline:
-                    ContentUnavailableView("还没连上 Dou", systemImage: "wifi.slash", description: Text("连上就会打开。"))
-                case .loading: ProgressView()
-                case .failed(let error):
-                    ContentUnavailableView("打不开这条笔记", systemImage: "doc.questionmark", description: Text(error))
-                case nil: EmptyView()
-                }
-            }
-            .motion(.presence, value: placeholder)
-        }
-        .navigationTitle(reference.path.noteName)
-        .navigationSubtitle(subtitle)
-        .navigationBarTitleDisplayMode(.inline)
-        // Opened while Dou is out of reach, the note loads by itself once the connection is back.
-        .task(id: conversation.connection == .online) { await load() }
+        NoteReader(reference, conversation: conversation, row: row)
+            .id(reference)
+            .navigationTitle(reference.path.noteName)
+            .navigationBarTitleDisplayMode(.inline)
     }
 
-    private enum Placeholder: Equatable { case offline, loading, failed(String) }
-
-    private var placeholder: Placeholder? {
-        if lines != nil { return nil }
-        if let error { return .failed(error) }
-        return conversation.connection == .online ? .loading : .offline
-    }
-
-    /// The note's folder, if it is not at the top of `~/AI`, and the cited line.
-    private var subtitle: String {
-        let folder = (reference.path as NSString).deletingLastPathComponent
-        return [folder.isEmpty ? nil : folder, reference.line.map { "第 \($0) 行" }].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func row(number: Int, line: Substring) -> some View {
-        let cited = number == reference.line
-        let shown = Markdown.noteLine(String(line))
+    private func row(number: Int, line: String, cited: Bool) -> some View {
+        let shown = Markdown.noteLine(line)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(number)")
                 .font(.caption.monospacedDigit())
@@ -84,16 +41,5 @@ struct NoteView: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(cited ? "引用的第 \(number) 行：\(line)" : "第 \(number) 行：\(line)")
-    }
-
-    private func load() async {
-        guard lines == nil, conversation.connection == .online, let client = conversation.client else { return }
-        do {
-            lines = try await client.note(reference.path).text.split(separator: "\n", omittingEmptySubsequences: false)
-            error = nil
-            position = reference.line
-        } catch {
-            self.error = error.localizedDescription
-        }
     }
 }

@@ -484,8 +484,8 @@ private struct Quotes: View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(shown) { citation in
-                QuoteCard(citation: citation) { open(NoteReference(path: citation.path, line: citation.line)) }
+            ForEach(shown, id: \.self) { citation in
+                QuoteCard(citation: citation) { open(NoteReference(citation)) }
                     .transition(.reveal)
             }
             if unique.count > 2 {
