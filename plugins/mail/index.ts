@@ -93,7 +93,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
 
     const drafts = new Drafts(join(ctx.dataDir, "pending-drafts.json"));
     const activeAuthSessions = new Set<() => void>();
-    ctx.matchReply((text, at, previous) => drafts.match(text, at, previous));
+    ctx.matchReply(drafts.match.bind(drafts));
     ctx.effect(() => {
       for (const close of activeAuthSessions) close();
       activeAuthSessions.clear();

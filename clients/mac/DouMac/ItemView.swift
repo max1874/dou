@@ -298,7 +298,7 @@ private struct Answer: View {
                 if item.retryable && !retried {
                     Button("再试一次") {
                         retried = true
-                        Task { if !(await model.send(item.prompt, topic: item.topic)) { retried = false } }
+                        Task { if !(await model.retry(item)) { retried = false } }
                     }
                     .buttonStyle(ChipStyle())
                 }

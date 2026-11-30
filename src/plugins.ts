@@ -28,7 +28,8 @@ export type PluginActionContext = {
 };
 
 type ReplyAction = { action: string; args: Record<string, unknown>; receipt?: string };
-type ReplyMatcher = (text: string, at: number, previousReply?: string) => ReplyAction | undefined;
+export type LegacyReply = { preview?: string };
+type ReplyMatcher = (text: string, at: number, previousReply?: string, legacy?: LegacyReply) => ReplyAction | undefined;
 export type PluginReply = ReplyAction & { plugin: string };
 
 export type PluginActionSpec = {
@@ -331,10 +332,10 @@ export class PluginHost {
     }
   }
 
-  matchReply(text: string, at: number, previousReply?: string): PluginReply | undefined {
+  matchReply(...args: Parameters<ReplyMatcher>): PluginReply | undefined {
     for (const [plugin, entry] of this.#mounted) {
       if (entry.status !== "active") continue;
-      const reply = entry.matchReply?.(text, at, previousReply);
+      const reply = entry.matchReply?.(...args);
       if (reply) return { ...reply, plugin };
     }
   }

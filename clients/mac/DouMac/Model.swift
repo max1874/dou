@@ -220,11 +220,10 @@ final class Model {
         inspection += 1
     }
 
-    /// Sends a message to Dou (a retry goes back to the 频道 its task was in); returns false on failure so the composer keeps
-    /// the text and attachments.
-    func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async -> Bool {
+    /// Returns false on failure so the composer keeps the text and attachments.
+    func send(_ text: String, attachments: [Attachment] = []) async -> Bool {
         do {
-            _ = try await conversation.send(text, attachments: attachments, topic: topic)
+            _ = try await conversation.send(text, attachments: attachments)
             return true
         } catch {
             fail(error)
@@ -234,6 +233,11 @@ final class Model {
 
     func stop(_ item: Item) async {
         do { try await conversation.stop(item) } catch { fail(error) }
+    }
+
+    func retry(_ item: Item) async -> Bool {
+        do { try await conversation.retry(item); return true }
+        catch { fail(error); return false }
     }
 
     func undo(_ item: Item) async {

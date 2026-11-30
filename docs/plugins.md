@@ -63,6 +63,8 @@ Active plugins appear in a concise system-prompt block listing each plugin's `do
 
 Before submission, the mail plugin reserves the approved version on disk. Gmail receives the approved MIME content along with its draft ID. SMTP uses the approved addresses and body and treats the server’s final acceptance of the message as its receipt. A missing receipt leaves the outcome uncertain across restarts. Repeating the confirmation reports what is known and makes no second submission. A definite rejection can be reviewed and approved anew. Drafts saved by older versions receive a complete preview before they can be sent. [Gmail draft sending](https://developers.google.com/workspace/gmail/api/guides/drafts#send_drafts)
 
+The main app lets you answer a question from a channel in the same conversation. If another question or a reminder follows the draft, a short “好” answers that exchange. On Feishu the owner can use a short reply immediately after Feishu accepts the complete preview in their DM. A terminal can do the same after showing the preview on that connection. App versions that cannot identify the preceding item show the draft with a version number. Reply with the displayed “发送编号 …” or “取消编号 …” to act on that version.
+
 ### New mail in a channel
 
 On the Mac open **插件 → 邮件 → 新邮件提醒**. On a phone open Dou's profile and choose **新邮件提醒**. Choose or create a channel, then tell Dou which connected mailbox to watch. For example, “留意 hello@example.com 的新邮件，有来信就在这里提醒我。” To pause every mailbox in that channel, say “先暂停这个频道的邮件提醒”. Name the address to pause just one. Starting it again begins with new arrivals from that moment.

@@ -145,7 +145,9 @@ public final class Conversation {
     @discardableResult
     public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        return try await client.send(text, attachments: attachments, topic: topic).reply
+        let last = items.last { topic == nil || ($0.topic == topic && $0.kind == .task) }
+        let after = last.flatMap { $0.kind == .task && !$0.isActive ? $0.id : nil } ?? ""
+        return try await client.send(text, attachments: attachments, topic: topic, after: after).reply
     }
 
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {
@@ -223,6 +225,12 @@ public final class Conversation {
         guard let task = item.task else { return }
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         _ = try await client.stop(task: task)
+    }
+
+    public func retry(_ item: Item) async throws {
+        guard let task = item.task else { return }
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        _ = try await client.retry(task: task)
     }
 
     public func undo(_ item: Item) async throws {

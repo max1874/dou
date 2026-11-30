@@ -86,7 +86,7 @@ fun ConversationScreen(conversation: Conversation, screens: Screens, open: (Note
                     conversation,
                     screens,
                     { item, failed -> feedback.run(failed) { conversation.undo(item) } },
-                    { item, failed -> feedback.run(failed) { conversation.send(item.prompt, item.topic) } },
+                    { item, failed -> feedback.run(failed) { conversation.retry(item) } },
                     open,
                 )
                 Crossfade(conversation.connection.takeIf { conversation.items.isEmpty() }, animationSpec = Motion.PRESENCE.spec(), label = "empty") { connection ->

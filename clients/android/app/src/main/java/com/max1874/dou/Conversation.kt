@@ -175,7 +175,9 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     }
 
     suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()) {
-        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic, attachments)
+        val last = items.lastOrNull { topic == null || (it.topic == topic && it.kind == Item.Kind.TASK) }
+        val after = last?.takeIf { it.kind == Item.Kind.TASK && !it.isActive }?.id.orEmpty()
+        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic, attachments, after)
     }
 
     /**
@@ -212,6 +214,11 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     suspend fun stop(item: Item) {
         val task = item.task ?: return
         (client ?: throw DouError("还没连上 Dou。")).stop(task)
+    }
+
+    suspend fun retry(item: Item) {
+        val task = item.task ?: return
+        sent = (client ?: throw DouError("还没连上 Dou。")).retry(task)
     }
 
     /** The card updates from the item event that follows. */

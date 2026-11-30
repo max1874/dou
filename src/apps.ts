@@ -13,9 +13,10 @@ import { StateError } from "./state.ts";
 export type Routes = {
   snapshot(): unknown;
   history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
-  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string): Promise<unknown>;
+  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string, after?: string): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
+  retry(task: number): unknown;
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
@@ -68,7 +69,7 @@ async function body(request: IncomingMessage) {
 async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>, local = false) {
   const { pathname, searchParams } = new URL(url, "http://dou");
   const route = `${method} ${pathname}`;
-  const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo)$/u.exec(route);
+  const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo|retry)$/u.exec(route);
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
   const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
@@ -119,16 +120,17 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
-    const { text = "", images = [], files = [], topic } = await body() ?? {};
+    const { text = "", images = [], files = [], topic, after } = await body() ?? {};
     const encoded = (data: unknown) => typeof data === "string" && base64.test(data);
     if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
-      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string")) {
-      throw new Error("send { text, images?, files?: [{ name, data }], topic? }");
+      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string") ||
+      (after !== undefined && typeof after !== "string")) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic?, after? }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")),
-      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic);
+      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic, after);
   }
-  if (task) return routes[task[2] as "stop" | "undo"](Number(task[1]));
+  if (task) return routes[task[2] as "stop" | "undo" | "retry"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
   throw new NotFound();
 }

@@ -242,6 +242,7 @@ private struct Answer: View {
     let open: (NoteReference) -> Void
     /// Sent again: the new attempt is its own message below, so the button goes away.
     @State private var retried = false
+    @State private var retryError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -287,10 +288,15 @@ private struct Answer: View {
                 if item.retryable && !retried {
                     Button("再试一次") {
                         retried = true
-                        Task { do { _ = try await conversation.send(item.prompt, topic: item.topic) } catch { retried = false } }
+                        retryError = nil
+                        Task {
+                            do { try await conversation.retry(item) }
+                            catch { retryError = error.localizedDescription; retried = false }
+                        }
                     }
                     .buttonStyle(ChipStyle())
                 }
+                if let retryError { Text(retryError).font(.dou(12.5)).foregroundStyle(Color.danger) }
             }
         }
     }

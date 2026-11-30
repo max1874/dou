@@ -75,13 +75,14 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
      * Sends a message with what was pasted or dropped beside it, pictures in `images` and anything else in `files`; it
      * becomes the task returned, whose progress arrives as events.
      */
-    suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()): Int =
+    suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList(), after: String? = null): Int =
         // Off the main thread: several megabytes of base64 are built, and the relay encrypts them before sending.
         withContext(Dispatchers.Default) {
             fun base64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
             val (pictures, files) = attachments.partition { it.preview != null }
             val body = JSONObject().put("text", text).apply {
                 if (topic != null) put("topic", topic)
+                if (after != null) put("after", after)
                 if (pictures.isNotEmpty()) put("images", JSONArray(pictures.map { base64(it.data) }))
                 if (files.isNotEmpty()) put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("data", base64(it.data)) }))
             }
@@ -89,6 +90,8 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
         }
 
     suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
+
+    suspend fun retry(task: Int) = transport.call("POST", "/v1/tasks/$task/retry").getInt("task")
 
     /** Reverts the task's commit with a new one. */
     suspend fun undo(task: Int) {

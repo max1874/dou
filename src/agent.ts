@@ -4,7 +4,7 @@ import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import type { Memory } from "./memory.ts";
-import type { PluginHost, PluginReply } from "./plugins.ts";
+import type { LegacyReply, PluginHost, PluginReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { Store, Topic } from "./state.ts";
@@ -22,6 +22,16 @@ const maxImages = 9;
 // Images from earlier turns the model still sees, so a question sent after its picture is about that picture.
 const recentImages = 4;
 const maxHistoryBytes = 24 << 10;
+function historyStart(turns: Turn[]) {
+  let bytes = 0;
+  let i = turns.length;
+  while (i > 0 && turns.length - i < 20) {
+    bytes += turns[i - 1]!.size;
+    if (bytes > maxHistoryBytes) break;
+    i--;
+  }
+  return i;
+}
 // A task still running after this long moves to the background, so the conversation is free again.
 // Tuned from 2026-11-21 traces where normal multi-tool turns finished in 35–45s; a new user message still backgrounds immediately.
 const backgroundAfter = 45_000;
@@ -169,6 +179,8 @@ export type Events = {
   finished(task: Task): void;
 };
 
+export type OwnerReply = { text: string; at: number; previous?: string; legacy?: LegacyReply };
+
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
 // after which a task in the conversation moves to the background.
 type Running = {
@@ -300,7 +312,7 @@ export class Agent {
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
   send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = [],
-    ownerReply?: { text: string; at: number }) {
+    ownerReply?: OwnerReply) {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
     const sentOnly = [images.length && `${images.length} 张图`, files.length && `${files.length} 个文件`].filter(Boolean).join("和 ");
     prompt = prompt.trim() || (sentOnly && `（发了 ${sentOnly}）`);
@@ -319,14 +331,8 @@ export class Agent {
     const current = this.#foreground;
     const mine = entrance({ origin }) !== "schedule";
     const at = Date.now();
-    const own = !origin || origin === "app" ? { text: prompt, at } : ownerReply;
-    let pluginReply: PluginReply | undefined;
-    if (own && !quote && !images.length && !files.length) {
-      const previous = this.#tasks.findLast(task => task.topic === cleanTopic);
-      const preview = previous?.presented && previous.at <= own.at &&
-        (previous.status === "已完成" || (previous.pluginReply && previous.status === "未完成")) ? previous.result : undefined;
-      pluginReply = this.#plugins?.matchReply(own.text, own.at, preview);
-    }
+    const pluginReply = ownerReply && !quote && !images.length && !files.length
+      ? this.#plugins?.matchReply(ownerReply.text, ownerReply.at, ownerReply.previous, ownerReply.legacy) : undefined;
     if (current && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations && mine &&
         entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
@@ -577,8 +583,8 @@ export class Agent {
       }
       if (failure) parts.push(failure);
       const text = parts.join("\n\n");
-      this.#events.text(task, (task.result ? "\n\n" : "") + text);
       task.presented = true;
+      this.#events.text(task, (task.result ? "\n\n" : "") + text);
       task.result = text;
     } else if (failure) task.result = failure;
     if (task.status === "已停止") {
@@ -680,8 +686,12 @@ export class Agent {
       JSON.stringify(others.map(({ id, prompt, at }) => ({ id, request: prompt, since: when(at) }))) + "）\n" : "";
     const own = this.#turn(task);
     if (own && running) own.running = running;
-    const topicKey = task.topic ?? "";
-    const historyTurns = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply && (turn.topic ?? "") === topicKey);
+    // The main app displays exchanges from every channel. Its model must see the same
+    // recent question the person is answering. Private inbox arrivals live outside history.
+    const everywhere = task.origin === "app" && !task.topic;
+    const recent = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply &&
+      (everywhere || (turn.topic ?? "") === (task.topic ?? "")));
+    const historyTurns = recent.slice(historyStart(recent));
     const shown = new Map<string, Turn>();
     for (const turn of historyTurns.toReversed()) {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
@@ -926,19 +936,11 @@ export class Agent {
 
   #trim(topicKey = "") {
     const history = this.#store.value.history;
-    const indices: number[] = [];
-    let bytes = 0;
-    for (let i = 0; i < history.length; i++) {
-      if ((history[i]!.topic ?? "") === topicKey) {
-        indices.push(i);
-        bytes += history[i]!.size;
-      }
-    }
-    let dropped = 0;
-    while (indices.length > 20 || bytes > maxHistoryBytes) {
-      const idx = indices.shift()! - dropped;
-      bytes -= history.splice(idx, 1)[0]!.size;
-      dropped++;
+    const scoped = history.filter(turn => (turn.topic ?? "") === topicKey);
+    const drop = historyStart(scoped);
+    if (drop) {
+      const old = new Set(scoped.slice(0, drop));
+      this.#store.value.history = history.filter(turn => !old.has(turn));
     }
     this.#store.save();
   }

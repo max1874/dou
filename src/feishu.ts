@@ -37,7 +37,7 @@ function* postBodies(text: string, key: string, full: boolean, receiveId?: strin
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
 // `said` is when a message read from the chat after a time offline was sent.
 export type Attachment = { name: string; data: Buffer };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; ownerReplyAt?: number };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; ownerReplyAt?: number; previousReply?: string };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -112,6 +112,10 @@ export class Feishu {
   // Who receives what Dou starts itself, such as a scheduled reminder: the first listed user.
   readonly #user: string;
   readonly #reactions = new Map<string, Promise<string | undefined>>();
+  readonly #ownerMessages = new Set<string>();
+  #previous?: { text: string; at: number };
+  #sequence = 0;
+  #posting = 0;
 
   private constructor(client: lark.Client, socket: lark.WSClient, user: string) {
     this.#client = client;
@@ -178,6 +182,7 @@ export class Feishu {
         if (seen.has(id)) return;
         seen.add(id);
         if (seen.size > 1000) seen.delete(seen.values().next().value!);
+        const previous = channel.#takePrevious(id, sender === owner, at);
         return queue = queue.then(async () => {
           let taken: Message;
           try {
@@ -198,7 +203,10 @@ export class Feishu {
           }
           if (Number.isFinite(at) && at > 0) {
             if (offline) taken.said = at;
-            if (sender === owner && type === "text" && !parent) taken.ownerReplyAt = at;
+            if (sender === owner && type === "text" && !parent) {
+              taken.ownerReplyAt = at;
+              taken.previousReply = previous;
+            }
           }
           await receive(taken);
         }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
@@ -237,10 +245,11 @@ export class Feishu {
       };
       const socket = new lark.WSClient({ appId, appSecret, logger, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000,
         onReconnected: () => void catchUp() });
+      const channel = new Feishu(client, socket, owner);
       await socket.start({ eventDispatcher: dispatcher });
       void catchUp();
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
-      return new Feishu(client, socket, owner);
+      return channel;
     } catch (error) {
       if (unreachable(error)) throw new Error(reason(error));
       console.error("Dou's Feishu entrance is off:", reason(error));
@@ -258,7 +267,35 @@ export class Feishu {
     return this.#post(text, key, full);
   }
 
+  // A bare answer in Feishu can refer only to a complete preview actually accepted in the
+  // owner's DM. Concurrent deliveries have no proven order. Named decisions need no adjacency.
+  #takePrevious(id: string, owner: boolean, at: number) {
+    const previous = this.#previous;
+    this.#previous = undefined;
+    this.#sequence++;
+    if (!owner) return;
+    this.#ownerMessages.add(id);
+    return previous && previous.at <= at ? previous.text : undefined;
+  }
+
   async #post(text: string, key: string, full: boolean, to?: string) {
+    const sequence = ++this.#sequence;
+    this.#previous = undefined;
+    const alone = this.#posting++ === 0;
+    try {
+      const refused = await this.#deliver(text, key, full, to);
+      if (!refused && alone && sequence === this.#sequence && full && to && this.#ownerMessages.has(to)) {
+        this.#previous = { text, at: Date.now() };
+      }
+      return refused;
+    } catch (error) {
+      // A later acknowledgement for a retry cannot establish the original message's position.
+      if (to) this.#ownerMessages.delete(to);
+      throw error;
+    } finally { this.#posting--; }
+  }
+
+  async #deliver(text: string, key: string, full: boolean, to?: string) {
     let refused: string | undefined;
     try {
       for (const data of postBodies(text, key, full, to ? undefined : this.#user)) {
@@ -288,6 +325,7 @@ export class Feishu {
   }
 
   done(to: string) {
+    this.#ownerMessages.delete(to);
     const reaction = this.#reactions.get(to);
     this.#reactions.delete(to);
     void reaction?.then(id => id && this.#client.im.v1.messageReaction.delete({ path: { message_id: to, reaction_id: id } }))

@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, entrance, isSilentScheduled } from "./agent.ts";
-import type { Quote, Task } from "./agent.ts";
+import type { OwnerReply, Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
@@ -53,6 +53,11 @@ function answer(task: Task) {
 }
 
 const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
+// Retry is available only when the original words describe the whole task and it had no effects.
+const retryable = (task: Task) => task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length &&
+  !task.images?.length && !task.files?.length && !task.quote && entrance(task) !== "schedule";
+const presented = (task?: Task) => task?.presented &&
+  (task.status === "已完成" || (task.pluginReply && task.status === "未完成")) ? task.result : undefined;
 // Whether a task answers this Feishu message: the one it began with, or one said before Dou had done anything.
 const answers = (task: Task, id: string) => task.origin === id || Boolean(task.joined?.includes(id));
 
@@ -86,9 +91,7 @@ const item = (task: Task) => ({
   events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
   files: (task.files ?? []).map(({ name, size }) => ({ name, size })),
   links: task.links ?? [], quote: task.quote ?? null,
-  // Sending the words again is safe only when nothing happened yet and the words are all there was; a schedule reruns itself.
-  retryable: task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length && !task.images?.length && !task.files?.length && !task.quote
-    && !task.origin?.startsWith("s-"),
+  retryable: retryable(task),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
   id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance, topic: topic ?? null,
@@ -192,18 +195,21 @@ export async function serve(location: Location) {
   });
   plugins.register(mailPlugin);
   await plugins.start();
-  const clients = new Set<Socket>();
+  const clients = new Map<Socket, Task | undefined>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
-  const broadcast = (event: Event) => {
+  const broadcast = (event: Event, shown?: Task) => {
     if (event.type === "text") midLine = !event.text.endsWith("\n");
-    for (const client of clients) write(client, event);
+    for (const client of clients.keys()) {
+      write(client, event);
+      if (event.type === "result" || (event.type === "text" && event.text.trim())) clients.set(client, shown);
+    }
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
-      if (!task.background) broadcast({ type: "text", text });
+      if (!task.background) broadcast({ type: "text", text }, task.presented ? task : undefined);
       if (!isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
     },
     step: (task, { name, subject }) => {
@@ -228,7 +234,8 @@ export async function serve(location: Location) {
       idle();
     },
     finished: task => {
-      broadcast(task.background ? { type: "result", text: taskResult(task) } : { type: "text", text: replyEnd(task) });
+      if (task.background) broadcast({ type: "result", text: taskResult(task) }, task);
+      else broadcast({ type: "text", text: replyEnd(task) });
       if (task.changes.includes(scheduleNote)) publishSchedule();
       if (task.origin === app) agent.deliver([task]);
       else if (task.origin) answerAll();
@@ -450,7 +457,7 @@ export async function serve(location: Location) {
     store.value.feishu = message.id;
     store.save();
   };
-  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, ownerReplyAt }: Message) => {
+  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, ownerReplyAt, previousReply }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -465,8 +472,10 @@ export async function serve(location: Location) {
       const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
       const when = said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 发的，Dou 那时不在线）`;
-      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, id, savedPictures, quote, savedFiles,
-        ownerReplyAt === undefined ? undefined : { text: text.trim(), at: ownerReplyAt });
+      const ownerReply = ownerReplyAt === undefined ? undefined : {
+        text: text.trim(), at: ownerReplyAt, previous: previousReply,
+      };
+      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, ownerReply, id, savedPictures, quote, savedFiles);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -475,7 +484,7 @@ export async function serve(location: Location) {
   let fatal: unknown;
   let closing = false;
   const server = createServer(socket => {
-    clients.add(socket);
+    clients.set(socket, undefined);
     socket.on("error", () => {});
     socket.on("close", () => clients.delete(socket));
     // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
@@ -483,6 +492,7 @@ export async function serve(location: Location) {
     const unseen = list.filter(task => !task.delivered && !task.origin && ended(task));
     const summary = [taskList(list.filter(task => task.status === "进行中" || task.status === "排队中")), ...unseen.map(taskResult)];
     write(socket, { type: "snapshot", text: summary.filter(Boolean).join("\n\n") });
+    clients.set(socket, unseen.at(-1));
     // A state file that cannot be saved stops the service; any other error is the client's to see.
     const guard = (work: () => void) => {
       try {
@@ -496,6 +506,7 @@ export async function serve(location: Location) {
     guard(() => agent.deliver(unseen));
     const current = agent.current;
     if (current) {
+      clients.set(socket, undefined);
       write(socket, { type: "busy", id: current.id });
       write(socket, { type: "text", text: `Dou #${current.id} › ` });
     } else if (!agent.busy) write(socket, { type: "idle" });
@@ -507,17 +518,18 @@ export async function serve(location: Location) {
         return guard(() => agent.interrupt(input.interrupt));
       }
       if (typeof input.line !== "string") return socket.destroy();
+      const previous = presented(clients.get(socket));
+      clients.set(socket, undefined);
       guard(() => command(input.line.trim(), text => {
         write(socket, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
         if (!agent.busy) write(socket, { type: "idle" });
-      }));
+      }, { text: input.line.trim(), at: Date.now(), previous }));
     });
   });
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
-  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [],
-    ownerReply?: { text: string; at: number }) {
+  function command(line: string, reply: (text: string) => void, ownerReply?: OwnerReply, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = []) {
     const task = agent.send(line, origin, pictures, quote, undefined, files, ownerReply);
     // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
     if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
@@ -532,7 +544,7 @@ export async function serve(location: Location) {
   const shutdown = () => {
     if (closing) return;
     closing = true;
-    for (const client of clients) client.destroy();
+    for (const client of clients.keys()) client.destroy();
     server.close();
     clearInterval(retry);
     feishu?.close();
@@ -622,13 +634,26 @@ export async function serve(location: Location) {
         return { items: page, hasMore, days, total };
       },
       // A message answers with the task it became, whose progress follows as events.
-      message: async (text, pictures, files, topic) => {
+      message: async (text, pictures, files, topic, after) => {
+        const at = Date.now();
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept).id };
+        const last = agent.list().findLast(task => (!topic || task.topic === topic) && !isHiddenFromApps(task));
+        const proposal = presented(last);
+        const notice = !topic && store.value.notices.at(-1);
+        const candidate = last && last.at <= at && (!notice || notice.at < last.at) ? proposal : undefined;
+        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept, {
+          text: text.trim(), at, previous: last && after === "t" + last.id ? candidate : undefined,
+          legacy: after === undefined ? { preview: candidate } : undefined,
+        }).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
+      retry: id => {
+        const task = agent.list().find(task => task.id === id);
+        if (!task || !retryable(task)) throw new Error("这件事不能重试。");
+        return { task: agent.send(task.prompt, app, [], undefined, task.topic).id };
+      },
       undo: async id => {
         await agent.undo(id);
         if (agent.list().find(task => task.id === id)?.changes.includes(scheduleNote)) publishSchedule();

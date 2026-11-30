@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailDraftResult } from "./gmail.ts";
+import type { LegacyReply } from "../../src/plugins.ts";
 
 type DraftState = "ready" | "review" | "sending" | "sent" | "cancelled" | "rejected" | "unknown";
 export type SavedDraft = Pick<MailDraftResult, "account" | "draftId" | "to" | "subject" | "body">
@@ -40,7 +41,7 @@ function intent(text: string) {
   const rest = directive[2]!.trim();
   if (/^(?:(?:这|那)(?:一)?封(?:电子)?邮件|这份草稿|邮件草稿|(?:this|the) (?:email|draft))$/iu.test(rest)) return { verb, target: "", short: false };
   const named = /^(?:邮件|草稿)?\s*(?:《([^》]+)》|「([^」]+)」|“([^”]+)”|"([^"]+)"|编号\s*([0-9a-f]{8}))(?:的(?:邮件|草稿))?$/iu.exec(rest);
-  if (named) return { verb, short: false, target: named.slice(1).find(Boolean)! };
+  if (named) return { verb, short: false, target: named.slice(1).find(Boolean)!, version: named[5] };
   const recipient = /^(?:给\s*)?([^\s@]+@[^\s@]+?)(?:的邮件|的草稿)$/iu.exec(rest);
   if (recipient) return { verb, short: false, target: recipient[1]! };
 }
@@ -89,13 +90,14 @@ export class Drafts {
     };
   }
 
-  match(text: string, at: number, previous?: string) {
+  match(text: string, at: number, previous?: string, legacy?: LegacyReply) {
     const request = intent(text);
     if (!request) return;
     const all = this.all().filter(d => Date.parse(d.savedAt) <= at);
     if (!all.length) return;
     const pending = all.filter(d => !decisionStatus(d));
-    const exact = pending.filter(d => d.state === "ready" && previous === preview(d as MailDraftResult));
+    const adjacent = previous ?? (request.short ? legacy?.preview : undefined);
+    const exact = pending.filter(d => d.state === "ready" && adjacent === preview(d as MailDraftResult));
     const receipt = previous && all.findLast(d => decisionStatus(d) === previous);
     let choices: SavedDraft[];
     if (request.target) {
@@ -115,9 +117,16 @@ export class Drafts {
       return { action: "draft-choice", args: { message: `你想${request.verb === "send" ? "发送" : "取消"}哪一封？请带上邮件主题或编号告诉我。\n` + labels.join("\n") } };
     }
     const d = choices[0]!;
+    // Older apps replayed a failed message as newly typed text. Only a version named in
+    // that text can distinguish the original draft from one created after the failure.
+    const needsVersion = legacy && !decisionStatus(d) && (!d.version || request.version?.toLowerCase() !== d.version.slice(0, 8));
+    if (needsVersion && d.state === "ready" && d.version) {
+      return { action: "draft-choice", args: { message: preview(d as MailDraftResult) +
+        `\n\n请回复「${request.verb === "send" ? "发送" : "取消"}编号 ${d.version.slice(0, 8)}」，确认这版草稿。` } };
+    }
     // Someone can answer while the model is still preparing the preview. Queue a review in
     // that case: finishing the preview later must never turn that earlier message into consent.
-    const action = request.verb === "cancel" ? "cancel-draft"
+    const action = needsVersion ? "review-draft" : request.verb === "cancel" ? "cancel-draft"
       : !decisionStatus(d) && d.state !== "ready" ? "review-draft" : "send-draft";
     return { action, ...(action === "send-draft" ? { receipt: "draft-receipt" } : {}), args: {
       account: d.account, "draft-id": d.draftId, version: d.version ?? d.savedAt,
