@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import {
   buildRfc2822Message,
-  extractEmailAddress,
+  MailRejected,
+  normalizeDraft,
   parseMimeMessage,
   wrapUntrustedEmail,
 } from "./sanitize.ts";
@@ -26,19 +27,6 @@ export type ImapAccountConfig = {
 };
 
 type StoredImapSecret = { password: string };
-
-type StoredLocalDraft = {
-  draftId: string;
-  account: string;
-  from: string;
-  to: string;
-  cc: string;
-  subject: string;
-  body: string;
-  inReplyTo?: string;
-  references?: string;
-  createdAt: number;
-};
 
 function imapQuote(value: string): string {
   return `"${value.replace(/\\/gu, "\\\\").replace(/"/gu, '\\"')}"`;
@@ -185,17 +173,21 @@ async function sendViaSmtp(opts: {
   from: string;
   recipients: string[];
   rawMessage: string;
+  signal?: AbortSignal;
 }): Promise<void> {
   if (!opts.useTls && opts.host !== "127.0.0.1" && opts.host !== "localhost") {
-    throw new Error("Plaintext SMTP is only permitted on localhost");
+    throw new MailRejected("SMTP 配置不允许向这台服务器明文发送，邮件尚未提交。");
   }
+  const deadline = AbortSignal.timeout(60_000);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+  if (signal.aborted) throw new MailRejected("邮件在连接 SMTP 前已停止。");
   const socket = await new Promise<Socket>((resolve, reject) => {
     const timer = setTimeout(() => { s.destroy(); reject(new Error(`SMTP connect timeout (${opts.host}:${opts.port})`)); }, 20_000);
     const s = opts.useTls
-      ? tlsConnect({ host: opts.host, port: opts.port, servername: opts.host }, () => { clearTimeout(timer); resolve(s); })
-      : tcpConnect({ host: opts.host, port: opts.port }, () => { clearTimeout(timer); resolve(s); });
+      ? tlsConnect({ host: opts.host, port: opts.port, servername: opts.host, signal }, () => { clearTimeout(timer); resolve(s); })
+      : tcpConnect({ host: opts.host, port: opts.port, signal }, () => { clearTimeout(timer); resolve(s); });
     s.once("error", err => { clearTimeout(timer); reject(err); });
-  });
+  }).catch(() => { throw new MailRejected("无法连接 SMTP 服务器，邮件尚未提交。"); });
 
   let buf = "";
   let waiters: (() => void)[] = [];
@@ -206,8 +198,7 @@ async function sendViaSmtp(opts: {
   socket.on("error", err => { sockErr = err; closed = true; const w = waiters; waiters = []; for (const f of w) f(); });
   socket.on("close", () => { closed = true; const w = waiters; waiters = []; for (const f of w) f(); });
 
-  async function readReply(): Promise<{ code: number; text: string }> {
-    const lines: string[] = [];
+  async function readReply(): Promise<number> {
     while (true) {
       let nl = buf.indexOf("\r\n");
       while (nl < 0) {
@@ -218,37 +209,41 @@ async function sendViaSmtp(opts: {
       }
       const line = buf.slice(0, nl);
       buf = buf.slice(nl + 2);
-      lines.push(line);
-      if (/^\d{3} /u.test(line)) {
-        return { code: Number(line.slice(0, 3)), text: lines.join("\n") };
-      }
+      if (/^\d{3} /u.test(line)) return Number(line.slice(0, 3));
     }
   }
 
   async function cmd(line: string, expect: number[]): Promise<void> {
     socket.write(line + "\r\n");
-    const r = await readReply();
-    if (!expect.includes(r.code)) throw new Error(`SMTP error (${r.code}): ${r.text}`);
+    const code = await readReply();
+    if (!expect.includes(code)) throw new MailRejected(`SMTP 服务器拒绝了提交正文前的请求（${code}）。`);
   }
 
+  let submitted = false;
   try {
     const greet = await readReply();
-    if (greet.code !== 220) throw new Error(`Unexpected SMTP greeting (${greet.code}): ${greet.text}`);
+    if (greet !== 220) throw new MailRejected(`SMTP 服务器未接受连接（${greet}）。`);
     await cmd("EHLO dou.local", [250]);
     await cmd("AUTH LOGIN", [334]);
     await cmd(Buffer.from(opts.username, "utf8").toString("base64"), [334]);
     await cmd(Buffer.from(opts.password, "utf8").toString("base64"), [235]);
-    await cmd(`MAIL FROM:<${extractEmailAddress(opts.from)}>`, [250]);
+    await cmd(`MAIL FROM:<${opts.from}>`, [250]);
     for (const rcpt of opts.recipients) {
-      await cmd(`RCPT TO:<${extractEmailAddress(rcpt)}>`, [250, 251]);
+      await cmd(`RCPT TO:<${rcpt}>`, [250, 251]);
     }
     await cmd("DATA", [354]);
     // RFC 5321 dot-stuffing.
     const stuffed = opts.rawMessage.replace(/\r?\n/gu, "\r\n").replace(/^\./gmu, "..");
+    submitted = true;
     socket.write(stuffed + "\r\n.\r\n");
-    const dataRes = await readReply();
-    if (dataRes.code !== 250) throw new Error(`SMTP DATA rejected (${dataRes.code}): ${dataRes.text}`);
-    await cmd("QUIT", [221]).catch(() => {});
+    const code = await readReply();
+    if (code >= 400 && code < 600) throw new MailRejected(`SMTP 服务器明确拒绝了这封邮件（${code}）。`);
+    if (code !== 250) throw new Error(`SMTP 未确认发送结果（${code}）。`);
+    // The final DATA reply is the acceptance receipt, even when the peer never answers QUIT.
+    socket.write("QUIT\r\n");
+  } catch (error) {
+    if (!submitted && !(error instanceof MailRejected)) throw new MailRejected("提交邮件正文前，SMTP 连接已中断。");
+    throw error;
   } finally {
     socket.destroy();
   }
@@ -415,6 +410,7 @@ export class ImapDriver {
         date,
         timestamp: ts,
         messageId: parsed.messageId,
+        references: parsed.references || undefined,
         snippet: parsed.text.slice(0, 160),
         unread,
         hasAttachments: parsed.attachments.length > 0,
@@ -435,17 +431,17 @@ export class ImapDriver {
 
     if (opts.replyToId) {
       const orig = await this.read(opts.replyToId, 2_000);
-      if (!to) to = extractEmailAddress(orig.replyTo || orig.from);
+      if (!to) to = orig.replyTo || orig.from;
       if (!subject) subject = /^re:/iu.test(orig.subject) ? orig.subject : `Re: ${orig.subject}`;
       inReplyTo = orig.messageId || undefined;
-      references = orig.messageId || undefined;
+      references = [orig.references, inReplyTo].filter(Boolean).join(" ") || undefined;
     }
 
     if (!to) throw new Error("draft requires recipient --to (or --reply-to <messageId>)");
     if (!subject) throw new Error("draft requires --subject");
 
     const draftId = `d_${randomBytes(6).toString("hex")}`;
-    const stored: StoredLocalDraft = {
+    const draft = normalizeDraft({
       draftId,
       account: this.account.alias,
       from: this.account.email,
@@ -455,67 +451,56 @@ export class ImapDriver {
       body: opts.body,
       inReplyTo,
       references,
-      createdAt: Date.now(),
-    };
-    await writeAtomicJson(join(this.#draftsDir, `${this.account.alias}-${draftId}.json`), stored);
+    });
+    await writeAtomicJson(this.#draftFile(draftId), { ...draft, createdAt: Date.now() });
 
     // Best-effort copy into IMAP Drafts folder so the user can also inspect it in their mail client.
-    const raw = buildRfc2822Message({ from: stored.from, to, cc, subject, body: opts.body, inReplyTo, references });
+    const raw = buildRfc2822Message(draft);
     await this.#withImap(async client => {
       for (const box of ["Drafts", "&g0l6P3ux-"]) {
         try { await client.append(box, raw); return; } catch {}
       }
     }).catch(() => {});
 
-    return { account: this.account.alias, draftId, from: stored.from, to, cc, subject, body: opts.body };
+    return draft;
   }
 
-  async updateDraft(draftId: string, opts: { to?: string; cc?: string; subject?: string; body: string }): Promise<MailDraftResult> {
-    const file = join(this.#draftsDir, `${this.account.alias}-${draftId}.json`);
-    let existing: StoredLocalDraft;
+  #draftFile(draftId: string): string {
+    if (!/^d_[0-9a-f]{12}$/u.test(draftId)) throw new MailRejected("找不到这个本地草稿编号，请重新起草。");
+    return join(this.#draftsDir, `${this.account.alias}-${draftId}.json`);
+  }
+
+  async getDraft(draftId: string, signal?: AbortSignal): Promise<MailDraftResult> {
+    let saved: MailDraftResult;
     try {
-      existing = JSON.parse(await readFile(file, "utf8")) as StoredLocalDraft;
-    } catch {
-      throw new Error(`draft not found: ${draftId}`);
+      saved = JSON.parse(await readFile(this.#draftFile(draftId), { encoding: "utf8", signal }));
+    } catch { throw new Error("无法从本地记录读回这封草稿，请重新起草。"); }
+    if (!saved || saved.draftId !== draftId || saved.account !== this.account.alias || saved.from !== this.account.email ||
+        Object.keys(saved).some(k => !["draftId", "account", "from", "to", "cc", "subject", "body", "inReplyTo", "references", "createdAt"].includes(k))) {
+      throw new Error("无法从这封旧草稿完整还原待发送的内容，请重新起草。");
     }
-    const updated: StoredLocalDraft = {
+    return normalizeDraft(saved);
+  }
+
+  async updateDraft(draftId: string, opts: { to?: string; cc?: string; subject?: string; body: string }, signal?: AbortSignal): Promise<MailDraftResult> {
+    const existing = await this.getDraft(draftId, signal);
+    const updated = normalizeDraft({
       ...existing,
       to: opts.to?.trim() || existing.to,
       cc: opts.cc?.trim() ?? existing.cc,
       subject: opts.subject?.trim() || existing.subject,
       body: opts.body,
-    };
-    await writeAtomicJson(file, updated);
-    return {
-      account: this.account.alias,
-      draftId,
-      from: updated.from,
-      to: updated.to,
-      cc: updated.cc,
-      subject: updated.subject,
-      body: updated.body,
-    };
+    });
+    await writeAtomicJson(this.#draftFile(draftId), updated);
+    return updated;
   }
 
-  async sendDraft(draftId: string): Promise<{ account: string; draftId: string; messageId: string }> {
-    const file = join(this.#draftsDir, `${this.account.alias}-${draftId}.json`);
-    let draft: StoredLocalDraft;
-    try {
-      draft = JSON.parse(await readFile(file, "utf8")) as StoredLocalDraft;
-    } catch {
-      throw new Error(`draft not found: ${draftId}`);
-    }
-    const password = await this.#password();
-    const rawMessage = buildRfc2822Message({
-      from: draft.from,
-      to: draft.to,
-      cc: draft.cc,
-      subject: draft.subject,
-      body: draft.body,
-      inReplyTo: draft.inReplyTo,
-      references: draft.references,
-    });
-    const recipients = [draft.to, ...(draft.cc ? draft.cc.split(",") : [])].map(s => s.trim()).filter(Boolean);
+  async sendDraft(approved: MailDraftResult, signal?: AbortSignal): Promise<{ account: string; draftId: string }> {
+    const draft = normalizeDraft(approved);
+    const file = this.#draftFile(draft.draftId);
+    if (draft.account !== this.account.alias || draft.from !== this.account.email) throw new MailRejected("发件人与当前邮箱不符，邮件尚未提交。");
+    const password = await this.#password().catch(() => { throw new MailRejected("无法取得 SMTP 邮箱授权，邮件尚未提交。"); });
+    const recipients = [...new Set([draft.to, draft.cc].filter(Boolean).flatMap(list => list.split(", ")))];
     await sendViaSmtp({
       host: this.account.smtpHost,
       port: this.account.smtpPort ?? 465,
@@ -524,9 +509,10 @@ export class ImapDriver {
       password,
       from: draft.from,
       recipients,
-      rawMessage,
+      rawMessage: buildRfc2822Message(draft),
+      signal,
     });
     await unlink(file).catch(() => {});
-    return { account: this.account.alias, draftId, messageId: `smtp:${draftId}` };
+    return { account: this.account.alias, draftId: draft.draftId };
   }
 }

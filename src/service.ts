@@ -39,13 +39,13 @@ function taskResult(task: Task) {
 
 // The end of a reply the user watched being written: its text is already on screen.
 function replyEnd(task: Task) {
-  const outcome = task.status === "已完成" ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
+  const outcome = task.status === "已完成" || task.presented ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
   return outcome + cited(task.citations) + linked(task) + changed(task) + "\n";
 }
 
 // A Feishu answer is the whole reply in one message: nobody watched it being written.
 function answer(task: Task) {
-  const reply = task.status === "已完成" ? task.result
+  const reply = task.status === "已完成" || task.presented ? task.result
     : "这件事没有完成：" + task.result;
   return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
@@ -85,7 +85,7 @@ const item = (task: Task) => ({
   files: (task.files ?? []).map(({ name, size }) => ({ name, size })),
   links: task.links ?? [], quote: task.quote ?? null,
   // Sending the words again is safe only when nothing happened yet and the words are all there was; a schedule reruns itself.
-  retryable: task.status === "未完成" && !task.changes.length && !task.effects?.length && !task.images?.length && !task.files?.length && !task.quote
+  retryable: task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length && !task.images?.length && !task.files?.length && !task.quote
     && !task.origin?.startsWith("s-"),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
@@ -231,7 +231,7 @@ export async function serve(location: Location) {
       const key = "r-" + task.origin;
       const silent = isSilentScheduled(task);
       (task.status === "已停止" || silent ? Promise.resolve()
-        : task.origin.startsWith("s-") ? feishu.send(answer(task), key) : feishu.reply(task.origin, answer(task), key))
+        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented))
         .then(refused => {
           agent.deliver([task]);
           for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
@@ -413,7 +413,7 @@ export async function serve(location: Location) {
     store.value.feishu = message.id;
     store.save();
   };
-  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said }: Message) => {
+  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, ownerReplyAt }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -428,7 +428,8 @@ export async function serve(location: Location) {
       const savedFiles = await Promise.all(files.map(file => images.saveFile(file.name, file.data)));
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
       const when = said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 发的，Dou 那时不在线）`;
-      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, id, savedPictures, quote, savedFiles);
+      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, id, savedPictures, quote, savedFiles,
+        ownerReplyAt === undefined ? undefined : { text: text.trim(), at: ownerReplyAt });
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -478,8 +479,9 @@ export async function serve(location: Location) {
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
-  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = []) {
-    const task = agent.send(line, origin, pictures, quote, undefined, files);
+  function command(line: string, reply: (text: string) => void, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [],
+    ownerReply?: { text: string; at: number }) {
+    const task = agent.send(line, origin, pictures, quote, undefined, files, ownerReply);
     // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
     if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }

@@ -6,12 +6,14 @@ import { dirname, join } from "node:path";
 import {
   buildRfc2822Message,
   decodeHeader,
-  extractEmailAddress,
   htmlToSafeText,
+  MailRejected,
+  normalizeDraft,
   sanitizePlainText,
   wrapUntrustedEmail,
 } from "./sanitize.ts";
 import type { ParsedAttachment } from "./sanitize.ts";
+export { MailRejected } from "./sanitize.ts";
 
 export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
@@ -38,6 +40,7 @@ export type MailDetail = MailSummary & {
   cc: string;
   replyTo: string;
   messageId: string;
+  references?: string;
   body: string;
   truncated: boolean;
   totalChars: number;
@@ -53,6 +56,8 @@ export type MailDraftResult = {
   cc: string;
   subject: string;
   body: string;
+  inReplyTo?: string;
+  references?: string;
 };
 
 export type GmailAccountConfig = {
@@ -219,9 +224,14 @@ export class GmailDriver {
   }
 
   async #api<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const token = await this.#accessToken(signal);
+    const sending = method === "POST" && path === "/drafts/send";
+    const token = await this.#accessToken(signal).catch(error => {
+      if (sending) throw new MailRejected("未能取得邮箱授权，邮件尚未提交给 Gmail。");
+      throw error;
+    });
     const res = await fetch(`${this.#apiBase}${path}`, {
       method,
+      redirect: method === "GET" ? "follow" : "error",
       headers: {
         Authorization: `Bearer ${token}`,
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -230,6 +240,12 @@ export class GmailDriver {
       signal,
     });
     if (!res.ok) {
+      if (sending) {
+        if ([400, 401, 403, 404, 413, 422, 429].includes(res.status)) {
+          throw new MailRejected(`Gmail 拒绝了这次发送请求（HTTP ${res.status}）。`);
+        }
+        throw new Error(`Gmail 未确认发送结果（HTTP ${res.status}）。`);
+      }
       const text = await res.text().catch(() => "");
       throw new Error(`Gmail API ${method} ${path} failed (${res.status}): ${text.slice(0, 240)}`);
     }
@@ -300,6 +316,7 @@ export class GmailDriver {
       date,
       timestamp: ts,
       messageId,
+      references: headerOf(msg, "References") || undefined,
       snippet: sanitizePlainText(msg.snippet ?? ""),
       unread: Boolean(msg.labelIds?.includes("UNREAD")),
       hasAttachments: attachments.length > 0,
@@ -328,7 +345,7 @@ export class GmailDriver {
       );
       threadId = orig.threadId;
       const origFrom = headerOf(orig, "Reply-To") || headerOf(orig, "From");
-      if (!to) to = extractEmailAddress(origFrom);
+      if (!to) to = origFrom;
       const origSub = headerOf(orig, "Subject");
       if (!subject) subject = /^re:/iu.test(origSub) ? origSub : `Re: ${origSub}`;
       inReplyTo = headerOf(orig, "Message-ID") || undefined;
@@ -339,61 +356,76 @@ export class GmailDriver {
     if (!to) throw new Error("draft requires recipient --to (or --reply-to <messageId>)");
     if (!subject) throw new Error("draft requires --subject");
 
-    const raw = buildRfc2822Message({
-      from: this.account.email,
-      to,
-      cc,
-      subject,
-      body: opts.body,
-      inReplyTo,
-      references,
-    });
+    const draft = normalizeDraft({ from: this.account.email, to, cc, subject, body: opts.body, inReplyTo, references });
     const created = await this.#api<{ id: string; message?: { threadId?: string } }>("POST", "/drafts", {
-      message: { raw: base64Url(raw), ...(threadId ? { threadId } : {}) },
+      message: { raw: base64Url(buildRfc2822Message(draft)), threadId },
     }, signal);
+    if (!created.id) throw new Error("Gmail returned no draft ID");
+    return { ...draft, account: this.account.alias, draftId: created.id, threadId: created.message?.threadId ?? threadId };
+  }
 
-    return {
+  async getDraft(draftId: string, signal?: AbortSignal): Promise<MailDraftResult> {
+    const { id, message } = await this.#api<{ id: string; message: GmailMessage }>("GET", `/drafts/${encodeURIComponent(draftId)}?format=full`, undefined, signal)
+      .catch(() => { throw new Error("无法从 Gmail 读回这封草稿。请检查邮箱中的草稿，或重新起草。"); });
+    const part = message.payload;
+    const headers = (part?.headers ?? []).map(h => h.name?.toLowerCase() ?? "");
+    const extraHeaders = headers.some(h => /^(bcc|sender|reply-to|content-disposition|resent-.*)$/u.test(h));
+    const duplicateFields = ["from", "to", "cc", "subject", "content-type", "in-reply-to", "references"]
+      .some(h => headers.indexOf(h) !== headers.lastIndexOf(h));
+    const charset = /;\s*charset\s*=\s*"?([^;"\s]+)/iu.exec(headerOf(message, "Content-Type"))?.[1] ?? "utf-8";
+    if (id !== draftId || part?.mimeType?.toLowerCase() !== "text/plain" || part.filename || part.parts?.length ||
+        part.body?.attachmentId || typeof part.body?.data !== "string" || !/^(utf-8|us-ascii)$/iu.test(charset) || extraHeaders || duplicateFields) {
+      throw new Error("这封旧草稿无法完整展示，可能含有密送、附件或不支持的格式。请重新起草后再确认。");
+    }
+    let body: string;
+    try {
+      const bytes = Buffer.from(part.body.data, "base64url");
+      if (bytes.toString("base64url") !== part.body.data.replace(/=+$/u, "")) throw new Error();
+      body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch { throw new Error("旧草稿的正文无法完整还原，请重新起草。"); }
+    const draft = normalizeDraft({
       account: this.account.alias,
-      draftId: created.id,
-      threadId: created.message?.threadId ?? threadId,
-      from: this.account.email,
-      to,
-      cc,
-      subject,
-      body: opts.body,
-    };
+      draftId,
+      threadId: message.threadId,
+      from: headerOf(message, "From"),
+      to: headerOf(message, "To"),
+      cc: headerOf(message, "Cc"),
+      subject: headerOf(message, "Subject"),
+      body,
+      inReplyTo: headerOf(message, "In-Reply-To") || undefined,
+      references: headerOf(message, "References") || undefined,
+    });
+    if (draft.from !== this.account.email) throw new Error("这封旧草稿的发件人与当前邮箱不符，请重新起草。");
+    return draft;
   }
 
   async updateDraft(draftId: string, opts: { to?: string; cc?: string; subject?: string; body: string }, signal?: AbortSignal): Promise<MailDraftResult> {
-    const existing = await this.#api<{ id: string; message: GmailMessage }>("GET", `/drafts/${encodeURIComponent(draftId)}?format=metadata`, undefined, signal);
-    const to = opts.to?.trim() || headerOf(existing.message, "To");
-    const cc = opts.cc?.trim() ?? headerOf(existing.message, "Cc");
-    const subject = opts.subject?.trim() || headerOf(existing.message, "Subject");
-    const inReplyTo = headerOf(existing.message, "In-Reply-To") || undefined;
-    const references = headerOf(existing.message, "References") || undefined;
-    const threadId = existing.message.threadId;
-
-    const raw = buildRfc2822Message({ from: this.account.email, to, cc, subject, body: opts.body, inReplyTo, references });
+    const existing = await this.getDraft(draftId, signal);
+    const draft = normalizeDraft({
+      ...existing,
+      to: opts.to?.trim() || existing.to,
+      cc: opts.cc?.trim() ?? existing.cc,
+      subject: opts.subject?.trim() || existing.subject,
+      body: opts.body,
+    });
     const updated = await this.#api<{ id: string; message?: { threadId?: string } }>("PUT", `/drafts/${encodeURIComponent(draftId)}`, {
       id: draftId,
-      message: { raw: base64Url(raw), ...(threadId ? { threadId } : {}) },
+      message: { raw: base64Url(buildRfc2822Message(draft)), threadId: draft.threadId },
     }, signal);
-
-    return {
-      account: this.account.alias,
-      draftId: updated.id,
-      threadId: updated.message?.threadId ?? threadId,
-      from: this.account.email,
-      to,
-      cc,
-      subject,
-      body: opts.body,
-    };
+    if (updated.id !== draftId) throw new Error("Gmail returned a different draft ID");
+    return { ...draft, threadId: updated.message?.threadId ?? draft.threadId };
   }
 
-  async sendDraft(draftId: string, signal?: AbortSignal): Promise<{ account: string; draftId: string; messageId: string; threadId?: string }> {
-    const sent = await this.#api<{ id: string; threadId?: string }>("POST", "/drafts/send", { id: draftId }, signal);
-    return { account: this.account.alias, draftId, messageId: sent.id, threadId: sent.threadId };
+  async sendDraft(draft: MailDraftResult, signal?: AbortSignal): Promise<{ account: string; draftId: string; messageId: string; threadId?: string }> {
+    if (draft.account !== this.account.alias || draft.from !== this.account.email) throw new MailRejected("发件人与当前邮箱不符，邮件尚未提交。");
+    const deadline = AbortSignal.timeout(60_000);
+    // Gmail keeps the draft id across edits. Supply the approved content in the send request itself.
+    const sent = await this.#api<{ id: string; threadId?: string }>("POST", "/drafts/send", {
+      id: draft.draftId,
+      message: { raw: base64Url(buildRfc2822Message(normalizeDraft(draft))), threadId: draft.threadId },
+    }, signal ? AbortSignal.any([signal, deadline]) : deadline);
+    if (typeof sent.id !== "string" || !sent.id.trim()) throw new Error("Gmail 没有返回已发送邮件的编号。");
+    return { account: this.account.alias, draftId: draft.draftId, messageId: sent.id, threadId: sent.threadId };
   }
 }
 

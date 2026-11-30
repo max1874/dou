@@ -29,11 +29,11 @@ On 2026-11-18 Max decided that the hard split does not fit Dou. The split pays o
 
 ## Waiting for a capability
 
-These are the prototype's mechanisms worth using when the capability arrives. None is built.
+These are the prototype's mechanisms to consider as each capability arrives.
 
 - **Anything Dou does without being asked.** Start in a mode that only records what it would have done, and switch it on after Max has read the record. The prototype calls this `observe` and makes it the default.
 - **The Feishu entrance.** Give each inbound message a fixed ID and drop repeats, so a redelivered message cannot start a second task. Keep a receipt per outbound result with pending, sent and gone states, and send with the receipt's ID as Feishu's idempotency key. Have the program refuse an over-long chat message instead of letting the model split it. Check the bot identity at startup and disable the entrance on bad configuration instead of running half-configured.
-- **A background task that needs Max.** End it through a structured result with a state and at most one concrete question, instead of inferring "waiting for a person" from prose. Max asked for human-in-the-loop confirmation on 2026-11-18; its design is still to be discussed.
+- **A background task that needs Max.** End it through a structured result with a state and at most one concrete question, instead of inferring "waiting for a person" from prose. On 2026-11-30 Max approved the first case, a mail draft that can be confirmed or cancelled from a different entrance. The mail plugin retains the proposal while conversation continues. Other kinds of external action still need their own authorization and recovery rules. [Mail](plugins.md)
 - **Tone on a chat channel.** Confirm a request once and name what will be done, stay quiet while working, and before sending anything ask what Max can now do with it. This is prompt text in the prototype, and reads well.
 
 ## Left out

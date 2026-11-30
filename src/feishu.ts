@@ -3,13 +3,41 @@ import { Readable } from "node:stream";
 
 // Longer replies are cut by the program rather than split by the model; Feishu takes a post of up to 30 KB.
 const maxReply = 6000;
+const maxPostBytes = 30 << 10;
 const rateLimited = 99991400;
+
+function* postBodies(text: string, key: string, full: boolean, receiveId?: string) {
+  const body = (part: string, index: number) => ({
+    msg_type: "post" as const, uuid: index ? key + "-" + index : key,
+    content: JSON.stringify({ zh_cn: { content: [[{ tag: full ? "text" : "md", text: part }]] } }),
+    ...receiveId ? { receive_id: receiveId } : {},
+  });
+  if (!full && text.length > maxReply) text = text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，省略了。）";
+  const whole = body(text, 0);
+  if (!full || Buffer.byteLength(JSON.stringify(whole)) <= maxPostBytes) {
+    yield whole;
+    return;
+  }
+  // Pack complete Unicode characters up to the actual byte limit, including both layers of JSON escaping.
+  const characters = Array.from(text);
+  for (let start = 0, index = 0; start < characters.length; index++) {
+    let low = start + 1, high = Math.min(characters.length, start + maxPostBytes);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const candidate = body(characters.slice(start, mid).join(""), index);
+      if (Buffer.byteLength(JSON.stringify(candidate)) <= maxPostBytes) low = mid;
+      else high = mid - 1;
+    }
+    yield body(characters.slice(start, low).join(""), index);
+    start = low;
+  }
+}
 
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
 // `said` is when a message read from the chat after a time offline was sent.
 export type Attachment = { name: string; data: Buffer };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; ownerReplyAt?: number };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -99,6 +127,7 @@ export class Feishu {
     if (!appId) return;
     try {
       const allowed = new Set(users.split(",").map(user => user.trim()).filter(Boolean));
+      const owner = [...allowed][0] ?? "";
       const client = new lark.Client({ appId, appSecret, logger, loggerLevel: lark.LoggerLevel.warn });
       const { code, msg, bot } = await client.request<{ code: number; msg: string; bot?: { app_name: string } }>(
         { method: "GET", url: "/open-apis/bot/v3/info" });
@@ -145,7 +174,7 @@ export class Feishu {
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("附件下载超时了，再发一次试试")), { once: true }))]);
       // A message from an allowed user in the one-to-one chat, pushed by Feishu or read from the chat after a time offline.
-      const take = (id: string, type: string, content: string, parent?: string, said?: number) => {
+      const take = (id: string, type: string, content: string, sender: string, at: number, parent?: string, offline = false) => {
         if (seen.has(id)) return;
         seen.add(id);
         if (seen.size > 1000) seen.delete(seen.values().next().value!);
@@ -167,7 +196,11 @@ export class Feishu {
           } catch (error) {
             taken = { id, text: "", images: [], unread: reason(error) };
           }
-          await receive(said ? { ...taken, said } : taken);
+          if (Number.isFinite(at) && at > 0) {
+            if (offline) taken.said = at;
+            if (sender === owner && type === "text" && !parent) taken.ownerReplyAt = at;
+          }
+          await receive(taken);
         }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
       };
       const dispatcher = new lark.EventDispatcher({}).register({
@@ -175,7 +208,7 @@ export class Feishu {
           if (message.chat_type !== "p2p" || sender.sender_type !== "user") return;
           const user = sender.sender_id?.open_id ?? "";
           if (!allowed.has(user)) return console.error(`Dou on Feishu ignored a message from ${user}, who is not in DOU_FEISHU_USERS.`);
-          return take(message.message_id, message.message_type, message.content, message.parent_id);
+          return take(message.message_id, message.message_type, message.content, user, Number(message.create_time), message.parent_id);
         },
       });
       // Feishu does not keep what was said while the socket was down (11-28/29: two photos said to an offline Dou were never
@@ -193,7 +226,7 @@ export class Feishu {
             for (const item of page?.items ?? []) {
               const { message_id: id, msg_type: type, body, sender, deleted, parent_id, create_time: time } = item;
               if (after && id && type && body && !deleted && sender?.sender_type === "user" && allowed.has(sender.id)) {
-                void take(id, type, body.content, parent_id, Number(time));
+                void take(id, type, body.content, sender.id, Number(time), parent_id, true);
               }
               after ||= id === from;
             }
@@ -207,7 +240,7 @@ export class Feishu {
       await socket.start({ eventDispatcher: dispatcher });
       void catchUp();
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
-      return new Feishu(client, socket, [...allowed][0] ?? "");
+      return new Feishu(client, socket, owner);
     } catch (error) {
       if (unreachable(error)) throw new Error(reason(error));
       console.error("Dou's Feishu entrance is off:", reason(error));
@@ -216,30 +249,33 @@ export class Feishu {
 
   // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, or
   // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later.
-  reply(to: string, text: string, key: string) {
-    return this.#post(content => this.#client.im.v1.message.reply({
-      path: { message_id: to }, data: { msg_type: "post", content, uuid: key } }), text);
+  reply(to: string, text: string, key: string, full = false) {
+    return this.#post(text, key, full, to);
   }
 
   // Starts a message to the user, under the same rules as a reply.
-  send(text: string, key: string) {
-    return this.#post(content => this.#client.im.v1.message.create({
-      params: { receive_id_type: "open_id" }, data: { receive_id: this.#user, msg_type: "post", content, uuid: key } }), text);
+  send(text: string, key: string, full = false) {
+    return this.#post(text, key, full);
   }
 
-  async #post(request: (content: string) => Promise<{ code?: number; msg?: string }>, text: string) {
-    if (text.length > maxReply) text = text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，省略了。）";
-    let refused: string;
+  async #post(text: string, key: string, full: boolean, to?: string) {
+    let refused: string | undefined;
     try {
-      const { code, msg } = await request(JSON.stringify({ zh_cn: { content: [[{ tag: "md", text }]] } }));
-      if (!code) return;
-      refused = `${code}: ${msg}`;
+      for (const data of postBodies(text, key, full, to ? undefined : this.#user)) {
+        const { code, msg } = to
+          ? await this.#client.im.v1.message.reply({ path: { message_id: to }, data })
+          : await this.#client.im.v1.message.create({ params: { receive_id_type: "open_id" }, data: { ...data, receive_id: this.#user } });
+        if (code) {
+          refused = `${code}: ${msg}`;
+          break;
+        }
+      }
     } catch (error) {
       const { status = 0, data } = (error as { response?: { status?: number; data?: { code?: number } } }).response ?? {};
       if (status < 400 || status >= 500 || status === 429 || data?.code === rateLimited) throw new Error(reason(error));
       refused = reason(error);
     }
-    console.error("Feishu refused Dou's reply:", refused);
+    if (refused) console.error("Feishu refused Dou's reply:", refused);
     return refused;
   }
 

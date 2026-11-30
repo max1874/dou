@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { PluginSetupError, type DouPlugin } from "../../src/plugins.ts";
-import { GmailDriver, startGmailLoopbackAuth, writeAtomicJson } from "./gmail.ts";
+import { PluginSetupError, type DouPlugin, type PluginActionContext } from "../../src/plugins.ts";
+import { GmailDriver, MailRejected, startGmailLoopbackAuth } from "./gmail.ts";
 import type { GmailAccountConfig, GmailOAuthClient, MailDraftResult, MailSummary } from "./gmail.ts";
 import { ImapDriver } from "./imap.ts";
 import type { ImapAccountConfig } from "./imap.ts";
+import { Drafts, decisionStatus, preview, type SavedDraft } from "./drafts.ts";
 
 export type MailAccountEntry = GmailAccountConfig | ImapAccountConfig;
 
@@ -15,11 +16,6 @@ export type MailPluginConfig = {
 };
 
 type AnyDriver = GmailDriver | ImapDriver;
-
-type PendingDraft = Pick<MailDraftResult, "account" | "draftId" | "to" | "subject" | "body"> & { savedAt: string };
-
-const draftSavedNote = "Draft saved. Show sender, recipient, subject, and full body to the user and wait for explicit " +
-  "confirmation before send-draft; in that later message `dou-tool mail drafts` gives this draft's id again.";
 
 function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -93,45 +89,18 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       }
     }
 
-    // Structural prompt-injection & send guard enforced in Dou Core across every peer harness:
-    // a task that read external email OR created/updated a draft can NEVER send in the same task.
-    const readTasks = new Set<number>();
-    const draftTasks = new Map<string, number>();
+    const drafts = new Drafts(join(ctx.dataDir, "pending-drafts.json"));
     const activeAuthSessions = new Set<() => void>();
-
-    function trackRead(taskId: number) {
-      readTasks.add(taskId);
-      if (readTasks.size > 200) {
-        const oldest = readTasks.values().next().value;
-        if (oldest !== undefined) readTasks.delete(oldest);
-      }
-    }
-
-    // Drafts Dou saved that Max has not yet told it to send. A draft's id lives only in the task that made it, so
-    // without this list "send it" in his next message has to search and read mail to find the draft, which trips the
-    // send guard. Kept on disk so a restart between the two messages loses nothing.
-    const pendingFile = join(ctx.dataDir, "pending-drafts.json");
-    let pending: PendingDraft[] = [];
-    try { pending = JSON.parse(readFileSync(pendingFile, "utf8")); } catch {}
-
-    async function rememberDraft(account: string, draft: MailDraftResult, taskId: number) {
-      draftTasks.set(`${account}:${draft.draftId}`, taskId);
-      if (draftTasks.size > 200) {
-        const oldest = draftTasks.keys().next().value;
-        if (oldest !== undefined) draftTasks.delete(oldest);
-      }
-      const { draftId, to, subject, body } = draft;
-      pending = [...pending.filter(p => p.account !== account || p.draftId !== draftId),
-        { account, draftId, to, subject, body, savedAt: new Date().toISOString() }].slice(-50);
-      await writeAtomicJson(pendingFile, pending);
-    }
-
+    ctx.matchReply((text, at, previous) => drafts.match(text, at, previous));
     ctx.effect(() => {
       for (const close of activeAuthSessions) close();
       activeAuthSessions.clear();
-      readTasks.clear();
-      draftTasks.clear();
     });
+
+    function show(draft: MailDraftResult, call: PluginActionContext) {
+      call.present(preview(draft), drafts.prepare(draft));
+      return draft;
+    }
 
     function resolveAccount(raw: unknown): AnyDriver {
       const name = str(raw).toLowerCase();
@@ -225,7 +194,6 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const id = str(args.id) || str(args._);
         if (!id) throw new Error("read requires --id <messageId>");
         const maxChars = num(args["max-chars"] ?? args.maxChars, 12_000);
-        trackRead(callCtx.taskId);
         return driver instanceof GmailDriver
           ? await driver.read(id, maxChars, callCtx.signal)
           : await driver.read(id, maxChars);
@@ -244,8 +212,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = driver instanceof GmailDriver
           ? await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
           : await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
-        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
-        return { ...draft, note: draftSavedNote };
+        return show(draft, callCtx);
       },
     });
 
@@ -262,8 +229,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = driver instanceof GmailDriver
           ? await driver.createDraft({ to, cc: str(args.cc), subject, body }, callCtx.signal)
           : await driver.createDraft({ to, cc: str(args.cc), subject, body });
-        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
-        return { ...draft, note: draftSavedNote };
+        return show(draft, callCtx);
       },
     });
 
@@ -276,57 +242,132 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draftId = str(args["draft-id"] ?? args.draftId ?? args.id);
         const body = str(args.body);
         if (!draftId || !body) throw new Error("update-draft requires --draft-id and --body");
-        const draft = driver instanceof GmailDriver
-          ? await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
-          : await driver.updateDraft(draftId, { to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
-        await rememberDraft(driver.account.alias, draft, callCtx.taskId);
-        return draft;
+        const old = drafts.find(driver.account.alias, draftId);
+        if (old && old.state !== "rejected" && decisionStatus(old)) throw new Error("这封邮件已经处理过，不能再修改。");
+        const reservation = randomUUID();
+        // Invalidate the earlier preview before asking the provider to change it.
+        if (old) drafts.put({ ...old, state: "review", version: reservation, savedAt: new Date().toISOString() });
+        const changes = { to: str(args.to), cc: typeof args.cc === "string" ? args.cc.trim() : undefined, subject: str(args.subject), body };
+        const draft = await driver.updateDraft(draftId, changes, callCtx.signal);
+        const current = drafts.find(driver.account.alias, draftId);
+        if (old ? current?.version !== reservation || current?.state !== "review" : current) throw new Error("草稿已变更，请重新查看。");
+        return show(draft, callCtx);
       },
     });
 
     ctx.action("drafts", {
-      description: "List the drafts Dou saved that wait for the user's go-ahead; find the draft to send here, never by searching or reading mail",
+      description: "List drafts awaiting the user's decision",
       usage: "dou-tool mail drafts [--account <alias>]",
       readonly: true,
-      async execute(args) {
+      execute(args) {
         const account = str(args.account) && resolveAccount(args.account).account.alias;
-        return { drafts: pending.filter(p => !account || p.account === account) };
+        return { drafts: drafts.all().filter(d => !decisionStatus(d) && (!account || d.account === account)) };
       },
     });
 
-    ctx.action("send-draft", {
-      description: "Send an already-confirmed draft (blocked in any task that read external email or just created/updated the draft)",
-      usage: "dou-tool mail send-draft --account <alias> --draft-id <draftId>",
-      readonly: false,
-      async execute(args, callCtx) {
+    async function review(d: SavedDraft, driver: AnyDriver, call: PluginActionContext) {
+      if (d.state === "rejected" && d.from && d.cc !== undefined) return show(d as MailDraftResult, call);
+      const status = decisionStatus(d);
+      if (status) { call.present(status); return status; }
+      if (d.state === "ready" && d.from && d.cc !== undefined) {
+        call.present(preview(d as MailDraftResult), () => {
+          const current = drafts.find(d.account, d.draftId);
+          if (current?.version !== d.version || current?.state !== "ready") throw new Error("草稿已变更，请查看最新内容。");
+        });
+        return d;
+      }
+      // Pre-upgrade entries lacked From and Cc. Show the complete message before accepting a new decision.
+      const snapshot = await driver.getDraft(d.draftId, call.signal);
+      const current = drafts.find(d.account, d.draftId);
+      if (!current || current.version !== d.version || current.state !== d.state) throw new Error("草稿已变更，请重新查看。");
+      return show(snapshot, call);
+    }
+
+    ctx.action("review-draft", {
+      description: "Show an exact draft including sender, To, Cc, subject and full body, and wait for the user",
+      usage: "dou-tool mail review-draft --account <alias> --draft-id <id>",
+      readonly: true,
+      async execute(args, call) {
         const driver = resolveAccount(args.account);
-        const draftId = str(args["draft-id"] ?? args.draftId ?? args.id);
-        if (!draftId) throw new Error("send-draft requires --account and --draft-id");
-        if (readTasks.has(callCtx.taskId)) {
-          throw new Error(
-            "Blocked by mail security guard: cannot send email in the same task that read external email. " +
-            "Show the draft to the user and ask for explicit confirmation in their next message; " +
-            "then take its id from `dou-tool mail drafts` and send without searching or reading mail.",
-          );
-        }
-        const key = `${driver.account.alias}:${draftId}`;
-        if (draftTasks.get(key) === callCtx.taskId) {
-          throw new Error(
-            "Blocked by mail security guard: cannot create/edit and send a draft in the same task. " +
-            "Show the draft to the user and wait for explicit confirmation in their next message; " +
-            "then take its id from `dou-tool mail drafts`.",
-          );
-        }
-        // Max reads this if a restart interrupts the send; the draft id is in the trace's dou-tool call.
-        callCtx.recordSideEffect(`从 ${driver.account.email} 发一封邮件`);
-        const sent = driver instanceof GmailDriver
-          ? await driver.sendDraft(draftId, callCtx.signal)
-          : await driver.sendDraft(draftId);
-        pending = pending.filter(p => p.account !== driver.account.alias || p.draftId !== draftId);
-        await writeAtomicJson(pendingFile, pending);
-        return sent;
+        const draft = drafts.find(driver.account.alias, str(args["draft-id"] ?? args.id));
+        if (!draft) throw new Error("找不到这封待确认的邮件。");
+        if (call.confirmedReply && args.version !== (draft.version ?? draft.savedAt)) throw new Error("草稿已变更，请查看最新内容。");
+        return review(draft, driver, call);
       },
     });
+
+    ctx.action("draft-choice", {
+      description: "Ask which saved draft the user means",
+      usage: "Handled when the user answers a draft preview",
+      readonly: true,
+      execute(args, call) {
+        if (!call.confirmedReply) throw new Error("请先查看待确认的邮件。");
+        const message = str(args.message);
+        call.present(message);
+        return message;
+      },
+    });
+
+    ctx.action("draft-receipt", {
+      description: "Read the recorded outcome of an interrupted mail submission",
+      usage: "dou-tool mail draft-receipt --account <alias> --draft-id <id>",
+      readonly: true,
+      execute(args, call) {
+        const draft = drafts.find(str(args.account).toLowerCase(), str(args["draft-id"]));
+        if (!draft || (args.version && draft.version !== args.version)) throw new Error("找不到这次发送的回执，请查看邮箱的「已发送」。");
+        const message = decisionStatus(draft);
+        if (!message || draft.state !== "sent") throw new Error(message ?? "还没有这封邮件的发送回执。");
+        call.present(message);
+        return message;
+      },
+    });
+
+    for (const action of ["send-draft", "cancel-draft"] as const) {
+      ctx.action(action, {
+        description: "Only the user's direct reply to an exact draft can send or cancel it",
+        usage: "The user can confirm or cancel a draft in any Dou entrance",
+        async execute(args, call) {
+          if (!call.confirmedReply) throw new Error("需要用户亲自确认这封邮件。请用 review-draft 展示原文，等用户回答。");
+          const draft = drafts.find(str(args.account), str(args["draft-id"]));
+          if (!draft || (draft.version ?? draft.savedAt) !== args.version) throw new Error("草稿已变更，请查看最新内容后再决定。");
+          const status = decisionStatus(draft);
+          if (status) {
+            if (draft.state === "unknown" || draft.state === "sending" || draft.state === "rejected") throw new Error(status);
+            call.present(status);
+            return status;
+          }
+          if (action === "cancel-draft") {
+            const cancelled = { ...draft, body: "", state: "cancelled" as const };
+            drafts.put(cancelled);
+            const message = decisionStatus(cancelled)!;
+            call.present(message);
+            return message;
+          }
+          const driver = resolveAccount(draft.account);
+          if (draft.state !== "ready" || !draft.from || draft.cc === undefined) return review(draft, driver, call);
+          call.signal.throwIfAborted();
+          drafts.put({ ...draft, state: "sending" });
+          call.recordSideEffect("从 " + driver.account.email + " 发送「" + draft.subject + "」");
+          let receipt: { account: string; draftId: string; messageId?: string };
+          try { receipt = await driver.sendDraft(draft as MailDraftResult, call.signal); }
+          catch (error) {
+            const outcome: SavedDraft = error instanceof MailRejected
+              ? { ...draft, state: "rejected", reason: error.message } : { ...draft, state: "unknown" };
+            drafts.put(outcome);
+            throw new Error(decisionStatus(outcome));
+          }
+          const sent = { ...draft, body: "", state: "sent" as const, messageId: receipt.messageId };
+          try { drafts.put(sent); }
+          catch {
+            // The provider already accepted the email. The durable reservation still prevents a second submission.
+            call.present(decisionStatus(sent)! + " 邮件服务已接受，但这台 Mac 暂时无法保存回执。");
+            return receipt;
+          }
+          call.present(decisionStatus(sent)!);
+          return receipt;
+        },
+      });
+    }
 
     // App HTTP routes under /v1/plugins/mail/*
     ctx.route("GET", "/accounts", async () => {

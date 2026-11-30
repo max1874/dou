@@ -3,7 +3,7 @@ import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import type { Memory } from "./memory.ts";
-import type { PluginHost } from "./plugins.ts";
+import type { PluginHost, PluginReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { Store, Topic } from "./state.ts";
@@ -119,6 +119,9 @@ export type Task = {
   // The files sent with it, kept in the inbox, where the model reads them.
   files?: SavedFile[];
   quote?: Quote;
+  // A plugin bound this reply to a particular proposal when the owner's message arrived.
+  pluginReply?: PluginReply;
+  presented?: boolean;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
   background: boolean;
@@ -167,7 +170,10 @@ export type Events = {
 
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
 // after which a task in the conversation moves to the background.
-type Running = { controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean };
+type Running = {
+  controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean;
+  presentations?: { text: string; onPresent?: () => void }[];
+};
 
 // Where a task was asked: a terminal (no origin), an app, the schedule ("s-" and the job's key), or a Feishu message (its ID).
 export const entrance = ({ origin }: Pick<Task, "origin">) =>
@@ -293,7 +299,8 @@ export class Agent {
 
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
-  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = []) {
+  send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = [],
+    ownerReply?: { text: string; at: number }) {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
     const sentOnly = [images.length && `${images.length} 张图`, files.length && `${files.length} 个文件`].filter(Boolean).join("和 ");
     prompt = prompt.trim() || (sentOnly && `（发了 ${sentOnly}）`);
@@ -311,14 +318,25 @@ export class Agent {
     // Two tasks at once on the same notes recorded one photo twice and kept their changes out of git (2026-11-23 to 11-26).
     const current = this.#foreground;
     const mine = entrance({ origin }) !== "schedule";
-    if (current && mine && entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
+    const at = Date.now();
+    const own = !origin || origin === "app" ? { text: prompt, at } : ownerReply;
+    let pluginReply: PluginReply | undefined;
+    if (own && !quote && !images.length && !files.length) {
+      const previous = this.#tasks.findLast(task => task.topic === cleanTopic);
+      const preview = previous?.presented && previous.at <= own.at &&
+        (previous.status === "已完成" || (previous.pluginReply && previous.status === "未完成")) ? previous.result : undefined;
+      pluginReply = this.#plugins?.matchReply(own.text, own.at, preview);
+    }
+    if (current && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations && mine &&
+        entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
         (current.images?.length ?? 0) + images.length <= maxImages &&
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
       return this.#join(current, asked({ prompt, quote }), origin, images, files);
     }
-    const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
+    const task: Task = { id: ++this.#store.value.nextID, at, prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
+      ...pluginReply ? { pluginReply } : {},
       ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     this.#trimRecent(cleanTopic);
@@ -388,6 +406,7 @@ export class Agent {
   stop(id: number) {
     const task = this.#tasks.find(task => task.id === id && (task.status === "进行中" || task.status === "排队中"));
     if (!task) return false;
+    if (task.pluginReply && task.effects?.length) return false;
     const waiting = task.status === "排队中";
     task.status = "已停止";
     if (waiting) {
@@ -447,7 +466,9 @@ export class Agent {
   async resume() {
     for (const task of this.#tasks.filter(task => task.status === "进行中")) {
       task.background = true;
-      if (!untouched(task) || task.attempts >= 3) {
+      if (task.pluginReply && task.effects?.length) {
+        this.#launch(task);
+      } else if (!untouched(task) || task.attempts >= 3) {
         task.status = "未完成";
         task.result = task.changes.length
           ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
@@ -477,6 +498,7 @@ export class Agent {
     if (!again) task.attempts++;
     task.step = 0;
     task.result = "";
+    delete task.presented;
     task.steps = [];
     task.events = [];
     task.sources = [];
@@ -510,25 +532,58 @@ export class Agent {
 
   async #run(running: Running, task: Task) {
     const started = performance.now();
-    const paths = new Set<string>(roots);
+    const paths = new Set<string>(task.pluginReply ? [] : roots);
     let status: Task["status"] = "已完成";
+    let failure: string | undefined;
     const turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] } = {};
     try {
-      await this.#work(running, task, paths, turnState);
+      if (task.pluginReply) {
+        const { plugin, args, receipt } = task.pluginReply;
+        if (task.effects?.length) {
+          // An interrupted submission may have reached its destination. Only read its receipt.
+          if (!receipt || !this.#plugins?.hasReceipt(plugin, receipt)) throw new Error("上次操作的结果还不确定，请先核对。");
+          await this.#invokePlugin(task, running, { plugin, action: receipt, args }, "receipt");
+          if (!running.presentations) throw new Error("上次操作的结果还不确定，请先核对。");
+        } else {
+          await this.#invokePlugin(task, running, task.pluginReply, "confirmed");
+          if (!running.presentations) throw new Error("这次操作没有返回结果。");
+        }
+      } else {
+        await this.#work(running, task, paths, turnState);
+      }
     } catch (error) {
       if (error instanceof StateError) throw error;
       status = "未完成";
-      if (task.status !== "已停止") {
-        task.result = errorMessage(error);
-      }
+      if (task.status !== "已停止") failure = errorMessage(error);
     }
     running.clock(false);
     task.waiting = undefined;
     if (this.#closing) return;
     if (running.again && task.status === "进行中" && untouched(task)) return this.#launch(task, true);
+    if (task.status !== "已停止" && (running.presentations || task.pluginReply)) {
+      // Each version becomes answerable only when its own text is published. A stale version
+      // contributes its explanation instead of a preview whose contents are no longer current.
+      const parts: string[] = [];
+      const presentations = task.pluginReply && failure ? [] : running.presentations ?? [];
+      for (const part of presentations) {
+        try {
+          part.onPresent?.();
+          parts.push(part.text);
+        } catch (error) {
+          if (error instanceof StateError) throw error;
+          status = "未完成";
+          parts.push(errorMessage(error));
+        }
+      }
+      if (failure) parts.push(failure);
+      const text = parts.join("\n\n");
+      this.#events.text(task, (task.result ? "\n\n" : "") + text);
+      task.presented = true;
+      task.result = text;
+    } else if (failure) task.result = failure;
     if (task.status === "已停止") {
       status = "已停止";
-      if (task.result) task.result = sanitizeReply(task.result);
+      if (task.result && !task.presented) task.result = sanitizeReply(task.result);
     }
     task.status = status;
     task.sources = [...paths];
@@ -584,6 +639,32 @@ export class Agent {
       }, error => "未提交：" + errorMessage(error));
     }
     this.#remember(task);
+  }
+
+  async #invokePlugin(task: Task, run: Running, call: PluginReply, mode?: "confirmed" | "receipt") {
+    if (!this.#plugins) throw new Error("插件没有开启");
+    const { signal } = run.controller;
+    signal.throwIfAborted();
+    const { plugin, action, args } = call;
+    if (mode) this.#trace.write({ task: task.id, kind: "plugin", plugin, action });
+    const subject = [args.account, args.query, args.id ?? args["draft-id"]]
+      .filter(v => typeof v === "string" && v).join(" ").slice(0, 80);
+    const step: Step = { name: `${plugin}.${action}`, subject };
+    task.steps.push(step);
+    this.#events.step(task, step);
+    this.#events.changed(task);
+    return this.#plugins.invoke(plugin, action, args, {
+      taskId: task.id, signal, ...mode === "confirmed" ? { confirmedReply: true as const } : {},
+      present: (text, onPresent) => {
+        (run.presentations ??= []).push({ text, onPresent });
+      },
+      recordSideEffect: summary => {
+        signal.throwIfAborted();
+        if (mode === "receipt") throw new Error("核对上次操作的结果时不能再次提交。");
+        (task.effects ??= []).push(summary);
+        this.#store.save();
+      },
+    });
   }
 
   // Runs one turn through ANY peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) via the symmetric Harness contract + `dou-tool` bridge.
@@ -704,26 +785,12 @@ export class Agent {
           });
           result = { harness: worker.id, text: workerResult.text, links: workerResult.links };
         } else if (action === "plugin") {
-          if (!this.#plugins) throw new Error("plugin host is not enabled");
           const pluginName = typeof args.plugin === "string" ? args.plugin.trim() : "";
           const subAction = typeof args.action === "string" ? args.action.trim() : "";
           const subArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args)
             ? args.args as Record<string, unknown> : {};
           if (!pluginName || !subAction) throw new Error("plugin call requires plugin and action");
-          const subject = [subArgs.account, subArgs.query, subArgs.id ?? subArgs["draft-id"]]
-            .filter(v => typeof v === "string" && v).join(" ").slice(0, 80);
-          const step: Step = { name: `${pluginName}.${subAction}`, subject };
-          task.steps.push(step);
-          this.#events.step(task, step);
-          this.#events.changed(task);
-          result = await this.#plugins.invoke(pluginName, subAction, subArgs, {
-            taskId: task.id,
-            signal,
-            recordSideEffect: summary => {
-              (task.effects ??= []).push(summary);
-              this.#store.save();
-            },
-          });
+          result = await this.#invokePlugin(task, run, { plugin: pluginName, action: subAction, args: subArgs });
         } else {
           throw new Error(`unknown bridge action: ${action}`);
         }
@@ -749,12 +816,13 @@ export class Agent {
       }, {
         onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: activeHarness.id, attempt: task.attempts, images: task.images, messages }),
         onStepStart: step => {
-          if (step > 1 && task.result && !task.result.endsWith("\n")) task.result += "\n";
+          if (!run.presentations && step > 1 && task.result && !task.result.endsWith("\n")) task.result += "\n";
           task.step = step;
           task.sources = [...paths];
           this.#store.save();
         },
         onText: delta => {
+          if (run.presentations) return;
           task.result += delta;
           if (delta) this.#events.text(task, delta);
         },
@@ -798,7 +866,7 @@ export class Agent {
           this.#trace.write({ task: task.id, kind: "effect", ...effect });
         },
       });
-      task.result = sanitizeReply(text);
+      if (!run.presentations) task.result = sanitizeReply(text);
     } finally {
       dispose();
     }

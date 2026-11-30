@@ -234,26 +234,59 @@ export function parseMimeMessage(raw: string): ParsedEmail {
 
 function encodeHeaderUtf8(value: string): string {
   const clean = value.replace(/[\r\n]+/gu, " ").trim();
-  if (/^[\x20-\x7E]*$/u.test(clean)) return clean;
+  if (/^[\x20-\x7E]*$/u.test(clean) && !clean.includes("=?")) return clean;
   return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
 }
 
-export function extractEmailAddress(raw: string): string {
-  const angle = /<([^<>\s]+@[^<>\s]+)>/u.exec(raw);
-  if (angle) return angle[1]!.trim();
-  const bare = /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/u.exec(raw);
-  return bare ? bare[1]!.trim() : raw.trim();
-}
-
-export function buildRfc2822Message(opts: {
+type DraftFields = {
   from: string;
   to: string;
-  cc?: string;
+  cc: string;
   subject: string;
   body: string;
   inReplyTo?: string;
   references?: string;
-}): string {
+};
+
+// Only used when the provider has certainly not accepted this submission.
+export class MailRejected extends Error {}
+
+// Resolve display names once, before preview. MIME headers and SMTP then use the same mailboxes.
+function addresses(value: string): string[] {
+  const list = value.trim();
+  const mailbox = /(?:(?:"(?:[^"\\]|\\.)*"\s*|[^",<>:;@\\()[\]]*)<([^<>]+)>|([^\s<>,]+))\s*(?:,\s*|$)/yu;
+  const address = /^[A-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)*$/i;
+  const result: string[] = [];
+  if (list.endsWith(",")) throw new MailRejected("邮箱地址列表不完整，请补全后重新起草。");
+  while (mailbox.lastIndex < list.length) {
+    const match = mailbox.exec(list);
+    const addr = match?.[1] ?? match?.[2] ?? "";
+    if (!address.test(addr)) throw new MailRejected("邮箱地址格式无法确认。请使用完整邮箱地址，多人之间用逗号分隔。");
+    result.push(addr);
+  }
+  return result;
+}
+
+export function normalizeDraft<T extends DraftFields>(draft: T): T {
+  for (const field of [draft.from, draft.to, draft.cc, draft.subject, draft.inReplyTo ?? "", draft.references ?? ""]) {
+    if (typeof field !== "string" || /[\x00-\x1f\x7f]/u.test(field)) throw new MailRejected("草稿的邮件头格式无法确认，请重新起草。");
+  }
+  const from = addresses(draft.from);
+  const to = addresses(draft.to);
+  if (from.length !== 1 || !to.length || !draft.subject.trim() || typeof draft.body !== "string" || !draft.body.trim()) {
+    throw new MailRejected("邮件需要一个发件人，以及明确的收件人、主题和正文。");
+  }
+  return {
+    ...draft,
+    from: from[0]!,
+    to: to.join(", "),
+    cc: addresses(draft.cc).join(", "),
+    subject: draft.subject.trim(),
+    body: draft.body.replace(/\r\n?/gu, "\n"),
+  };
+}
+
+export function buildRfc2822Message(opts: DraftFields): string {
   const lines = [
     `From: ${opts.from.replace(/[\r\n]+/gu, " ")}`,
     `To: ${opts.to.replace(/[\r\n]+/gu, " ")}`,

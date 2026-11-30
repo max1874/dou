@@ -21,8 +21,14 @@ export type ConfigSchema = {
 export type PluginActionContext = {
   taskId: number;
   signal: AbortSignal;
+  confirmedReply?: true;
+  present(text: string, onPresent?: () => void): void;
   recordSideEffect(summary: string): void;
 };
+
+type ReplyAction = { action: string; args: Record<string, unknown>; receipt?: string };
+type ReplyMatcher = (text: string, at: number, previousReply?: string) => ReplyAction | undefined;
+export type PluginReply = ReplyAction & { plugin: string };
 
 export type PluginActionSpec = {
   description: string;
@@ -45,6 +51,7 @@ export type PluginContext = {
   readonly dataDir: string;
   readonly workspace: string;
   action(name: string, spec: PluginActionSpec): void;
+  matchReply(match: ReplyMatcher): void;
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
   effect(cleanup: () => Promise<void> | void): void;
   // Saves new settings and applies them by reloading the plugin, as when Max changes them on the plugins page.
@@ -92,6 +99,7 @@ type MountedPlugin = {
   error: string;
   config: Record<string, unknown>;
   actions: Map<string, PluginActionSpec>;
+  matchReply?: ReplyMatcher;
   routes: Map<string, PluginRouteHandler>;
   cleanups: (() => Promise<void> | void)[];
 };
@@ -243,6 +251,7 @@ export class PluginHost {
 
   async #unmount(entry: MountedPlugin): Promise<void> {
     entry.actions.clear();
+    delete entry.matchReply;
     entry.routes.clear();
     const cleanups = entry.cleanups.splice(0).reverse();
     for (const fn of cleanups) {
@@ -274,6 +283,7 @@ export class PluginHost {
         name,
         dataDir,
         workspace: this.#workspace,
+        matchReply: match => { entry.matchReply = match; },
         action: (actionName, spec) => {
           if (!/^[a-z][a-z0-9-]{0,31}$/u.test(actionName)) throw new Error(`invalid plugin action name: ${actionName}`);
           entry.actions.set(actionName, spec);
@@ -298,6 +308,19 @@ export class PluginHost {
       console.error(`Dou could not load the ${name} plugin:`, errorMessage(error));
       entry.error = error instanceof PluginSetupError ? error.message : `${entry.plugin.title}插件的设置不对，没能打开`;
     }
+  }
+
+  matchReply(text: string, at: number, previousReply?: string): PluginReply | undefined {
+    for (const [plugin, entry] of this.#mounted) {
+      if (entry.status !== "active") continue;
+      const reply = entry.matchReply?.(text, at, previousReply);
+      if (reply) return { ...reply, plugin };
+    }
+  }
+
+  hasReceipt(plugin: string, action: string) {
+    const entry = this.#mounted.get(plugin);
+    return entry?.status === "active" && entry.actions.get(action)?.readonly === true;
   }
 
   async invoke(pluginName: string, actionName: string, args: Record<string, unknown>, callCtx: PluginActionContext): Promise<unknown> {
