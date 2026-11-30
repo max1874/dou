@@ -12,8 +12,8 @@ struct ReplyText: View {
 
     var body: some View {
         MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale, tight: inBubble)
-            .font(.system(size: round((inBubble ? 15 : 15.5) * scale * 2) / 2))
-            .lineSpacing(round((inBubble ? 3.5 : 5.5) * scale * 2) / 2)
+            .font(.system(size: round((inBubble ? 14 : 15.5) * scale * 2) / 2))
+            .lineSpacing(round((inBubble ? 3 : 5.5) * scale * 2) / 2)
             .textSelection(.enabled)
             .frame(maxWidth: inBubble ? nil : .infinity, alignment: .leading)
     }

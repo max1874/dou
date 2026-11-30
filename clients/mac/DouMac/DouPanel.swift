@@ -1,56 +1,46 @@
 import DouKit
 import SwiftUI
 
-/// Dou himself, beside the conversation (`DESIGN.md`, "大刀阔斧"; after Grok Bot's and Muse's right columns): his face and what
-/// he is doing now, what he got done today, and what he will do next. A row of today scrolls the conversation to it; a row of
-/// next opens the job.
+/// Dou himself, beside the conversation, as Grok Bot's right column (`DESIGN.md`, 2026-11-30): where Grok shows the Bot's
+/// screen, Dou's face and what he is doing now; then what he got done today and his 定时任务, in Grok's Routines rows. A row
+/// of today scrolls the conversation to it; a job opens in this column; the 定时任务 heading opens the page of them all.
 struct DouPanel: View {
     @Environment(Model.self) private var model
     @State private var showsAllToday = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Header()
-                    .padding(.bottom, 22)
-                if !today.isEmpty {
-                    Heading("今天")
-                }
-                ForEach(showsAllToday ? today : Array(today.prefix(6))) { item in
-                    Row(item: item)
-                }
-                if today.count > 6 {
-                    Button(showsAllToday ? "收起" : "还有 \(today.count - 6) 件") { withMotion(.expand) { showsAllToday.toggle() } }
-                        .buttonStyle(.plain)
-                        .douFont(12.5)
-                        .foregroundStyle(.sub)
-                        .padding(.horizontal, 4)
-                        .padding(.top, 4)
-                }
-                if !next.isEmpty {
-                    Heading("接下来").padding(.top, today.isEmpty ? 0 : 20)
-                    ForEach(next) { job in
-                        JobRow(job: job)
-                    }
-                }
-                Button { model.select(.schedule) } label: {
-                    HStack(spacing: 4) {
-                        Text("全部定时任务")
-                        Image(systemName: "chevron.right").douFont(9.5, weight: .semibold)
-                    }
-                    .douFont(12.5)
-                    .foregroundStyle(.sub)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 4)
-                .padding(.top, 10)
+        VStack(spacing: 0) {
+            Bar {
+                Spacer()
+                CloseButton()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 24)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Header()
+                    if !today.isEmpty {
+                        Heading(title: "今天")
+                        ForEach(showsAllToday ? today : Array(today.prefix(6))) { Row(item: $0) }
+                        if today.count > 6 {
+                            Button(showsAllToday ? "收起" : "还有 \(today.count - 6) 件") { withMotion(.expand) { showsAllToday.toggle() } }
+                                .buttonStyle(.plain)
+                                .douFont(13)
+                                .foregroundStyle(.sub)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                    if !jobs.isEmpty {
+                        Button { model.select(.schedule) } label: { Heading(title: "定时任务").contentShape(.rect) }
+                            .buttonStyle(.plain)
+                            .help("全部定时任务")
+                        ForEach(jobs) { JobRow(job: $0) }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.never)
         }
-        .scrollIndicators(.never)
         .background(.sidePanel)
     }
 
@@ -63,46 +53,68 @@ struct DouPanel: View {
             .reversed()
     }
 
-    private var next: [Schedule.Job] {
-        let jobs = model.conversation.schedule?.jobs ?? []
-        return Array(jobs.filter { !$0.paused && $0.next != nil }.sorted { $0.next! < $1.next! }.prefix(5))
+    /// Every job, the next to run first and the paused last, as Grok lists its Routines.
+    private var jobs: [Schedule.Job] {
+        (model.conversation.schedule?.jobs ?? []).sorted { ($0.paused ? .distantFuture : $0.next ?? .distantFuture) < ($1.paused ? .distantFuture : $1.next ?? .distantFuture) }
     }
 }
 
-private struct Heading: View {
-    let title: String
-    init(_ title: String) { self.title = title }
+/// The × that puts the right column away; the conversation head's display button brings it back.
+struct CloseButton: View {
+    @Environment(Model.self) private var model
 
     var body: some View {
-        Text(title).douFont(13, weight: .semibold).foregroundStyle(.ink).padding(.horizontal, 4).padding(.bottom, 6)
+        Button { model.showsPanel = false } label: { Image(systemName: "xmark").douFont(13) }
+            .buttonStyle(.coss(.ghost, size: .icon))
+            .help("收起")
+            .padding(.trailing, -8)
     }
 }
 
-/// Dou's face, his name, and the one thing to know about him now: connecting, unreachable, at work on something, or there.
+/// A section's name: 12/16, ink at 60 per cent, padded 8 8 6 8.
+private struct Heading: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .douFont(12)
+            .foregroundStyle(.sub)
+            .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+            .padding(EdgeInsets(top: 8, leading: 8, bottom: 6, trailing: 8))
+            .padding(.top, 12)
+    }
+}
+
+/// Where Grok shows the Bot's screen, a 296 × 185 card with Dou's face, and under it the one thing to know about him now:
+/// connecting, unreachable, at work on something, or there.
 private struct Header: View {
     @Environment(Model.self) private var model
 
     var body: some View {
         let conversation = model.conversation
-        HStack(spacing: 12) {
-            Logo(size: 52, online: conversation.connection == .online)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Dou").douFont(18, weight: .semibold)
+        VStack(spacing: 12) {
+            Logo(size: 88, online: conversation.connection == .online)
+                .frame(maxWidth: .infinity)
+                .frame(height: 185)
+                .background(.card, in: .rect(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.inputLine, lineWidth: 0.5))
+            Group {
                 if conversation.connection == .unpaired {
                     Button("这台 Mac 的配对失效了，点这里重新配对") { model.disconnectRemote() }
                         .buttonStyle(.plain)
-                        .douFont(12.5)
                         .foregroundStyle(.dangerFg)
                 } else {
                     Text(status)
-                        .douFont(12.5)
                         .foregroundStyle(isError ? .dangerFg : .sub)
                         .lineLimit(2)
                         .contentTransition(.opacity)
                 }
             }
+            .douFont(13)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
         }
-        .padding(.horizontal, 4)
+        .padding(.top, 1)
         .motion(.swap, value: status)
     }
 
@@ -174,7 +186,7 @@ private struct Row: View {
     var body: some View {
         let entry = Entry(item, jobs: model.conversation.schedule?.jobs ?? [])
         Button { model.reveal(item) } label: {
-            PanelRow(icon: entry.icon, title: entry.title, detail: entry.detail, time: item.at.clock, hovered: hovered,
+            PanelRow(icon: entry.icon, title: entry.title, detail: "\(item.at.clock) · \(entry.detail)", hovered: hovered,
                      active: item.isActive)
         }
         .buttonStyle(.plain)
@@ -193,47 +205,43 @@ private struct JobRow: View {
     @State private var hovered = false
 
     var body: some View {
-        let next = job.next ?? .now
-        let day = next.beijingDay == Date.now.beijingDay ? "今天"
-            : next.beijingDay == Date.now.addingTimeInterval(86_400).beijingDay ? "明天"
-            : "\(next.dayHeading.name) \(next.dayHeading.detail)"
         let title = job.name ?? Markdown.plainSummary(job.text).split(separator: "\n").first.map(String.init) ?? job.text
         Button { model.inspect(.job(job.id)) } label: {
-            PanelRow(icon: job.action == "做" ? "clock" : "bell", title: title, detail: day, time: next.clock, hovered: hovered)
+            PanelRow(icon: job.paused ? "pause.circle" : "clock", title: title, detail: job.paused ? "已暂停" : job.when,
+                     hovered: hovered, tint: job.paused ? .sub : .ok)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
     }
 }
 
+/// Grok's Routines row: 48 high, a 14-point icon, the title over its detail, both 13/18.
 private struct PanelRow: View {
     let icon: String
     let title: String
     let detail: String
-    let time: String
     var hovered = false
     var active = false
+    var tint: Color = .sub
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 12) {
             Image(systemName: icon)
-                .douFont(13)
-                .foregroundStyle(.sub)
+                .font(.system(size: 13))
+                .foregroundStyle(tint)
                 .symbolEffect(.pulse, isActive: active)
-                .frame(width: 30, height: 30)
-                .background(.frameBg, in: .rect(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).douFont(13.5, weight: .medium).foregroundStyle(.ink).lineLimit(1)
-                if !detail.isEmpty {
-                    Text(detail).douFont(12).foregroundStyle(.sub).lineLimit(1)
-                }
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).foregroundStyle(.ink).lineLimit(1)
+                if !detail.isEmpty { Text(detail).foregroundStyle(.sub).lineLimit(1) }
             }
-            Spacer(minLength: 6)
-            Text(time).douFont(12).foregroundStyle(.sub).monospacedDigit()
+            .douFont(13)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(hovered ? .selected : .clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .frame(minHeight: 48)
+        .background(hovered ? .frameBg : .clear, in: .rect(cornerRadius: 8))
         .contentShape(.rect)
         .motion(.press, value: hovered)
     }

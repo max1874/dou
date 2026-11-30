@@ -24,7 +24,7 @@ import SwiftUI
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
 /// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
-///   walks the toolbar's pages, or changes nothing (the baseline), printing `step` before each change and
+///   walks the pages, or changes nothing (the baseline), printing `step` before each change and
 ///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
     #if DEBUG

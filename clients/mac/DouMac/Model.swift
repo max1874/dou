@@ -2,7 +2,7 @@ import DouKit
 import Foundation
 import Observation
 
-/// What occupies the window below the toolbar: the conversation, or one of the two pages its toolbar opens.
+/// What occupies the middle column: the conversation, or one of the two pages the sidebar and Dou's column open.
 enum Section: Hashable {
     case dou
     case schedule
@@ -33,6 +33,8 @@ final class Model {
     /// What the inspector showed before, for its back button.
     private(set) var previous: Focus?
     var showsInspector = false
+    /// Whether the right column (Dou, or what was opened) is out: the conversation head's display button and its × toggle it.
+    var showsPanel = true
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
     /// What was pasted or dropped into the composer, sent with the draft.
@@ -40,7 +42,7 @@ final class Model {
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// The toolbar's search over everything said; while it holds text, its results stand in for the conversation.
+    /// The sidebar's search over everything said; while it holds text, its results stand in for the conversation.
     var search = ""
     /// Counts ⌘F presses, which live in the menu, for the window to put the cursor in the search field.
     private(set) var findRequests = 0
@@ -128,6 +130,7 @@ final class Model {
         self.focus = focus
         inspection += 1
         showsInspector = true
+        showsPanel = true
     }
 
     func back() {

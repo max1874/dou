@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Where Max talks to Dou: one rounded field the width of the column, growing with what he types, holding what he pasted or
+/// Where Max talks to Dou, Grok's composer (`DESIGN.md`, 2026-11-30): one 44-point capsule the width of the column, growing with what he types, holding what he pasted or
 /// dropped above the words. Its button sends; with nothing to send while Dou works on something here, it stops that (⌘.).
 /// What Dou is doing elsewhere, and whether he can be reached, is in his column beside the conversation.
 struct Composer: View {
@@ -17,17 +17,18 @@ struct Composer: View {
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty }
 
     var body: some View {
-        let fieldSize = round(15 * scale * 2) / 2
+        let fieldSize = round(14 * scale * 2) / 2
         let current = model.conversation.current
         HStack(alignment: .bottom, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 if !model.attachments.isEmpty {
-                    Attachments().padding(.top, 5)
+                    Attachments().padding(.top, 6)
                 }
                 // No placeholder: an empty field beside Dou needs no words saying what it is for (Max, 2026-11-30).
                 MessageField(text: Bindable(model).draft, fontSize: fieldSize, onSubmit: send) { model.attachments += $0 }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
             }
+            .frame(minHeight: 28)
             .motion(.presence, value: model.attachments.isEmpty)
 
             Group {
@@ -41,10 +42,10 @@ struct Composer: View {
                         }
                     } label: {
                         Image(systemName: "stop.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(canSend ? .ink : .onInk)
-                            .frame(width: 32, height: 32)
-                            .background(canSend ? .selected : .ink, in: .circle)
+                            .frame(width: 28, height: 28)
+                            .background(canSend ? .frameBg : .ink, in: .circle)
                     }
                     .disabled(stopping)
                     .keyboardShortcut(".", modifiers: .command)
@@ -53,13 +54,13 @@ struct Composer: View {
                 }
                 if current == nil || canSend {
                     Button(action: send) {
+                        // Always there, as Grok's microphone is; black once there is something to send.
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundStyle(.onInk)
-                            .frame(width: 32, height: 32)
-                            .background(.ink, in: .circle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(canSend ? .onInk : .faint)
+                            .frame(width: 28, height: 28)
+                            .background(canSend ? .ink : .frameBg, in: .circle)
                     }
-                    .opacity(canSend ? 1 : 0)
                     .disabled(!canSend)
                     .accessibilityLabel("发送")
                 }
@@ -68,16 +69,18 @@ struct Composer: View {
             .transition(.opacity)
             .motion(.press, value: [canSend, current != nil])
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .background(.composer, in: .rect(cornerRadius: 23, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(.line, lineWidth: 1))
-        .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.045), radius: 5, y: 2)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(.composer, in: .rect(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.line, lineWidth: 0.5))
+        // rgba(0,0,0,.06) 0 2px 4px -2px, rgba(0,0,0,.05) 0 4px 12px -1px
+        .shadow(color: .black.opacity(scheme == .dark ? 0.2 : 0.06), radius: 1, y: 2)
+        .shadow(color: .black.opacity(scheme == .dark ? 0.2 : 0.05), radius: 5.5, y: 4)
         .frame(maxWidth: ConversationView.column)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 20)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
     }
 

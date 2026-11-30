@@ -27,7 +27,7 @@ struct ItemView: View {
             let scheduled = Scheduled(item, jobs: jobs)
             DouSays(caption: scheduled.caption ?? scheduled.name, instruction: item.scheduleInstruction) { Answer(item: item) }
         default:
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 Prompt(item: item)
                 Answer(item: item)
             }
@@ -42,6 +42,7 @@ private struct DouSays<Content: View>: View {
     var instruction = ""
     @ViewBuilder var content: Content
     @State private var showsInstruction = false
+    @Environment(\.bubbleWidth) private var width
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -72,7 +73,7 @@ private struct DouSays<Content: View>: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .frame(maxWidth: 580, alignment: .leading)
+                        .frame(maxWidth: width, alignment: .leading)
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.line, lineWidth: 1))
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.reveal)
@@ -84,21 +85,39 @@ private struct DouSays<Content: View>: View {
     }
 }
 
-/// Dou's side of the conversation: a bubble as wide as what it holds, up to most of the column.
+/// Dou's side of the conversation: Grok's grey bubble, as wide as what it holds up to the bubble width.
 /// Its tooltip and 复制 cover the bubble itself, not the empty width beside a short one.
 private struct Bubble<Content: View>: View {
     var help = ""
     var copy = ""
     @ViewBuilder var content: Content
+    @Environment(\.bubbleWidth) private var width
 
     var body: some View {
         content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.bubble, in: .rect(cornerRadius: 18, style: .continuous))
+            .bubble(.bubble)
             .help(help)
             .contextMenu { if !copy.isEmpty { CopyButton(text: copy) } }
-            .frame(maxWidth: 580, alignment: .leading)
+            .frame(maxWidth: width, alignment: .leading)
+    }
+}
+
+extension View {
+    /// Grok's bubble: 12 × 8 inside around 20-point lines, a capsule while it holds one line (radius 18 at 36 high) and radius 16 once it holds more.
+    func bubble(_ fill: Color) -> some View { modifier(BubbleShape(fill: fill)) }
+}
+
+private struct BubbleShape: ViewModifier {
+    let fill: Color
+    @State private var height: CGFloat = 36
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            // 8 in Grok, around 20-point lines: the system font sets 14 points in 17, and line spacing 3 makes up the rest.
+            .padding(.vertical, 9.5)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .background(fill, in: .rect(cornerRadius: height < 44 ? 18 : 16, style: .continuous))
     }
 }
 
@@ -115,6 +134,7 @@ private struct CopyButton: View {
 
 private struct Prompt: View {
     let item: Item
+    @Environment(\.bubbleWidth) private var width
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -136,16 +156,14 @@ private struct Prompt: View {
             }
             if !item.words.isEmpty {
                 Text(item.words)
-                    .douFont(15)
-                    .lineSpacing(3.5)
+                    .douFont(14)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .foregroundStyle(.ink)
-                    .background(.mine, in: .rect(cornerRadius: 18, style: .continuous))
+                    .foregroundStyle(.onMine)
+                    .bubble(.mine)
             }
         }
-        .frame(maxWidth: 460, alignment: .trailing)
+        .frame(maxWidth: width, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
@@ -223,17 +241,24 @@ private struct Answer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // What the changes did ("已加定时任务 · 每月 5 日 08:00 · …"), once done, centred above the answer as Grok says
+            // "Created Routine"; while running the last one is his status.
+            ForEach(item.status == .running ? [] : item.events, id: \.self) { event in
+                Label(event, systemImage: "checkmark.circle")
+                    .labelStyle(ChipLabel())
+                    .douFont(12)
+                    .foregroundStyle(.sub)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 4)
+                    .help(event)
+            }
             Bubble(help: item.steps.isEmpty ? "" : item.stepsLine, copy: item.text) { content }
             if !item.citations.isEmpty {
                 Quotes(citations: item.citations)
             }
-            // What the changes did ("已加定时任务 · 每月 5 日 08:00 · …"), once done; while running the last one is his status.
-            let events = item.status == .running ? [] : item.events
-            if !item.changes.isEmpty || !item.links.isEmpty || !events.isEmpty {
+            if !item.changes.isEmpty || !item.links.isEmpty {
                 FlowLayout(spacing: 6) {
-                    ForEach(events, id: \.self) { event in
-                        ChipBody(label: Label(event, systemImage: "checkmark"), interactive: false).help(event)
-                    }
                     if !item.changes.isEmpty { ChangeChips(item: item) }
                     if !item.links.isEmpty { SourcesPill(links: item.links) }
                 }
@@ -314,11 +339,11 @@ private struct ChipBody<Content: View>: View {
     var body: some View {
         label
             .labelStyle(ChipLabel())
-            .douFont(12.5)
+            .douFont(13)
             .foregroundStyle(.ink)
             .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 24)
             .background(hovered && interactive && enabled ? .selected : .frameBg, in: .capsule)
             .contentShape(.capsule)
             .opacity(pressed ? 0.6 : enabled ? 1 : 0.5)
@@ -329,8 +354,8 @@ private struct ChipBody<Content: View>: View {
 
 private struct ChipLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            configuration.icon.douFont(11).foregroundStyle(.sub)
+        HStack(spacing: 4) {
+            configuration.icon.douFont(11)
             configuration.title
         }
     }
@@ -442,6 +467,7 @@ private struct Quotes: View {
 
 private struct QuoteCard: View {
     @Environment(Model.self) private var model
+    @Environment(\.bubbleWidth) private var width
     @State private var hovered = false
     let citation: Citation
 
@@ -454,7 +480,7 @@ private struct QuoteCard: View {
                     Text(quote)
                         .douFont(14)
                         .foregroundStyle(.ink)
-                        .lineSpacing(5)
+                        .lineSpacing(3)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
                         .textRenderer(Marker(color: hovered ? .markedHover : .marked))
@@ -464,10 +490,10 @@ private struct QuoteCard: View {
                     .douFont(12)
                     .foregroundStyle(.sub)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: 580, alignment: .leading)
-            .background(hovered ? .selected : .frameBg, in: .rect(cornerRadius: 14, style: .continuous))
+            .padding(12)
+            .frame(maxWidth: width, alignment: .leading)
+            .background(.surface, in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(hovered ? .sub : .inputLine, lineWidth: hovered ? 1 : 0.5))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

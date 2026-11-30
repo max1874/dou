@@ -61,8 +61,9 @@ struct ConversationView: View {
         let loadingOlder = model.conversation.loadingOlder
 
         VStack(spacing: 0) {
+            Head()
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     if !rows.isEmpty && (hasMore || loadingOlder) {
                         HStack {
                             Spacer()
@@ -101,13 +102,14 @@ struct ConversationView: View {
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: Self.column)
-                .padding(.horizontal, 28)
-                .padding(.top, 16)
-                .padding(.bottom, 32)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: size.height, alignment: .bottom)
             }
             .scrollPosition($position)
+            .environment(\.bubbleWidth, max(300, (min(size.width - 40, Self.column)) * 0.78))
             // What scrolls under the bar, or down behind the composer, fades out instead of being cut off.
             .overlay {
                 VStack(spacing: 0) {
@@ -133,7 +135,7 @@ struct ConversationView: View {
                 guard let id = model.revealing?.id else { return }
                 try? await Task.sleep(for: .milliseconds(300))
                 following = false
-                // A little below the top, so its caption clears the toolbar the column scrolls under.
+                // A little below the top, so its caption clears the fade under the head.
                 withMotion(.panel) { position.scrollTo(id: id, anchor: UnitPoint(x: 0.5, y: 0.08)) }
                 model.revealed()
             }
@@ -224,14 +226,40 @@ private struct TimeLine: View {
         let day = at.dayHeading
         let older = day.name != "今天" && day.name != "昨天"
         let from = entrance == .feishu || entrance == .terminal ? " · " + entrance.label : ""
-        Text("\(Text(day.name).fontWeight(.semibold))\(older ? " " + day.detail : "") \(at.clock)\(from)")
+        Text("\(day.name)\(older ? " " + day.detail : "") \(at.clock)\(from)")
             .douFont(12)
-            .foregroundStyle(.faint)
+            .foregroundStyle(.sub)
             .monospacedDigit()
             .frame(maxWidth: .infinity)
-            .padding(.top, 6)
+            .padding(.top, 4)
             .accessibilityAddTraits(.isHeader)
     }
+}
+
+/// Grok Bot's conversation head: 44 high, the face at 20 points and the name, and at the far end the display button that
+/// brings back the right column once it has been put away.
+private struct Head: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        Bar {
+            Logo(size: 20)
+            Text("Dou").douFont(13, weight: .medium)
+            Spacer()
+            if !model.showsPanel {
+                Button { model.showsPanel = true } label: { Image(systemName: "display").douFont(14) }
+                    .buttonStyle(.coss(.ghost, size: .icon))
+                    .help("看 Dou 在做什么")
+                    .padding(.trailing, -8)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// How wide a bubble may grow: Grok's 300 of its 383-point column, and the same share of a wider one.
+extension EnvironmentValues {
+    @Entry var bubbleWidth: CGFloat = 300
 }
 
 private struct Extent: Equatable {

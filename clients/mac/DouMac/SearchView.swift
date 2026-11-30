@@ -2,7 +2,7 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// What the toolbar's search found in everything said (`GET /v1/history`), newest first under a heading per day. It stands
+/// What the sidebar's search found in everything said (`GET /v1/history`), newest first under a heading per day. It stands
 /// in for the conversation while the field holds text, and clearing the field brings the conversation back.
 struct SearchView: View {
     @Environment(Model.self) private var model

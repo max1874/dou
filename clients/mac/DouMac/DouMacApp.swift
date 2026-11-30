@@ -24,8 +24,9 @@ struct DouMacApp: App {
             .capture(.main)
             .environment(model)
         }
-        .windowToolbarStyle(.unified(showsTitle: false))
-        .defaultSize(width: 1120, height: 800)
+        // No title bar: as in Grok Bot, the traffic lights sit in the sidebar and each column draws its own 44-point head.
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1024, height: 768)
         .commands {
             CommandGroup(after: .appInfo) {
                 PairButton()

@@ -42,6 +42,10 @@ Later that day, three more (2026-11-30):
 - **A pasted or dropped file is sent, not its path.** A CleanShot image pasted on the MacBook arrived as `/Users/max/Library/…png 删`, a path that does not exist on the Mac mini where Dou runs. Images and files pasted or dropped into the composer show in it as attachments and travel as their bytes, and Dou takes them as he takes Feishu's. No attachment button on any platform: "直接粘贴 or 拖进去应该都可以 work；所有平台都应该这样".
 - **The phones follow 大刀阔斧** ("全部跟上"): bubbles on both sides, the palette, the composer (no placeholder, stop as the send button's other face), only quotes and changes under a bubble; the right column's state, 今天 and 接下来 live behind Dou's face in the top-left.
 
+On the result of those three, all platforms shipped: "感觉 UI 越来越丑", then "先对着一个 personal agent 的 ui 做到 pixel 级别的 copy 再自己做吧". Each round had added a grey box for each new piece of information (chips, cards, badges) and removed nothing. The next step is a pixel-level copy of one personal agent's real window (sizes, spacing, type, colour, measured from its own screenshots at known scale), keeping only Dou's own face, name and words; Dou's own changes come after that copy and are made against it.
+
+The copy is of Grok Bot's window as xAI's design article draws it in HTML at 1024 × 768 (`~/AI/Artifacts/Dou/UI/v14-像素复刻/`, with every element's measured geometry and style in `Reference/grokbot-window-spec.json`). Its left column lists several Bots; Dou is one, so Max chose to copy the column with Dou as its only row ("first one", 2026-11-30) rather than drop it.
+
 ## Three visible fixes (Max, 2026-11-27)
 
 Max boxed three places on the shipped Mac window in red ("你觉得这样没问题？") and, told what was wrong with each, said "改，三条一起改". This supersedes 划线's "bar of words" and the Topics tabs and 聊天记录 page of 2026-11-23; everything else in 划线 stands. Before and after: `~/AI/Artifacts/Dou/UI/v8-三处修改/`.

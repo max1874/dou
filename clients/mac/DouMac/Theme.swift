@@ -2,9 +2,10 @@ import AppKit
 import DouKit
 import SwiftUI
 
-/// Dou's colours (`DESIGN.md`, "大刀阔斧"): neutral greys as Grok Bot and Muse use them, one grey for secondary text, a bubble
-/// for each side, and one mark: the highlighter over a line quoted from the notes. Nothing else carries colour except the
-/// states that need it.
+/// Dou's colours, copied from Grok Bot's window as xAI's design article draws it (`DESIGN.md`, 2026-11-30; the measured
+/// tokens are `~/AI/Artifacts/Dou/UI/v14-像素复刻/Reference/grokbot-window-spec.json`): a near-white panel, a greyer
+/// sidebar, ink at four strengths, a black bubble for Max and a grey one for Dou. The highlighter over a quoted line and the
+/// states are Dou's own. Dark is the same scale turned over.
 enum CossPalette {
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -25,36 +26,41 @@ enum CossPalette {
         dynamic(light: hex(light, alpha: lightAlpha), dark: hex(dark, alpha: darkAlpha))
     }
 
-    // Surfaces
-    static let surface = pair(0xffffff, 0x161616)
-    static let sidePanel = pair(0xf6f6f7, 0x1c1c1c)
-    static let card = pair(0xf9f9fa, 0x1f1f1f)
-    static let frameBg = pair(0x1d1d1f, 0xffffff, lightAlpha: 0.05, darkAlpha: 0.06)
-    static let selected = pair(0x1d1d1f, 0xffffff, lightAlpha: 0.085, darkAlpha: 0.10)
-    /// Dou's side of the conversation.
-    static let bubble = pair(0xf0f0f2, 0x262626)
-    /// Max's side.
-    static let mine = pair(0xe3e3e8, 0x3a3a3c)
-    static let composer = pair(0xffffff, 0x1f1f1f)
-    static let field = pair(0xffffff, 0x1f1f1f)
+    // Surfaces: --fig-panel, --fig-sidebar, --fig-card
+    static let surface = pair(0xfcfcfc, 0x161616)
+    static let sidebar = pair(0xf7f7f7, 0x1c1c1c)
+    static let sidePanel = surface
+    static let card = pair(0xeeeeee, 0x262626)
+    /// A field or a quiet button: rgba(119, 119, 119, .09); a selected row: .17.
+    static let frameBg = pair(0x777777, 0xffffff, lightAlpha: 0.09, darkAlpha: 0.07)
+    static let selected = pair(0x777777, 0xffffff, lightAlpha: 0.17, darkAlpha: 0.12)
+    /// Dou's side of the conversation: --fig-bubble-bot.
+    static let bubble = card
+    /// Max's side: --fig-bubble-user, with --fig-on-bubble on it.
+    static let mine = pair(0x070707, 0xf2f2f2)
+    static let onMine = pair(0xfcfcfc, 0x141414)
+    static let composer = surface
+    static let field = surface
 
-    // Text
-    static let ink = pair(0x1d1d1f, 0xf2f2f2)
-    static let onInk = pair(0xfafafa, 0x1d1d1f)
-    static let sub = pair(0x6e6e73, 0x9b9b9b)
-    static let faint = pair(0x6e6e73, 0x9b9b9b)
+    // Text: --fig-ink and its 60 and 40 per cent
+    static let ink = pair(0x141414, 0xf2f2f2)
+    static let onInk = pair(0xffffff, 0x141414)
+    static let sub = pair(0x141414, 0xf2f2f2, lightAlpha: 0.6, darkAlpha: 0.6)
+    static let faint = pair(0x141414, 0xf2f2f2, lightAlpha: 0.4, darkAlpha: 0.4)
+    /// A status in a pill: --fig-neutral-text.
+    static let neutral = pair(0x3d3d3d, 0xc2c2c2)
 
-    // Hairlines
-    static let line = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.09, darkAlpha: 0.08)
-    static let inputLine = pair(0x1c1b1a, 0xffffff, lightAlpha: 0.14, darkAlpha: 0.14)
+    // Hairlines: --fig-ink-10 between and around things, --fig-ink-15 for the inspector's edge and inner cards
+    static let line = pair(0x141414, 0xffffff, lightAlpha: 0.1, darkAlpha: 0.1)
+    static let inputLine = pair(0x141414, 0xffffff, lightAlpha: 0.15, darkAlpha: 0.15)
 
     // The highlighter, at rest and under the pointer
     static let marked = pair(0xffefa6, 0x524417)
     static let markedHover = pair(0xffe57a, 0x66551c)
 
     // States
-    static let ok = pair(0x2f9e6b, 0x4cc38a)
-    static let okFg = pair(0x1f7a50, 0x4cc38a)
+    static let ok = pair(0x009957, 0x4cc38a)
+    static let okFg = pair(0x009957, 0x4cc38a)
     static let danger = pair(0xd4483a, 0xf0776a)
     static let dangerFg = pair(0xb93a2c, 0xf0776a)
     static let warning = pair(0xf59e0b, 0xfbbf24)
@@ -65,6 +71,9 @@ enum CossPalette {
 extension ShapeStyle where Self == Color {
     static var surface: Color { CossPalette.surface }
     static var sidePanel: Color { CossPalette.sidePanel }
+    static var sidebar: Color { CossPalette.sidebar }
+    static var onMine: Color { CossPalette.onMine }
+    static var neutral: Color { CossPalette.neutral }
     static var line: Color { CossPalette.line }
     static var inputLine: Color { CossPalette.inputLine }
     static var frameBg: Color { CossPalette.frameBg }
@@ -161,14 +170,14 @@ extension PageTitle where Trailing == EmptyView {
     }
 }
 
-/// The 52-point bar at the top of the inspector, which also drags the window.
+/// The 44-point bar at the top of a column, which also drags the window.
 struct Bar<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: 10) { content }
-            .padding(.horizontal, 20)
-            .frame(height: 52)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
     }
 }
