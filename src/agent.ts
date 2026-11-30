@@ -283,8 +283,9 @@ export class Agent {
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
   send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = []) {
-    const sentOnly = [images.length && `${images.length} 张图`, files.length && `${files.length} 个文件`].filter(Boolean).join("和");
-    prompt = prompt.trim() || (sentOnly && `（发了${sentOnly}）`);
+    // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
+    const sentOnly = [images.length && `${images.length} 张图`, files.length && `${files.length} 个文件`].filter(Boolean).join("和 ");
+    prompt = prompt.trim() || (sentOnly && `（发了 ${sentOnly}）`);
     if (!prompt) throw new Error("这条消息是空的");
     if (Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("这段话太长了，分几次发吧");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
