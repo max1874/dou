@@ -2,6 +2,8 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
+[Channel mail reminders across 31 products](mail-reminder-comparison.md) compares a single request against the whole survey. It distinguishes actual deliveries, observations at a product component, source-code behavior and the maker's published contract.
+
 ## Personal agents as of 2026-11-30
 
 This comparison starts with a job someone can give the product: tell it a personal fact, correct it later from another device, delegate something that takes time, or let it act through a connected account. The field includes consumer assistants, self-hosted agents and managed versions people can use instead of Dou. A coding runtime, model or connector alone serves a different job. The evidence below is from the makers' documentation or release artifacts. A published feature establishes what to try in a comparative run. No competitor was signed into or scored for reliability in this pass.

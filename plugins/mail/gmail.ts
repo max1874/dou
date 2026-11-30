@@ -345,13 +345,17 @@ export class GmailDriver {
       if (next === cursor) throw new Error("Gmail 的邮件分页没有继续。");
       return { cursor: next, messages, more: true };
     }
-    // A long stop can expire the watermark captured before the scan. Keep the
-    // requested time until history has caught up, so mail arriving mid-scan survives.
+    // Keep the subscription boundary even after a successful history sync. Gmail can
+    // expire a healthy watch's history later. Its remaining inbox messages can still
+    // be recovered by date and deduplicated by provider ID in the channel transaction.
     const handoff = /^handoff:(\d+):(.+)$/u.exec(cursor);
-    const page = await this.#historyChanges(handoff?.[2] ?? cursor, signal);
-    if (handoff && page.reset) return { cursor: `since:${handoff[1]}:${page.cursor}`, messages: [], more: true };
-    if (handoff && page.more) return { ...page, cursor: `handoff:${handoff[1]}:${page.cursor}` };
-    return page;
+    // Old numeric cursors carry no subscription date. Preserve their history and
+    // save the recovery boundary before a failed or interrupted first request.
+    if (!handoff) return { cursor: `handoff:${Date.now()}:${cursor}`, messages: [], more: true };
+    const [, since, history] = handoff;
+    const page = await this.#historyChanges(history!, signal);
+    if (page.reset) return { ...page, cursor: `since:${since}:${page.cursor}`, more: true };
+    return { ...page, cursor: `handoff:${since}:${page.cursor}` };
   }
 
   async #historyChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
