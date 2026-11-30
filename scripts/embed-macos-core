@@ -90,6 +90,7 @@ sign_helper() {
     shift
     lipo -create "$@" -output "$helpers/$name"
     local options=(--force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime)
+    if [[ "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}" == "Developer ID Application"* ]]; then options+=(--timestamp); fi
     if [[ "$name" == dou-node ]]; then options+=(--entitlements "$repo/scripts/macos-node.entitlements"); fi
     codesign "${options[@]}" "$helpers/$name"
 }

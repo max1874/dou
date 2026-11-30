@@ -18,7 +18,7 @@ export type Said = {
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
-    changes: string[]; commit: string; revision?: string;
+    changes: string[]; commit: string; revision?: string; originals?: string; originalPaths?: string[];
   };
 };
 export type SavedTurn = Said & { task: NonNullable<Said["task"]> };

@@ -83,6 +83,7 @@ export type HarnessCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: HarnessModelEvent) => void;
   onTool?: (event: HarnessToolEvent) => void;
+  beforeFileWrite?: (path: string, original?: { text: string; mode: number }) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };

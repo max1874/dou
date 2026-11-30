@@ -157,6 +157,9 @@ export type Task = {
   links?: Link[];
   // Notes this task changed, recorded before writes and reconciled from git at end.
   changes: string[];
+  // The original note contents stay in local Git objects. Only their lookup key travels with the task.
+  originals?: string;
+  originalPaths?: string[];
   // External side effects (e.g. mutating CLI commands) recorded before execution so restarts never replay them blindly.
   effects?: string[];
   commit: string;
@@ -190,6 +193,7 @@ export type OwnerReply = { text: string; at: number; previous?: PresentedReply; 
 // after which a task in the conversation moves to the background.
 type Running = {
   controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean;
+  writing?: Set<string>;
   presentations?: { text: string; onPresent?: () => string | void }[];
 };
 
@@ -215,7 +219,8 @@ function saidTask(task: Task, reply = told(task)) {
     task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
-      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
+      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
+      originals: task.originals, originalPaths: task.originalPaths } };
 }
 
 export class Agent {
@@ -468,7 +473,8 @@ export class Agent {
       if (!revision) throw new Error("这件事没有能撤销的改动");
       pending[id] ??= Date.now();
       this.#store.save();
-      const done = await this.#workspace.revert(revision, entry.task).catch(error => {
+      const legacy = entry.task.originals ? undefined : this.#trace.legacyEdits(id);
+      const done = await this.#workspace.revert(revision, entry.task, legacy).catch(error => {
         delete pending[id];
         this.#store.save();
         throw error;
@@ -688,7 +694,14 @@ export class Agent {
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
   async #end(task: Task, baselineDirty?: ReadonlySet<string>, beforeSchedule?: readonly Job[]) {
     if (baselineDirty && beforeSchedule) {
-      const reconciled = await this.#workspace.reconcile(baselineDirty, beforeSchedule, task.changes).catch(() => undefined);
+      const excluded = new Set(baselineDirty);
+      for (const [id, running] of this.#running) {
+        if (id !== task.id) for (const path of running.writing ?? []) excluded.add(path);
+      }
+      const reconciled = await this.#workspace.reconcile(excluded, beforeSchedule, task.changes, task).catch(error => {
+        task.commit = "未提交：没能核对这次笔记改动，请检查原文。";
+        console.error("Dou could not reconcile its note changes:", errorMessage(error));
+      });
       if (reconciled) {
         task.changes = [...new Set([...task.changes.filter(p => reconciled.changes.includes(p)), ...reconciled.changes])];
         if (reconciled.events.length) task.events.push(...reconciled.events);
@@ -700,9 +713,10 @@ export class Agent {
         }
       }
     }
-    if (task.changes.length) {
-      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt).then(done => {
+    if (task.changes.length && !task.commit) {
+      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task.originals, task.originalPaths).then(done => {
         if (!done) return "没有改动需要提交";
+        task.originalPaths = done.originalPaths;
         task.revision = done.revision;
         return committed("已提交", done);
       }, error => "未提交：" + errorMessage(error));
@@ -754,6 +768,35 @@ export class Agent {
     if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     turnState.baselineDirty = await this.#workspace.dirtyFiles();
     turnState.beforeSchedule = (await this.#workspace.schedule()).jobs;
+
+    const originalKey = task.originals ?? randomUUID();
+    const written = new Set<string>();
+    const refused = new Map<string, string>();
+    const beforeFileWrite = async (path: string, original?: { text: string; mode: number }) => {
+      signal.throwIfAborted();
+      if (!isWorkspaceNotePath(path) || written.has(path)) return;
+      try {
+        for (const other of this.#running.values()) {
+          if (other !== run && other.writing?.has(path)) throw new Error("另一件事正在改这篇笔记，请等它完成再改。");
+        }
+        (run.writing ??= new Set()).add(path);
+        const saved = await this.#workspace.beforeNoteWrite(originalKey, path, original);
+        signal.throwIfAborted();
+        task.originals = originalKey;
+        if (saved && !task.originalPaths?.includes(path)) (task.originalPaths ??= []).push(path);
+        if (!saved && task.originalPaths?.includes(path)) task.originalPaths = task.originalPaths.filter(p => p !== path);
+      } catch (error) {
+        run.writing?.delete(path);
+        refused.set(path, errorMessage(error));
+        throw error;
+      }
+    };
+    const recordNoteWrite = (path: string) => {
+      written.add(path);
+      refused.delete(path);
+      if (!task.changes.includes(path)) task.changes.push(path);
+    };
+    const onlyRefused = () => refused.size > 0 && !task.changes.length && !task.effects?.length && !run.presentations;
 
     const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
     const running = others.length ? "（Still running in the background, as data: " +
@@ -825,6 +868,7 @@ export class Agent {
         } else if (action === "keep") {
           const unfinished = this.#tasks.filter(other => other !== task && other.status === "进行中").flatMap(other => other.changes);
           const { kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
+          if (kept.length) task.originals ??= originalKey;
           task.changes.push(...kept.filter(path => !task.changes.includes(path)));
           this.#store.save();
           result = { kept, left, committed: "when this task ends" };
@@ -845,6 +889,7 @@ export class Agent {
             cwd: workerCwd,
             env: { DOU_BRIDGE_SOCK: this.#bridge.socketPath, DOU_TASK_TOKEN: token, PATH: this.#binDir },
           }, {
+            beforeFileWrite: workerCwd === this.#workspace.root ? beforeFileWrite : undefined,
             onStep: step => {
               const forwarded: Step = { name: step.name, subject: `[${worker.id}] ${step.subject}` };
               task.steps.push(forwarded);
@@ -856,7 +901,7 @@ export class Agent {
             },
             onSideEffect: effect => {
               if (effect.path && isWorkspaceNotePath(effect.path) && workerCwd === this.#workspace.root) {
-                if (!task.changes.includes(effect.path)) task.changes.push(effect.path);
+                recordNoteWrite(effect.path);
               } else {
                 (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
               }
@@ -894,6 +939,7 @@ export class Agent {
           PATH: this.#binDir,
         },
       }, {
+        beforeFileWrite,
         onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: activeHarness.id, attempt: task.attempts, images: task.images, messages }),
         onStepStart: step => {
           if (!run.presentations && step > 1 && task.result && !task.result.endsWith("\n")) task.result += "\n";
@@ -902,7 +948,7 @@ export class Agent {
           this.#store.save();
         },
         onText: delta => {
-          if (run.presentations) return;
+          if (run.presentations || onlyRefused()) return;
           task.result += delta;
           if (delta) this.#events.text(task, delta);
         },
@@ -926,6 +972,12 @@ export class Agent {
         },
         onModel: event => this.#trace.write({ task: task.id, kind: "model", ...event }),
         onTool: event => {
+          if (event.name === "edit" && event.error && event.error.includes("UTF-8")) {
+            try {
+              const { path } = JSON.parse(event.arguments);
+              if (typeof path === "string" && isWorkspaceNotePath(path)) refused.set(path, event.error);
+            } catch { /* An invalid tool call did not identify a note. */ }
+          }
           if (event.name === "read" && !event.error && event.result) {
             try {
               const readPath = (JSON.parse(event.result) as { path?: unknown }).path;
@@ -938,7 +990,7 @@ export class Agent {
           // An attempt being stopped or started over writes and runs nothing more.
           signal.throwIfAborted();
           if (effect.path && isWorkspaceNotePath(effect.path)) {
-            if (!task.changes.includes(effect.path)) task.changes.push(effect.path);
+            recordNoteWrite(effect.path);
           } else {
             (task.effects ??= []).push(effect.summary);
           }
@@ -946,6 +998,7 @@ export class Agent {
           this.#trace.write({ task: task.id, kind: "effect", ...effect });
         },
       });
+      if (onlyRefused()) throw new Error([...refused].map(([path, reason]) => `${path}：${reason}`).join("\n"));
       if (!run.presentations) task.result = sanitizeReply(text);
     } finally {
       dispose();

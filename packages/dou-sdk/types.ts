@@ -105,6 +105,7 @@ export type SdkCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; calls: unknown[]; links: Link[] }) => void;
   onTool?: (event: { step: number; name: string; arguments: string; ms: number; result?: string; error?: string }) => void;
+  beforeFileWrite?: (path: string, original?: { text: string; mode: number }) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };

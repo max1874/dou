@@ -1,4 +1,5 @@
 node_modules/
 xcuserdata/
 .build/
+/build/
 *.xcodeproj/project.xcworkspace/xcuserdata/

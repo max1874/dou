@@ -70,4 +70,31 @@ export class Trace {
     }
     return found;
   }
+
+  // For an older task, only a successful creation or a replayable sequence of exact edits
+  // can establish which change belonged to Dou. Missing evidence leaves the note alone.
+  legacyEdits(task: number) {
+    const files = new Map<string, { oldText: string; newText: string }[]>();
+    const created = new Set<string>();
+    let entries: Entry[];
+    try { entries = this.read(task); } catch { return files; }
+    for (const entry of entries) {
+      if (entry.kind !== "tool" || !["edit", "write"].includes(String(entry.name)) ||
+          typeof entry.result !== "string" || typeof entry.arguments !== "string") continue;
+      try {
+        const { path, created: newFile } = JSON.parse(entry.result);
+        if (typeof path !== "string") continue;
+        if (entry.name === "write") {
+          if (newFile === true) { created.add(path); files.set(path, []); }
+          continue;
+        }
+        const { old_text, new_text } = JSON.parse(entry.arguments);
+        if (created.has(path) || typeof old_text !== "string" || typeof new_text !== "string") continue;
+        const edits = files.get(path) ?? [];
+        edits.push({ oldText: old_text, newText: new_text });
+        files.set(path, edits);
+      } catch { /* An old or partial trace cannot establish what the tool changed. */ }
+    }
+    return files;
+  }
 }

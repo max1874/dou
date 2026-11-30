@@ -98,6 +98,7 @@ export async function runLoop(
         readPaths,
         protectedFiles,
         readonlyRoots: config.skillDirs,
+        beforeFileWrite: callbacks.beforeFileWrite,
         onBeforeWrite: (toolName, relPath) => callbacks.onSideEffect?.({ tool: toolName, summary: relPath, path: relPath }),
       });
       return { output: JSON.stringify(value), ms: Math.round(performance.now() - started) };

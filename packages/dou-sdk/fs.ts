@@ -1,7 +1,7 @@
 import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { tool } from "./types.ts";
-import type { Tool } from "./types.ts";
+import type { SdkCallbacks, Tool } from "./types.ts";
 
 const defaultReadLines = 120;
 const maxReadChars = 8_000;
@@ -127,6 +127,7 @@ export type FsToolContext = {
   protectedFiles: ReadonlySet<string>;
   /** Additional directories allowed for read-only inspection (e.g. discovered skill roots). */
   readonlyRoots?: readonly string[];
+  beforeFileWrite?: SdkCallbacks["beforeFileWrite"];
   onBeforeWrite?: (toolName: string, relPath: string) => void;
 };
 
@@ -318,6 +319,7 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
       throw new Error(`${rel} is protected and cannot be changed here; tell the user what you would change`);
     }
     await requireNewFile(full);
+    await ctx.beforeFileWrite?.(rel);
     ctx.onBeforeWrite?.("write", rel);
     await mkdir(resolve(full, ".."), { recursive: true });
     await saveFile(full, args.content);
@@ -336,14 +338,24 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
       throw new Error(`${rel} is protected and cannot be changed here; tell the user what you would change`);
     }
     if (!ctx.readPaths.has(rel)) throw new Error("read the file before editing it");
-    const body = await readFile(full, "utf8");
+    const bytes = await readFile(full);
+    let body: string;
+    try {
+      body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new Error("这篇笔记需要先转换为 UTF-8 才能编辑，已保留原文件。");
+    }
     const count = args.old_text ? body.split(args.old_text).length - 1 : 0;
     if (count !== 1) {
       throw new Error(count ? `old_text occurs ${count} times; include more surrounding text` : "old_text does not occur in the file; copy it exactly");
     }
-    ctx.onBeforeWrite?.("edit", rel);
     const updated = body.replace(args.old_text, () => args.new_text as string);
     const info = await lstat(full);
+    if (ctx.beforeFileWrite) {
+      await ctx.beforeFileWrite(rel, { text: body, mode: info.mode });
+      if (!bytes.equals(await readFile(full))) throw new Error("the note changed before editing; read it again");
+    }
+    ctx.onBeforeWrite?.("edit", rel);
     await saveFile(full, updated, info.mode & 0o777);
     return { path: rel, created: false };
   }
