@@ -47,7 +47,9 @@ func supervise(state: String, node: String, script: String, workspace: String,
         child.executableURL = URL(fileURLWithPath: node)
         child.arguments = [script, "--serve", "--workspace", workspace]
         child.currentDirectoryURL = URL(fileURLWithPath: workspace)
-        child.environment = environment
+        // An external launcher exports its settings. On macOS an explicit nil
+        // clears that environment; leaving the property unset inherits it.
+        if let environment { child.environment = environment }
         let lifetime = Pipe()
         let writer = lifetime.fileHandleForWriting
         child.standardInput = lifetime
