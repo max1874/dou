@@ -61,6 +61,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
     }
 
+    private enum ExcerptKeys: String, CodingKey { case sourceExcerpts }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -73,7 +75,9 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         status = try c.decode(Status.self, forKey: .status)
         text = try c.decode(String.self, forKey: .text)
         steps = try c.decodeIfPresent([Step].self, forKey: .steps) ?? []
-        citations = try c.decodeIfPresent([Citation].self, forKey: .citations) ?? []
+        let excerpts = try decoder.container(keyedBy: ExcerptKeys.self)
+        citations = try excerpts.decodeIfPresent([Citation].self, forKey: .sourceExcerpts)
+            ?? c.decodeIfPresent([Citation].self, forKey: .citations) ?? []
         links = try c.decodeIfPresent([WebLink].self, forKey: .links) ?? []
         quote = try c.decodeIfPresent(Quote.self, forKey: .quote)
         changes = try c.decodeIfPresent([String].self, forKey: .changes) ?? []
@@ -181,7 +185,7 @@ public struct Citation: Codable, Hashable, Identifiable, Sendable {
     public var path: String
     public var line: Int
     public var quote: String
-    public var id: String { "\(path):\(line)" }
+    public var id: String { "\(path):\(line):\(quote)" }
 }
 
 public struct Quote: Codable, Hashable, Sendable {

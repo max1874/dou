@@ -30,7 +30,9 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 - `GET /v1/note?path=<path>` → `{ path, text }`, a whole note, for showing a cited line in place. Only Markdown and text notes inside the workspace, the same paths the agent's tools may read.
 - A refused request answers `{ error }` with status 400 (401 without the token, 404 for an unknown route).
 
-An **item** is one entry of the conversation, every field always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, retryable, took, images, files }`.
+An **item** is one entry of the conversation, with these fields always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, retryable, took, images, files }`.
+
+Some released apps identify a source card by its path and line. The `citations` field keeps the first verified excerpt from each line for those apps. When a line has multiple excerpts, `sourceExcerpts` carries the full ordered list in the same format. Clients display `sourceExcerpts` when present and otherwise use `citations`. This applies to live updates, snapshots and archived answers.
 
 A citation records the path, line and exact quotation at the time of the answer. When someone opens it, the app looks for the quotation in the current note. It marks the line only if exactly one line contains those words, even if the line moved. If the wording changed, occurs on several lines, or the note cannot be opened, the reader shows the original quotation and explains why it could not locate one current line. Schedule entries still link directly to their numbered line.
 

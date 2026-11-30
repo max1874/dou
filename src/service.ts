@@ -81,13 +81,20 @@ const linked = (task: Task, markdown = false) => {
     `[${new URL(url).hostname.replace(/^www\./u, "")}](${url.replace(/[()]/gu, encodeURIComponent)})`).join(" · ") : "";
 };
 
-// One entry of the conversation as the apps show it (docs/apps.md).
+// Older apps identify source cards by path and line. Give them one card for each
+// line and let newer clients display every verified excerpt in its original order.
+function appCitations(excerpts: Task["citations"]) {
+  const citations = excerpts.filter((excerpt, i) =>
+    excerpts.findIndex(other => other.path === excerpt.path && other.line === excerpt.line) === i);
+  return citations.length === excerpts.length ? { citations } : { citations, sourceExcerpts: excerpts };
+}
 
+// One entry of the conversation as the apps show it (docs/apps.md).
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: entrance(task),
   topic: task.topic ?? null,
-  steps: task.steps, citations: task.citations, changes: task.changes, commit: task.commit, background: task.background,
+  steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: task.commit, background: task.background,
   events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
   files: (task.files ?? []).map(({ name, size }) => ({ name, size })),
   links: task.links ?? [], quote: task.quote ?? null,
@@ -109,7 +116,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
     status: task?.status ?? "已完成", text: task?.text ?? entry.reply, entrance, topic: entry.topic ?? null,
-    steps: [], citations: task?.citations ?? [], changes: task?.changes ?? [], commit: task?.commit ?? "", background: task?.background ?? false,
+    steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: task?.commit ?? "", background: task?.background ?? false,
     events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };

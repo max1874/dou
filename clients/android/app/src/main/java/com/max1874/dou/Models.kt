@@ -84,7 +84,7 @@ data class Item(
             },
             text = json.getString("text"),
             steps = json.getJSONArray("steps").objects { Step(it.getString("name"), it.getString("subject")) },
-            citations = json.getJSONArray("citations").objects {
+            citations = (json.optJSONArray("sourceExcerpts") ?: json.getJSONArray("citations")).objects {
                 Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))
             },
             links = json.getJSONArray("links").objects { WebLink(it.getString("url"), it.getString("title")) },
