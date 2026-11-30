@@ -20,15 +20,8 @@ struct Composer: View {
         let fieldSize = round(15 * scale * 2) / 2
         let current = model.conversation.current
         HStack(alignment: .bottom, spacing: 8) {
+            // No placeholder: an empty field beside Dou needs no words saying what it is for (Max, 2026-11-30).
             MessageField(text: Bindable(model).draft, fontSize: fieldSize, onSubmit: send)
-                .overlay(alignment: .leading) {
-                    if text.isEmpty {
-                        Text("跟 Dou 说")
-                            .font(.system(size: fieldSize))
-                            .foregroundStyle(.faint)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .padding(.vertical, 5)
 
             Group {

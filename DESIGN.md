@@ -34,6 +34,8 @@ The view layer rewritten to the redone A (`~/AI/Artifacts/Dou/UI/v12-重写/01-�
 - **Stop is the send button's other face.** With nothing typed while Dou works on something here, the composer's button is ■ (⌘.); with a draft, a quieter ■ stands beside 发送. While a note or job has Dou's column, a connection trouble shows in the toolbar.
 - **Palette** neutral as Grok Bot and Muse: `#161616` page, `#1C1C1C` column, `#262626` Dou's bubble, `#3A3A3C` Max's, `#F2F2F2` / `#9B9B9B` text in dark; white, `#F6F6F7`, `#F0F0F2`, `#E3E3E8`, `#1D1D1F` / `#6E6E73` in light.
 
+On the shipped rewrite (2026-11-30), Max boxed the composer's placeholder: "这三个字去掉吧"; the field is empty, with no words in it. Then "先这样吧": leave it here for now, recorded as a pause rather than approval of the rewrite (the taste skill's reading of such answers).
+
 ## Three visible fixes (Max, 2026-11-27)
 
 Max boxed three places on the shipped Mac window in red ("你觉得这样没问题？") and, told what was wrong with each, said "改，三条一起改". This supersedes 划线's "bar of words" and the Topics tabs and 聊天记录 page of 2026-11-23; everything else in 划线 stands. Before and after: `~/AI/Artifacts/Dou/UI/v8-三处修改/`.
