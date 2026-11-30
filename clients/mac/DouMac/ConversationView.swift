@@ -61,7 +61,6 @@ struct ConversationView: View {
         let loadingOlder = model.conversation.loadingOlder
 
         VStack(spacing: 0) {
-            Head()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if !rows.isEmpty && (hasMore || loadingOlder) {
@@ -233,27 +232,6 @@ private struct TimeLine: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Grok Bot's conversation head: 44 high, the face at 20 points and the name, and at the far end the display button that
-/// brings back the right column once it has been put away.
-private struct Head: View {
-    @Environment(Model.self) private var model
-
-    var body: some View {
-        Bar {
-            Logo(size: 20)
-            Text("Dou").douFont(13, weight: .medium)
-            Spacer()
-            if !model.showsPanel {
-                Button { model.showsPanel = true } label: { Image(systemName: "display").douFont(14) }
-                    .buttonStyle(.coss(.ghost, size: .icon))
-                    .help("看 Dou 在做什么")
-                    .padding(.trailing, -8)
-                    .transition(.opacity)
-            }
-        }
     }
 }
 

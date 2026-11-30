@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Grok Bot's sidebar, measured (`DESIGN.md`, 2026-11-30): the traffic lights, search, the roster, and at the foot 插件 and
+/// Grok Bot's sidebar, measured (`DESIGN.md`, 2026-11-30): the traffic lights and the button that hides it, search, the roster, and at the foot 插件 and
 /// whose Dou this is. Grok Bot lists several Bots there; there is one Dou, so the roster is his one row.
 struct Sidebar: View {
     @Environment(Model.self) private var model
@@ -9,7 +9,14 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 48).contentShape(.rect).gesture(WindowDragGesture())
+            // Where Grok Bot has its +: the button that puts the sidebar away, beside the traffic lights.
+            HStack {
+                Spacer()
+                SidebarButton().padding(.trailing, -6)
+            }
+            .frame(height: 44)
+            .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
+            .padding(.bottom, 4)
             SearchBox()
             DouRow().padding(.top, 8)
             Spacer(minLength: 0)

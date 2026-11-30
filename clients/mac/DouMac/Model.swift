@@ -33,8 +33,10 @@ final class Model {
     /// What the inspector showed before, for its back button.
     private(set) var previous: Focus?
     var showsInspector = false
-    /// Whether the right column (Dou, or what was opened) is out: the conversation head's display button and its × toggle it.
+    /// Whether the right column (Dou, or what was opened) is out: the head's display button and its × toggle it.
     var showsPanel = true
+    /// Whether the sidebar is out: its own button, the head's, and ⌃⌘S toggle it.
+    var showsSidebar = true
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
     /// What was pasted or dropped into the composer, sent with the draft.
@@ -64,7 +66,11 @@ final class Model {
         UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
     }
 
-    func find() { findRequests += 1 }
+    /// ⌘F: the search is in the sidebar, so it comes out first.
+    func find() {
+        showsSidebar = true
+        findRequests += 1
+    }
 
     /// An item for the conversation to scroll to, from the panel; a new value each time, so the same row works twice.
     private(set) var revealing: Reveal?

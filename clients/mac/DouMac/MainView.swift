@@ -10,22 +10,28 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar()
-                .frame(width: Self.sidebarWidth)
-                .background(.sidebar)
-            Rectangle().fill(.line).frame(width: 1)
-            Group {
-                if !model.search.isEmpty {
-                    SearchView()
-                } else {
-                    switch model.section {
-                    case .dou: ConversationView()
-                    case .schedule: ScheduleView()
-                    case .plugins: PluginsView()
+            if model.showsSidebar {
+                Sidebar()
+                    .frame(width: Self.sidebarWidth)
+                    .background(.sidebar)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Rectangle().fill(.line).frame(width: 1)
+            }
+            VStack(spacing: 0) {
+                Head()
+                Group {
+                    if !model.search.isEmpty {
+                        SearchView()
+                    } else {
+                        switch model.section {
+                        case .dou: ConversationView()
+                        case .schedule: ScheduleView()
+                        case .plugins: PluginsView()
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.showsPanel {
                 Rectangle().fill(.inputLine).frame(width: 1)
                 ZStack {
@@ -41,7 +47,7 @@ struct MainView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .motion(.panel, value: model.showsPanel)
+        .motion(.panel, value: [model.showsSidebar, model.showsPanel])
         .ignoresSafeArea()
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .environment(\.douScale, model.textScale)
@@ -49,5 +55,44 @@ struct MainView: View {
         .douFont(14)
         .background(.surface)
         .frame(minWidth: 860, minHeight: 560)
+    }
+}
+
+/// Grok Bot's head over the middle column: 44 high, with Dou's face at 20 points and his name over the conversation, and at
+/// either end the button that brings back a column once it has been put away. Without the sidebar it leaves the traffic
+/// lights their room.
+private struct Head: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        Bar {
+            if !model.showsSidebar {
+                Color.clear.frame(width: 58)
+                SidebarButton().transition(.opacity)
+            }
+            if model.section == .dou && model.search.isEmpty {
+                Logo(size: 20)
+                Text("Dou").douFont(13, weight: .medium)
+            }
+            Spacer()
+            if !model.showsPanel {
+                Button { model.showsPanel = true } label: { Image(systemName: "display").douFont(14) }
+                    .buttonStyle(.coss(.ghost, size: .icon))
+                    .help("看 Dou 在做什么")
+                    .padding(.trailing, -8)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// Puts the sidebar away, or brings it back (⌃⌘S).
+struct SidebarButton: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        Button { model.showsSidebar.toggle() } label: { Image(systemName: "sidebar.left").douFont(14) }
+            .buttonStyle(.coss(.ghost, size: .icon))
+            .help(model.showsSidebar ? "隐藏边栏（⌃⌘S）" : "显示边栏（⌃⌘S）")
     }
 }

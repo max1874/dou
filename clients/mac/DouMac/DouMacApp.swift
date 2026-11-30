@@ -35,6 +35,8 @@ struct DouMacApp: App {
                 }
             }
             CommandGroup(after: .sidebar) {
+                Button(model.showsSidebar ? "隐藏边栏" : "显示边栏") { withMotion(.panel) { model.showsSidebar.toggle() } }
+                    .keyboardShortcut("s", modifiers: [.command, .control])
                 Button("搜索说过的话") { model.find() }
                     .keyboardShortcut("f", modifiers: .command)
                 // The right column shows Dou unless a note or job is open there.
