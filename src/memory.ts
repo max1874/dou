@@ -24,7 +24,7 @@ export type Said = {
 const maxRecalled = 20;
 const maxTextChars = 1500;
 // Leave space for the cursor and for exec to JSON-encode stdout in its tool result.
-const recallPageBytes = 20 * 1024;
+const memoryPageBytes = 20 * 1024;
 const beijing = 8 * 3600_000;
 const movingStub = "（这件事转到后台接着做，做完再说）";
 export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
@@ -78,6 +78,25 @@ function excerpt(text: string, lower: string, words: string[]) {
   return parts.join("");
 }
 
+// A single exchange can exceed the shell's output limit. Cut it only between
+// Unicode characters and keep each fragment attributed to its original speaker.
+function digestFragment({ at, prompt, reply }: Said, offset: number) {
+  const length = prompt.length + reply.length;
+  if (offset && offset >= length) throw new Error("digest cursor is past the end of the turn; read the day again");
+  const time = when(at, 0);
+  let end = Math.min(length, offset + memoryPageBytes);
+  for (;;) {
+    const unit = end < prompt.length ? prompt.charCodeAt(end) : reply.charCodeAt(end - prompt.length);
+    if (end !== prompt.length && unit >= 0xdc00 && unit <= 0xdfff) end--;
+    const turn = { time, user: prompt.slice(offset, end),
+      dou: reply.slice(Math.max(0, offset - prompt.length), Math.max(0, end - prompt.length)),
+      ...(offset ? { continued: true } : {}) };
+    const bytes = Buffer.byteLength(JSON.stringify(turn)) + 1;
+    if (bytes <= memoryPageBytes) return { turn, bytes, next: end < length ? end : undefined };
+    end = offset + Math.floor((end - offset) / 2);
+  }
+}
+
 // Everything said to Dou and what it answered, kept for good: one JSON line per turn, a file per Beijing day, in the private
 // state. The model is shown only the newest turns; `dou-tool recall` reaches the rest, so nothing said is forgotten (AGENTS.md:
 // Dou is someone Max talks to, not a chat). A turn that cannot be kept is reported to the host log and does not stop the agent.
@@ -122,25 +141,27 @@ export class Memory {
     }
   }
 
+  #dayText(day: string) {
+    const file = join(this.#directory, day + ".jsonl");
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+
   // Task IDs survive eviction and restart. If recovery appended a newer outcome for the same
   // task, every reader gets it once. Old lines keep their existing IDs.
-  #day(day: string) {
-    const file = join(this.#directory, day + ".jsonl");
+  #day(day: string, text = this.#dayText(day)) {
     const rows: (Said & { id: string })[] = [];
     const positions = new Map<string, number>();
-    if (existsSync(file)) {
-      const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-      for (const [index, line] of lines.entries()) {
-        try {
-          const said: Said = JSON.parse(line);
-          const id = said.task ? "t" + said.task.id : `m-${day}-${index}`;
-          // Keep the transcript's original position when a task snapshot replaces
-          // it, including when two turns have the same millisecond.
-          const slot = positions.get(id) ?? (said.replaces ? positions.get(said.replaces) : undefined) ?? rows.length;
-          positions.set(id, slot);
-          rows[slot] = { ...said, replaces: said.replaces ?? rows[slot]?.replaces, id };
-        } catch { /* Ignore an unreadable line without losing the rest of the day. */ }
-      }
+    const lines = text.split("\n").filter(Boolean);
+    for (const [index, line] of lines.entries()) {
+      try {
+        const said: Said = JSON.parse(line);
+        const id = said.task ? "t" + said.task.id : `m-${day}-${index}`;
+        // Keep the transcript's original position when a task snapshot replaces
+        // it, including when two turns have the same millisecond.
+        const slot = positions.get(id) ?? (said.replaces ? positions.get(said.replaces) : undefined) ?? rows.length;
+        positions.set(id, slot);
+        rows[slot] = { ...said, replaces: said.replaces ?? rows[slot]?.replaces, id };
+      } catch { /* Ignore an unreadable line without losing the rest of the day. */ }
     }
     return rows.sort((a, b) => a.at - b.at);
   }
@@ -179,17 +200,17 @@ export class Memory {
             citations: said.task.citations, links: said.task.links ?? [] } : {},
         };
         let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
-        if (found.length && bytes + size > recallPageBytes) return { turns: found, more: true, next: last };
+        if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };
         // A single answer can carry an unlimited number of web links. Return whole
         // source records that fit, and say how many are available on the archived task.
-        if (size > recallPageBytes && turn.citations && turn.links) {
+        if (size > memoryPageBytes && turn.citations && turn.links) {
           const { citations, links } = turn;
           turn.citations = [];
           turn.links = [];
           size = Buffer.byteLength(JSON.stringify(turn)) + 128;
           const fit = <T>(items: T[]) => items.filter(item => {
             const cost = Buffer.byteLength(JSON.stringify(item)) + 1;
-            if (size + cost > recallPageBytes) return false;
+            if (size + cost > memoryPageBytes) return false;
             size += cost;
             return true;
           });
@@ -223,23 +244,34 @@ export class Memory {
       .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !/^`?NO_ALERT`?\b/u.test(said.reply.trim())));
   }
 
-  // Returns a chronological digest of one Beijing day's conversation for consolidating unwritten decisions into ~/AI.
-  digest(rawDay?: unknown) {
-    const day = typeof rawDay === "string" && rawDay.trim() ? rawDay.trim() : dayOf(Date.now());
+  // Pin the end of the append-only day file. Later turns and undo receipts can
+  // change a turn's position or text between pages, even after midnight.
+  digest(rawDay?: unknown, after?: unknown) {
+    const cursor = typeof after === "string" && /^(\d{4}-\d\d-\d\d)\/(\d+)\/(\d+)\/(\d+)$/u.exec(after);
+    if (after !== undefined && !cursor) throw new Error("invalid digest cursor");
+    if (rawDay !== undefined && typeof rawDay !== "string") throw new Error("invalid day: expected YYYY-MM-DD");
+    const day = rawDay?.trim() || (cursor ? cursor[1]! : dayOf(Date.now()));
     if (!/^\d{4}-\d\d-\d\d$/u.test(day)) throw new Error("invalid day: expected YYYY-MM-DD");
-    const turns: { time: string; user: string; dou: string }[] = [];
-    let chars = 0;
-    let truncated = false;
-    for (const said of this.#day(day)) {
-      const user = said.prompt.length > 800 ? said.prompt.slice(0, 800) + "…" : said.prompt;
-      const dou = said.reply.length > 1000 ? said.reply.slice(0, 1000) + "…" : said.reply;
-      if (chars + user.length + dou.length > 36_000) {
-        truncated = true;
-        break;
-      }
-      chars += user.length + dou.length;
-      turns.push({ time: when(said.at, 0), user, dou });
+    if (cursor && cursor[1] !== day) throw new Error("digest cursor belongs to a different day");
+    const text = this.#dayText(day);
+    const through = cursor ? Number(cursor[2]) : text.length;
+    if (through > text.length) throw new Error("digest archive changed; read the day again");
+    const rows = this.#day(day, text.slice(0, through));
+    const first = cursor ? Number(cursor[3]) : 0;
+    if (cursor && first >= rows.length) throw new Error("digest cursor no longer exists; read the day again");
+    let offset = cursor ? Number(cursor[4]) : 0;
+    const turns: { time: string; user: string; dou: string; continued?: boolean }[] = [];
+    const page = (next?: string) => ({ day, count: turns.length, turns, ...(next ? { truncated: true, next } : {}) });
+    let bytes = 0;
+    for (let i = first; i < rows.length; i++) {
+      const fragment = digestFragment(rows[i]!, offset);
+      const position = `${day}/${through}/${i}/`;
+      if (bytes + fragment.bytes > memoryPageBytes) return page(position + offset);
+      turns.push(fragment.turn);
+      bytes += fragment.bytes;
+      if (fragment.next !== undefined) return page(position + fragment.next);
+      offset = 0;
     }
-    return { day, count: turns.length, ...(truncated ? { truncated: true } : {}), turns };
+    return page();
   }
 }

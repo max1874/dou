@@ -43,7 +43,7 @@ if (!action || action === "-h" || action === "--help") {
     "Usage:",
     "  dou-tool cite <path> <quote>                          Record a verified source citation from a workspace note",
     "  dou-tool recall [--words W] [--day DATE] [--before CURSOR]   Search memory; continue with the returned next cursor",
-    "  dou-tool digest [--day YYYY-MM-DD]                    Return a chronological digest of one day's turns for ~/AI consolidation",
+    "  dou-tool digest [--day DATE] [--after CURSOR]         Review a day in order; continue with the returned next cursor",
     "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
     "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
     "  dou-tool keep [<path> ...]                            Take changed, uncommitted files (all, or those named) into this task's commit",
@@ -69,7 +69,10 @@ if (coreActions.has(action)) {
       ...(flags.before !== undefined ? { before: flags.before } : {}),
     };
   } else if (action === "digest") {
-    args = { ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}) };
+    args = {
+      ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}),
+      ...(flags.after !== undefined ? { after: flags.after } : {}),
+    };
   } else if (action === "stop") {
     const rawId = flags.id ?? positionals[0];
     args = { id: Number(rawId) };
