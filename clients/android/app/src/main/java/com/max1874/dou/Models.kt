@@ -229,6 +229,9 @@ sealed interface Event {
     /** One item, whole. */
     data class Changed(val item: Item) : Event
 
+    /** An edit to an archived message, wherever that message is already displayed. */
+    data class HistoryItem(val item: Item) : Event
+
     /** The next piece of a reply being written. */
     data class Text(val task: Int, val text: String) : Event
 

@@ -94,9 +94,8 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     suspend fun retry(task: Int) = transport.call("POST", "/v1/tasks/$task/retry").getInt("task")
 
     /** Reverts the task's commit with a new one. */
-    suspend fun undo(task: Int) {
-        transport.call("POST", "/v1/tasks/$task/undo")
-    }
+    suspend fun undo(task: Int): Item? =
+        transport.call("POST", "/v1/tasks/$task/undo").optJSONObject("item")?.let(Item::from)
 
     /** The result arrives as a schedule event and, for a change, a notice in the conversation. */
     suspend fun job(key: String, action: JobAction) {
@@ -107,6 +106,7 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     fun events(): Flow<Event> = transport.events().mapNotNull { (type, data) ->
         when (type) {
             "item" -> Event.Changed(Item.from(data))
+            "history-item" -> Event.HistoryItem(Item.from(data))
             "text" -> Event.Text(data.getInt("task"), data.getString("text"))
             "schedule" -> Event.Jobs(Schedule.from(data))
             "topics" -> Event.Topics(data.getJSONArray("topics").objects(Topic::from))

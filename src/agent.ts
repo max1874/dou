@@ -3,14 +3,14 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { dayOf, type Memory } from "./memory.ts";
+import { changeRevision, dayOf, displayCommit, type Memory, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { Store, Topic } from "./state.ts";
 import { StateError } from "./state.ts";
 import type { Trace } from "./trace.ts";
-import { isWorkspaceNotePath, roots } from "./workspace.ts";
+import { isWorkspaceNotePath, roots, taskCommitSubject } from "./workspace.ts";
 import type { Citation, Workspace } from "./workspace.ts";
 
 export type { Step };
@@ -177,6 +177,7 @@ export type Events = {
   step(task: Task, step: Step): void;
   waiting(task: Task): void;
   changed(task: Task): void;
+  undone?(entry: SavedTurn): void;
   started(task: Task): void;
   moved(task: Task): void;
   finished(task: Task): void;
@@ -212,7 +213,7 @@ function saidTask(task: Task, reply = told(task)) {
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
-      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit } };
+      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
 }
 
 export class Agent {
@@ -228,6 +229,7 @@ export class Agent {
   readonly #fatal: (error: unknown) => void;
   readonly #plugins?: PluginHost;
   readonly #running = new Map<number, Running>();
+  readonly #undos = new Map<number, Promise<SavedTurn>>();
   #foreground: Task | undefined;
   #overdue: Task | undefined;
   #closing = false;
@@ -268,8 +270,13 @@ export class Agent {
         memory.keep({ at: turn.at, prompt: turn.prompt, reply: turn.reply, topic: turn.topic });
       }
     } else {
-      // Older archives omitted attachments. Their task is the last reliable link to the original.
-      for (const task of ended) if (task.at && task.files?.length && !isSilentScheduled(task)) memory.preserve(saidTask(task));
+      // Attachments must be discoverable through recall now. A retained commit is already
+      // available to undo and travels with the task when it leaves recent history.
+      for (const task of ended) {
+        if (task.at && task.files?.length && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
+          memory.preserve(saidTask(task));
+        }
+      }
     }
   }
 
@@ -439,24 +446,57 @@ export class Agent {
     this.#history({ prompt, reply, at: Date.now() });
   }
 
-  async undo(id: number) {
-    const task = this.#tasks.find(task => task.id === id);
-    const revision = task?.revision;
-    if (!task || !revision || task.status === "进行中" || task.status === "排队中") throw new Error("这件事没有能撤销的改动");
-    const previous = saidTask(task);
-    task.revision = undefined;
-    try {
-      const done = await this.#workspace.revert(revision);
-      task.commit = committed("已撤销，提交", done);
-      this.#memory.preserve(saidTask(task), previous);
-    } catch (error) {
-      task.revision = revision;
-      throw error;
-    } finally {
+  undo(id: number): Promise<SavedTurn> {
+    const current = this.#undos.get(id);
+    if (current) return current;
+    const work = this.#undo(id).finally(() => this.#undos.delete(id));
+    this.#undos.set(id, work);
+    return work;
+  }
+
+  async #undo(id: number) {
+    const live = this.#tasks.find(t => t.id === id);
+    const entry = live ? saidTask(live) : this.#memory.task(id);
+    if (!entry) throw new Error("这件事没有能撤销的改动");
+    const pending = this.#store.value.pendingUndos ??= {};
+    let updated: SavedTurn = entry;
+    if (!displayCommit(entry.task.commit).startsWith("已撤销")) {
+      const revision = changeRevision(entry.task);
+      if (!revision) throw new Error("这件事没有能撤销的改动");
+      pending[id] ??= Date.now();
       this.#store.save();
-      this.#events.changed(task);
+      const done = await this.#workspace.revert(revision, entry.task).catch(error => {
+        delete pending[id];
+        this.#store.save();
+        throw error;
+      });
+      const commit = displayCommit(committed("已撤销，提交", done));
+      const task = { ...entry.task, revision: undefined, commit };
+      const record = (receipt: string) => `（改动了 ${task.changes.join("、")}，${receipt}）`;
+      const offset = entry.reply.lastIndexOf(record(entry.task.commit));
+      const reply = offset < 0 ? entry.reply + "\n" + record(commit) :
+        entry.reply.slice(0, offset) + record(commit) + entry.reply.slice(offset + record(entry.task.commit).length);
+      updated = { ...entry, reply, task };
+      if (!this.#memory.preserve(updated, entry)) throw new StateError("笔记已撤销，原消息的记录尚未保存。");
+      if (live) { live.commit = commit; delete live.revision; }
+      const history = this.#store.value.history;
+      const backgroundPrompt = `（后台那件事结束了：${briefPrompt(task.prompt)}）`;
+      const oldTurns = history.filter(t => t.task === undefined && t.topic === entry.topic && t.reply === entry.reply &&
+        ((t.at === entry.at && t.prompt === entry.prompt) || (task.background && t.prompt === backgroundPrompt)));
+      const turn = history.find(t => t.task === id && t.reply === entry.reply) ?? (oldTurns.length === 1 ? oldTurns[0] : undefined);
+      if (turn) { turn.reply = reply; turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply); }
     }
-    this.#history({ prompt: `（撤销了 #${task.id} 对 ${task.changes.join("、")} 的改动）`, reply: task.commit, at: Date.now() });
+    const at = pending[id];
+    if (at !== undefined) {
+      const receipt = { at, topic: entry.topic, entrance: "app" as const,
+        prompt: `（撤销了 #${id} 对 ${entry.task.changes.join("、")} 的改动）`, reply: updated.task.commit };
+      if (!this.#memory.keepUndo(receipt)) throw new StateError("笔记已撤销，撤销记录尚未保存。");
+      if (!this.#store.value.history.some(t => t.at === at && t.prompt === receipt.prompt && t.topic === receipt.topic)) this.#pushHistory(receipt);
+      delete pending[id];
+      this.#store.save();
+      this.#events.undone?.(updated);
+    }
+    return updated;
   }
 
   deliver(tasks: readonly Task[]) {
@@ -471,7 +511,7 @@ export class Agent {
     const older = this.#tasks.filter(task => task.topic === topic).slice(0, -maxRecent);
     const evicted = new Set<Task>();
     for (const task of older) {
-      if (this.#running.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
+      if (this.#running.has(task.id) || this.#undos.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
       if (isSilentScheduled(task) || (task.delivered && this.#memory.preserve(saidTask(task)))) evicted.add(task);
     }
     if (!evicted.size) return;
@@ -480,6 +520,15 @@ export class Agent {
   }
 
   async resume() {
+    for (const id of Object.keys(this.#store.value.pendingUndos ?? {})) {
+      try { await this.undo(Number(id)); }
+      catch (error) {
+        if (error instanceof StateError) throw error;
+        const task = this.#tasks.find(t => t.id === Number(id)) ?? this.#memory.task(Number(id));
+        delete this.#store.value.pendingUndos![Number(id)];
+        this.#history({ at: Date.now(), topic: task?.topic, prompt: `（重启后继续撤销 #${id}）`, reply: errorMessage(error) });
+      }
+    }
     for (const task of this.#tasks.filter(task => task.status === "进行中")) {
       task.background = true;
       if (task.pluginReply && task.effects?.length) {
@@ -506,7 +555,7 @@ export class Agent {
     this.#closing = true;
     const running = [...this.#running.values()];
     for (const { controller } of running) controller.abort();
-    await Promise.all(running.map(task => task.done));
+    await Promise.all([...running.map(task => task.done), Promise.allSettled(this.#undos.values())]);
   }
 
   // `again` starts the same attempt over: more was said before it had done anything.
@@ -646,11 +695,9 @@ export class Agent {
       }
     }
     if (task.changes.length) {
-      const subject = `Dou #${task.id}${task.status === "已完成" ? "" : ` (${task.status === "已停止" ? "stopped" : "unfinished"})`}: ` +
-        `update ${task.changes.slice(0, 2).join(", ")}${task.changes.length > 2 ? " and more" : ""}`;
-      task.commit = await this.#workspace.commit(task.changes, subject, task.prompt).then(done => {
+      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt).then(done => {
         if (!done) return "没有改动需要提交";
-        task.revision = done.hash;
+        task.revision = done.revision;
         return committed("已提交", done);
       }, error => "未提交：" + errorMessage(error));
     }
@@ -924,9 +971,9 @@ export class Agent {
       turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
       this.#trim(turn.topic ?? "");
     } else if (turn) {
-      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic });
+      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id });
     } else {
-      this.#pushHistory({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
+      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
         ...task.files ? { files: task.files } : {} });
     }
   }

@@ -376,7 +376,7 @@ private struct ChipLabel: LabelStyle {
 }
 
 /// The notes Dou changed, one chip each, which open the note; 撤销 beside them while the change can still be undone.
-private struct ChangeChips: View {
+struct ChangeChips: View {
     @Environment(Model.self) private var model
     let item: Item
     @State private var confirmsUndo = false

@@ -48,6 +48,8 @@ The notes are shared through git. Before each task the workspace pulls with fast
 
 The trace records, per task: the full first request (system prompt, history, message), each model reply with its duration and token usage, each tool call with its arguments, duration and full result or error, the move to the background, and the end. It holds the user's notes and conversation, so it stays in the private state directory and is never sent anywhere.
 
+An archived task keeps the full revision of its note change. Older structured tasks may have only the short revision from Dou's own commit receipt. Before undoing either, the workspace identifies the task's commit from its message and files and checks its inverse against later edits. The service remembers the request before Git runs. After a restart it can recognize the resulting revert, amend the original message and record when the user undid it. This makes an undo from another entrance safe to repeat. A transcript without a task identity stays readable.
+
 ## Where new work goes
 
 - **Another entrance:** use the service's `command` and task events, as Feishu does. A new adapter must not run its own agent, write task state, or infer task state from terminal output. Define conversation identity and where results go before adding it.

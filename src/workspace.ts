@@ -26,7 +26,19 @@ const hidden = (name: string) => name.startsWith(".") || name.toLowerCase().ends
 const protectedName = (path: string) => /^(agents|claude)\.md$/iu.test(path.split("/").at(-1) ?? "");
 // Something outside Dou staged changes in ~/AI (git add without a commit); Dou's own commit or undo would take them along.
 const halfDone = "笔记里有别处改到一半、还没收尾的内容";
+const unknownRevision = "无法在笔记历史里唯一核实这件事的原提交，未撤销";
+const undoConflict = "这之后同一处又改过，没法直接撤销；跟 Dou 说要改回什么";
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+
+type TaskCommit = { id: number; status: string; changes: readonly string[]; prompt: string };
+
+export function taskCommitSubject(task: TaskCommit) {
+  const state = task.status === "已完成" ? "" : task.status === "已停止" ? " (stopped)" : " (unfinished)";
+  return `Dou #${task.id}${state}: update ${task.changes.slice(0, 2).join(", ")}${task.changes.length > 2 ? " and more" : ""}`;
+}
+
+const paragraph = (text: string) => !text || text.endsWith("\n") ? text : text + "\n";
+const commitMessage = (subject: string, body: string) => (subject ? paragraph(subject) + "\n" : "") + paragraph(body);
 
 export function isWorkspaceNotePath(path: string): boolean {
   const names = path.split("/");
@@ -442,26 +454,106 @@ export class Workspace {
     });
   }
 
-  // The commit just made: its hash after any rebase, the lines it added and removed, and whether it reached the remote.
-  async #committed() {
-    const rows = (await this.#git("show", "--numstat", "--format=", "HEAD")).split("\n").map(row => row.split("\t"));
-    const sum = (column: number) => rows.reduce((total, row) => total + (Number(row[column]) || 0), 0);
-    const shared = await this.#shared();
-    const unpushed = await this.#push();
-    return { hash: await this.#git("rev-parse", "--short", "HEAD"), added: sum(0), removed: sum(1), pushed: shared && !unpushed, unpushed };
+  #ancestor(commit: string, tip: string) {
+    return this.#git("merge-base", "--is-ancestor", commit, tip).then(() => true, () => false);
   }
 
-  // Undoes a task's commit with a new commit, so the undo can itself be undone.
-  revert(hash: string) {
+  // Reconstruct Git's three-way result on that parent without touching the worktree or index.
+  #mergedTree(base: string, parent: string, change: string) {
+    return this.#git("merge-tree", "--write-tree", "--no-messages", "--merge-base=" + base, parent, change);
+  }
+
+  async #parent(commit: string) {
+    return await this.#git("show", "-s", "--format=%P", commit) || await this.#git("hash-object", "-t", "tree", "/dev/null");
+  }
+
+  async #appliedToParent(base: string, change: string, candidate: string) {
+    const parent = await this.#parent(candidate);
+    const tree = await this.#mergedTree(base, parent, change).catch(() => "");
+    return tree === await this.#git("rev-parse", candidate + "^{tree}") &&
+      tree !== await this.#git("rev-parse", parent + "^{tree}");
+  }
+
+  async #candidates(text: string) {
+    return (await this.#git("log", "--no-merges", "--fixed-strings", "--grep=" + text, "--format=%H", "HEAD")).split("\n").filter(Boolean);
+  }
+
+  // A rebase can change the object name. Require both its original author/message and
+  // the exact tree Git produces by applying the original change onto the candidate's parent.
+  async #inHistory(original: string) {
+    if (await this.#ancestor(original, "HEAD")) return original;
+    const format = "--format=format:%an%x00%ae%x00%aI%x00%B";
+    const signature = await this.#gitRaw("show", "-s", format, original);
+    const subject = await this.#git("show", "-s", "--format=%s", original);
+    const parent = await this.#parent(original);
+    const matches = [];
+    for (const candidate of await this.#candidates(subject)) {
+      if (await this.#gitRaw("show", "-s", format, candidate) !== signature) continue;
+      if (await this.#appliedToParent(parent, original, candidate)) matches.push(candidate);
+    }
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  // Report this particular commit, even if a later commit is now HEAD.
+  async #committed(written: string, sync = true) {
+    const shared = await this.#shared();
+    const failure = shared && sync ? await this.#push() : "";
+    const revision = await this.#inHistory(written) ?? written;
+    const rows = (await this.#git("show", "--numstat", "--format=", revision)).split("\n").map(row => row.split("\t"));
+    const sum = (column: number) => rows.reduce((total, row) => total + (Number(row[column]) || 0), 0);
+    const pushed = shared && await this.#ancestor(revision, "@{upstream}");
+    return { hash: await this.#git("rev-parse", "--short", revision), revision, added: sum(0), removed: sum(1), pushed,
+      unpushed: pushed || !shared ? "" : failure || "这次改动还未同步出去" };
+  }
+
+  async #gitBusy() {
+    const dir = await this.#git("rev-parse", "--absolute-git-dir");
+    const paths = ["REVERT_HEAD", "CHERRY_PICK_HEAD", "MERGE_HEAD", "sequencer", "rebase-merge", "rebase-apply"];
+    return (await Promise.all(paths.map(p => lstat(join(dir, p)).then(() => true, e => { if (missing(e)) return false; throw e; })))).some(Boolean);
+  }
+
+  // Upgrade a short ID only when it names exactly one object, then verify the actual task commit.
+  revert(hash: string, task: TaskCommit) {
     return this.#serial(async () => {
-      if (!await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error(`${halfDone}，先处理完才能撤销`);
+      const original = /^[a-f\d]{4,64}$/u.test(hash) ? await this.#git("rev-parse", "--disambiguate=" + hash) : "";
+      if (!/^(?:[a-f\d]{40}|[a-f\d]{64})$/u.test(original) || await this.#git("cat-file", "-t", original) !== "commit") throw new Error(unknownRevision);
+      const body = await this.#gitRaw("show", "-s", "--format=format:%B", original);
+      const paths = (await this.#gitRaw("diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", original)).split("\0").filter(Boolean);
+      if (body !== commitMessage(taskCommitSubject(task), task.prompt) || !paths.length || !paths.every(path => task.changes.includes(path))) throw new Error(unknownRevision);
+      const current = await this.#inHistory(original);
+      // Git writes the ID of the actual (possibly rebased) commit into the receipt.
+      // Match the entire inverse tree, so quoting the message isn't enough evidence.
+      const title = `Revert "${await this.#git("show", "-s", "--format=%s", original)}"`;
+      const receipt = async () => {
+        const matches = [];
+        for (const candidate of await this.#candidates(title)) {
+          const text = await this.#gitRaw("show", "-s", "--format=format:%B", candidate);
+          if (!text.startsWith(title + "\n\n")) continue;
+          const source = /^This reverts commit ([a-f\d]{40}|[a-f\d]{64})\.\n$/u.exec(text.slice(title.length + 2))?.[1];
+          if (!source || source !== original && source !== current &&
+              (!current || await this.#inHistory(source).catch(() => undefined) !== current)) continue;
+          if (await this.#appliedToParent(source, await this.#parent(source), candidate)) matches.push(candidate);
+        }
+        if (matches.length > 1) throw new Error(unknownRevision);
+        return matches[0];
+      };
+      const existing = await receipt();
+      if (existing) return this.#committed(existing, false);
+      if (!current) throw new Error(unknownRevision);
+      if (await this.#gitBusy() || !await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error(`${halfDone}，先处理完才能撤销`);
+      const head = await this.#git("rev-parse", "HEAD");
+      const tree = await this.#mergedTree(current, head, await this.#parent(current)).catch(() => "");
+      if (!tree || tree === await this.#git("rev-parse", head + "^{tree}")) throw new Error(undoConflict);
       try {
-        await this.#git("revert", "--no-edit", hash);
+        await this.#git("-c", "revert.reference=false", "revert", "--no-edit", current);
       } catch {
-        await this.#git("revert", "--abort").catch(() => {});
-        throw new Error("这之后同一处又改过，没法直接撤销；跟 Dou 说要改回什么");
+        const pending = await this.#git("rev-parse", "--verify", "REVERT_HEAD").catch(() => "");
+        if (pending === current && head === await this.#git("rev-parse", "HEAD")) await this.#git("revert", "--abort");
+        throw new Error(undoConflict);
       }
-      return this.#committed();
+      const written = await receipt();
+      if (!written) throw new Error("未能核实这次撤销的提交，请检查笔记历史");
+      return this.#committed(written);
     });
   }
 
@@ -485,6 +577,7 @@ export class Workspace {
       console.error("Dou could not push ~/AI:", error);
       return "这次改动没同步出去，还在主 Mac 上";
     };
+    if (await this.#gitBusy()) return "笔记历史里还有进行中的操作，这次改动暂未同步";
     try {
       await this.#git("pull", "--rebase", "--quiet");
     } catch (error) {
@@ -499,6 +592,7 @@ export class Workspace {
     return this.#serial(async () => {
       if (!await this.#isGitRepo()) return;
       if (!await clean()) throw new Error(halfDone);
+      const parent = await this.#git("rev-parse", "--verify", "HEAD").catch(() => "");
       try {
         await this.#git("add", "--", ...paths);
         if (await clean()) return;
@@ -508,7 +602,15 @@ export class Workspace {
         console.error("Dou could not commit to ~/AI:", errorMessage(error));
         throw new Error("记录改动时出错了，笔记里的改动还在");
       }
-      return this.#committed();
+      // A post-commit hook or another editor can have committed again before git returned.
+      const ours = async (candidate: string) => await this.#git("show", "-s", "--format=%P", candidate) === parent &&
+        await this.#gitRaw("show", "-s", "--format=format:%B", candidate) === commitMessage(subject, body);
+      const head = await this.#git("rev-parse", "HEAD");
+      if (await ours(head)) return this.#committed(head);
+      const matches = [];
+      for (const candidate of await this.#candidates(subject.split("\n")[0]!)) if (await ours(candidate)) matches.push(candidate);
+      if (matches.length !== 1) throw new Error("未能核实这次记录的提交，请检查笔记历史");
+      return this.#committed(matches[0]!);
     });
   }
 }

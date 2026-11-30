@@ -339,6 +339,8 @@ public struct Note: Codable, Hashable, Sendable {
 public enum Event: Sendable {
     /// One item, whole.
     case item(Item)
+    /// An archived item changed in place.
+    case historyItem(Item)
     /// One item that should leave the feed (e.g. a silent NO_ALERT scheduled monitor).
     case remove(id: String)
     /// The next piece of a reply being written.

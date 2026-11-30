@@ -214,7 +214,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {
-    publish(type: "item" | "text" | "schedule" | "topics", data: unknown) {
+    publish(type: "item" | "history-item" | "remove" | "text" | "schedule" | "topics", data: unknown) {
       for (const listener of listeners) listener(type, data);
     },
     close() {

@@ -26,8 +26,8 @@ import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
-import { dayOf, Memory } from "./memory.ts";
-import type { Said } from "./memory.ts";
+import { changeRevision, dayOf, displayCommit, Memory } from "./memory.ts";
+import type { Said, SavedTurn } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
 
@@ -96,8 +96,8 @@ const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: entrance(task),
   topic: task.topic ?? null,
-  steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: task.commit, background: task.background,
-  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
+  steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
+  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(changeRevision(task)), took: task.took ?? null, images: task.images ?? [],
   files: appFiles(task.files),
   links: task.links ?? [], quote: task.quote ?? null,
   retryable: retryable(task),
@@ -118,8 +118,8 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
     status: task?.status ?? "已完成", text: task?.text ?? entry.reply, entrance, topic: entry.topic ?? null,
-    steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: task?.commit ?? "", background: task?.background ?? false,
-    events: [], undoable: false, retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
+    steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
+    events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };
 
@@ -216,6 +216,11 @@ export async function serve(location: Location) {
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
+  const undoEvent = (entry: SavedTurn) => {
+    const live = agent.list().find(t => t.id === entry.task.id);
+    if (live) return { type: "item" as const, data: item(live) };
+    return { type: "history-item" as const, data: archivedItem({ ...entry, id: "t" + entry.task.id }) };
+  };
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text }, task.presented ? task : undefined);
@@ -233,6 +238,11 @@ export async function serve(location: Location) {
     changed: task => {
       if (isSilentScheduled(task)) apps?.publish("remove", { id: "t" + task.id });
       else if (!isHiddenFromApps(task)) apps?.publish("item", item(task));
+    },
+    undone: entry => {
+      const event = undoEvent(entry);
+      apps?.publish(event.type, event.data);
+      if (entry.task.changes.includes(scheduleNote)) publishSchedule();
     },
     started: task => {
       broadcast({ type: "busy", id: task.id });
@@ -664,11 +674,7 @@ export async function serve(location: Location) {
         if (!task || !retryable(task)) throw new Error("这件事不能重试。");
         return { task: agent.send(task.prompt, app, [], undefined, task.topic).id };
       },
-      undo: async id => {
-        await agent.undo(id);
-        if (agent.list().find(task => task.id === id)?.changes.includes(scheduleNote)) publishSchedule();
-        return { ok: true };
-      },
+      undo: async id => ({ ok: true, item: undoEvent(await agent.undo(id)).data }),
       // Pausing, resuming and deleting change the job's line and commit it; the conversation hears of it as an event, and the
       // agent's memory too, so a later message about the job has its context.
       job: async (key, action) => {

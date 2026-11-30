@@ -18,6 +18,8 @@ export type State = {
   history: Turn[];
   nextID: number;
   tasks: Task[];
+  // Task number and time of a requested undo, until both Git and conversation have recorded it.
+  pendingUndos?: Record<number, number>;
   // Persistent topic channels on the same Dou (e.g. "mail"); absent/undefined means the main Dou thread.
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is

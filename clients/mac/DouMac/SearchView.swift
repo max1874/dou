@@ -38,6 +38,9 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             await search()
         }
+        .onChange(of: model.conversation.connection) { _, connection in
+            if connection == .online, !query.isEmpty { Task { await search() } }
+        }
     }
 
     @ViewBuilder private var results: some View {
@@ -70,7 +73,7 @@ struct SearchView: View {
                                 CossSeparator()
                                 ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
                                     if index > 0 { CossSeparator() }
-                                    SearchResultRow(item: item)
+                                    SearchResultRow(item: model.conversation.updatedHistory(item))
                                 }
                             }
                         }
@@ -221,6 +224,7 @@ private struct SearchResultRow: View {
                 }
             }
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
+            if !item.changes.isEmpty { FlowLayout(spacing: 6) { ChangeChips(item: item) } }
         }
         .padding(.vertical, 14)
     }

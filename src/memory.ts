@@ -18,9 +18,22 @@ export type Said = {
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
-    changes: string[]; commit: string;
+    changes: string[]; commit: string; revision?: string;
   };
 };
+export type SavedTurn = Said & { task: NonNullable<Said["task"]> };
+
+// Older structured task snapshots kept the program's commit receipt and its short SHA.
+// Only the workspace can resolve that reference and verify the commit belongs to this task.
+export function changeRevision(task: Pick<SavedTurn["task"], "revision" | "changes" | "commit" | "status">) {
+  if (!task.changes.length || task.status === "排队中" || task.status === "进行中") return;
+  return task.revision ?? /^(?:(?:\+\d+(?: −\d+)?|−\d+) 行 · )?已提交 ([0-9a-f]{4,64})(?: · |$)/u.exec(task.commit)?.[1];
+}
+
+// Earlier receipts put the line count ahead of the undo label, which older apps read at the start.
+export function displayCommit(commit: string) {
+  return commit.replace(/^(.+? 行) · (已撤销，提交 [0-9a-f]+)(?= · |$)/u, "$2 · $1");
+}
 
 const maxRecalled = 20;
 const maxTextChars = 1500;
@@ -126,12 +139,12 @@ export class Memory {
   // The task in state is the last source for its evidence on eviction, and for a changed commit
   // on undo. Amend only that day's file. A legacy transcript has no task number: replace it only
   // when its original time, topic and full exchange identify one line.
-  preserve(said: Said & { task: NonNullable<Said["task"]> }, previous: Said = said) {
+  preserve(said: SavedTurn, previous: Said = said) {
     try {
       const rows = this.#day(dayOf(said.at));
       const stored = rows.find(row => row.task?.id === said.task.id)?.task;
       if (stored) {
-        if (stored.status === said.task.status && stored.commit === said.task.commit &&
+        if (stored.status === said.task.status && stored.commit === said.task.commit && stored.revision === said.task.revision &&
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
         return this.keep(said);
       }
@@ -142,6 +155,18 @@ export class Memory {
       console.error("Dou could not preserve the task's archive:", error);
       return false;
     }
+  }
+
+  task(id: number): SavedTurn | undefined {
+    for (const day of this.days()) {
+      const entry = this.#day(day).find(row => row.task?.id === id);
+      if (entry?.task) return { ...entry, task: entry.task };
+    }
+  }
+
+  keepUndo(said: Said) {
+    return this.#day(dayOf(said.at)).some(r => r.at === said.at && r.prompt === said.prompt &&
+      r.reply === said.reply && r.topic === said.topic) || this.keep(said);
   }
 
   #dayText(day: string) {

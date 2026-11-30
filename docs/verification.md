@@ -8,6 +8,10 @@ Also name the mailbox while the provider is unreachable. Receive mail on either 
 
 Queue the request behind another task. Then try both orders of two joined messages: name the mailbox and add a display preference, or ask for reminders and name the mailbox later. Place one delivery between the two inputs. The first case must include it and the second must exclude it. Requesting an absent or invalid part number on a joined input must leave the subscription and mailbox untouched. Interrupt a first scan across pages and let its page token and history checkpoint expire. Compare each page of recovered reminders with the provider's delivery times, including messages with equal timestamps at a page boundary and mail arriving during the scan.
 
+## Undoing an archived note change
+
+For note undo, change a meeting point and later record an independent decision on another line in the same note. After 43 ordinary exchanges and a primary restart, open the original change in history, undo it, and ask for the meeting point from the terminal. Compare the citation with the restored line and check the independent decision survived. Retry the request from another client and interrupt the Core after Git commits the revert. The note, its revert commit, the original message and the later undo receipt must agree after recovery. A later edit to the same line must survive a refused undo. Exercise older archives with only the task's saved short commit reference and preserve unrelated staged work.
+
 ## Before implementing a feature
 
 Name the user-visible behavior, the module that owns it, and what must become false if it breaks. Add or update a scenario below before changing a boundary or adding a capability. Use fixed inputs and an expected result taken from the spec or source, not from the implementation output. If an invariant is already covered, reuse its scenario.

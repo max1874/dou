@@ -210,7 +210,7 @@ public struct DouClient: Sendable {
         return reply.authUrl
     }
 
-    public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
+    public func stop(task: Int) async throws -> Bool { try await act("stop", task).ok }
 
     public func retry(task: Int) async throws -> Int {
         struct Retried: Decodable { var task: Int }
@@ -219,17 +219,20 @@ public struct DouClient: Sendable {
     }
 
     /// Reverts the task's commit with a new one.
-    public func undo(task: Int) async throws { _ = try await act("undo", task) }
+    public func undo(task: Int) async throws -> Item? { try await act("undo", task).item }
 
     public func job(_ key: String, _ action: JobAction) async throws {
         struct Done: Decodable { var ok: Bool }
         let _: Done = try await call("POST", "/v1/jobs/\(key)/\(action.rawValue)")
     }
 
-    private func act(_ action: String, _ task: Int) async throws -> Bool {
-        struct Done: Decodable { var ok: Bool }
-        let done: Done = try await call("POST", "/v1/tasks/\(task)/\(action)")
-        return done.ok
+    private struct TaskAction: Decodable {
+        let ok: Bool
+        let item: Item?
+    }
+
+    private func act(_ action: String, _ task: Int) async throws -> TaskAction {
+        try await call("POST", "/v1/tasks/\(task)/\(action)")
     }
 
     /// The conversation's changes as they happen, until the connection drops.
@@ -241,6 +244,7 @@ public struct DouClient: Sendable {
                     for try await (type, data) in raw {
                         switch type {
                         case "item": continuation.yield(.item(try Self.decoder.decode(Item.self, from: data)))
+                        case "history-item": continuation.yield(.historyItem(try Self.decoder.decode(Item.self, from: data)))
                         case "remove":
                             struct Removed: Decodable { var id: String }
                             continuation.yield(.remove(id: try Self.decoder.decode(Removed.self, from: data).id))
