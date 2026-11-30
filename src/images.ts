@@ -155,7 +155,7 @@ export class Images {
     extracted = extracted.replace(/\r\n?/gu, "\n").trim();
     const { text: preview, truncated } = truncateUtf8(extracted, maxInlineFileBytes);
     let textPath: string | undefined;
-    if (extracted && truncated) {
+    if (extracted && (truncated || !textExts.has(ext))) {
       textPath = `${filePath}.txt`;
       await writeFile(textPath, extracted + "\n", { mode: 0o600 });
     }

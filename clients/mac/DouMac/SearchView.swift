@@ -43,7 +43,7 @@ struct SearchView: View {
     @ViewBuilder private var results: some View {
         Group {
             if query.isEmpty {
-                Text("你和 Dou 说过的话，从哪里说的都搜得到")
+                Text("输入说过的话，或发给 Dou 的文件名")
                     .douFont(13)
                     .foregroundStyle(.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,7 +54,7 @@ struct SearchView: View {
                 if loading {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    CossEmpty(title: "没有说过「\(query)」", icon: "magnifyingglass", description: "换个词再试试。")
+                    CossEmpty(title: "没找到「\(query)」", icon: "magnifyingglass", description: "换个词再试试。")
                 }
             } else {
                 ScrollView {
@@ -144,7 +144,7 @@ private struct SearchBox: View {
         @Bindable var model = model
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").douFont(13).foregroundStyle(.sub)
-            TextField("", text: $model.search, prompt: Text("搜索说过的话").foregroundStyle(.faint))
+            TextField("", text: $model.search, prompt: Text("搜索消息或文件名").foregroundStyle(.faint))
                 .textFieldStyle(.plain)
                 .douFont(14)
                 .focused($focused)
@@ -173,6 +173,7 @@ private struct SearchResultRow: View {
     @State private var expanded = false
 
     private var isLongReply: Bool { item.text.count > 260 }
+    private var prompt: String { item.files.isEmpty ? item.prompt : item.words }
 
     private var meta: String {
         let source: String? = switch (item.kind, item.entrance) {
@@ -191,12 +192,13 @@ private struct SearchResultRow: View {
                 .foregroundStyle(.faint)
                 .monospacedDigit()
 
-            if item.kind == .task, item.entrance != .schedule, !item.prompt.isEmpty {
-                Text(item.prompt)
+            if item.kind == .task, item.entrance != .schedule, !prompt.isEmpty {
+                Text(prompt)
                     .douFont(15, weight: .medium)
                     .lineSpacing(3.5)
                     .textSelection(.enabled)
             }
+            if !item.files.isEmpty { SentFiles(files: item.files) }
 
             if !item.text.isEmpty {
                 if expanded || !isLongReply {

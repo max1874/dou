@@ -149,11 +149,7 @@ private struct Prompt: View {
             if !item.ownImages.isEmpty {
                 MessageImages(names: item.ownImages)
             }
-            if !item.files.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
-                }
-            }
+            if !item.files.isEmpty { SentFiles(files: item.files) }
             if !item.words.isEmpty {
                 Text(item.words)
                     .douFont(14)
@@ -174,6 +170,18 @@ private struct MessageImages: View {
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(names, id: \.self) { MessageImageThumbnail(name: $0) }
+        }
+    }
+}
+
+struct SentFiles: View {
+    let files: [SentFile]
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(files.indices, id: \.self) { index in
+                FileChip(name: files[index].name, size: files[index].sizeText)
+            }
         }
     }
 }

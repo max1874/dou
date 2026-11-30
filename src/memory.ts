@@ -16,6 +16,7 @@ export type Said = {
     id: number; status: string; prompt: string; text: string; background: boolean;
     citations: { path: string; line: number; quote: string }[];
     links?: { url: string; title: string }[];
+    files?: { name: string; size: number; path: string; textPath?: string }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
     changes: string[]; commit: string;
   };
@@ -80,7 +81,7 @@ function excerpt(text: string, lower: string, words: string[]) {
 
 // A single exchange can exceed the shell's output limit. Cut it only between
 // Unicode characters and keep each fragment attributed to its original speaker.
-function digestFragment({ at, prompt, reply }: Said, offset: number) {
+function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
   const length = prompt.length + reply.length;
   if (offset && offset >= length) throw new Error("digest cursor is past the end of the turn; read the day again");
   const time = when(at, 0);
@@ -90,6 +91,7 @@ function digestFragment({ at, prompt, reply }: Said, offset: number) {
     if (end !== prompt.length && unit >= 0xdc00 && unit <= 0xdfff) end--;
     const turn = { time, user: prompt.slice(offset, end),
       dou: reply.slice(Math.max(0, offset - prompt.length), Math.max(0, end - prompt.length)),
+      ...(!offset && task?.files?.length ? { task: task.id, fileCount: task.files.length } : {}),
       ...(offset ? { continued: true } : {}) };
     const bytes = Buffer.byteLength(JSON.stringify(turn)) + 1;
     if (bytes <= memoryPageBytes) return { turn, bytes, next: end < length ? end : undefined };
@@ -129,7 +131,8 @@ export class Memory {
       const rows = this.#day(dayOf(said.at));
       const stored = rows.find(row => row.task?.id === said.task.id)?.task;
       if (stored) {
-        if (stored.status === said.task.status && stored.commit === said.task.commit) return true;
+        if (stored.status === said.task.status && stored.commit === said.task.commit &&
+            (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
         return this.keep(said);
       }
       const legacy = rows.filter(row => !row.task && row.at === previous.at && row.topic === previous.topic &&
@@ -172,7 +175,7 @@ export class Memory {
     if ((args.words !== undefined && typeof args.words !== "string") || (args.day !== undefined && typeof args.day !== "string") || (day && !/^\d{4}-\d\d-\d\d$/u.test(day))) {
       throw new Error("invalid recall arguments: give words, a day as YYYY-MM-DD, both, or neither for recent turns");
     }
-    const before = typeof args.before === "string" && /^(\d{4}-\d\d-\d\d)\/(t\d+|m-\d{4}-\d\d-\d\d-\d+)$/u.exec(args.before);
+    const before = typeof args.before === "string" && /^(\d{4}-\d\d-\d\d)\/(t\d+|m-\d{4}-\d\d-\d\d-\d+)(?:\/([1-9]\d*))?$/u.exec(args.before);
     if (args.before !== undefined && (!before || (day && before[1] !== day))) throw new Error("invalid recall cursor");
     const found: object[] = [];
     let bytes = 0;
@@ -184,43 +187,53 @@ export class Memory {
       if (before && date === before[1]) {
         const index = rows.findIndex(row => row.id === before[2] || row.replaces === before[2]);
         if (index < 0) throw new Error("recall cursor no longer exists; repeat the search");
-        start = index + 1;
+        start = before[3] ? index : index + 1;
       }
       for (const said of rows.slice(start)) {
         const prompt = said.prompt.toLowerCase(), reply = said.reply.toLowerCase();
-        if (!words.every(word => prompt.includes(word) || reply.includes(word))) continue;
+        const files = said.task?.files ?? [];
+        if (!words.every(word => prompt.includes(word) || reply.includes(word) || files.some(file => file.name.toLowerCase().includes(word)))) continue;
         if (found.length === maxRecalled) return { turns: found, more: true, next: last };
+        const position = `${date}/${said.id}`;
+        const offset = before && before[3] && date === before[1] && said.id === before[2] ? Number(before[3]) : 0;
+        if (offset && offset >= files.length) throw new Error("invalid recall attachment offset");
         const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(said.at))) / 86_400_000);
         const turn = {
           time: when(said.at, 0),
           ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
           user: excerpt(said.prompt, prompt, words),
           dou: excerpt(said.reply, reply, words),
+          ...(files.length ? { files: files.slice(offset) } : {}),
           ...said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status,
             citations: said.task.citations, links: said.task.links ?? [] } : {},
         };
         let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
         if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };
-        // A single answer can carry an unlimited number of web links. Return whole
-        // source records that fit, and say how many are available on the archived task.
+        // Keep complete file references together. Resume within a large batch at its next file.
         if (size > memoryPageBytes && turn.citations && turn.links) {
-          const { citations, links } = turn;
+          const { citations, links, files: remaining } = turn;
           turn.citations = [];
           turn.links = [];
+          if (remaining) turn.files = [];
           size = Buffer.byteLength(JSON.stringify(turn)) + 128;
-          const fit = <T>(items: T[]) => items.filter(item => {
+          const fits = (item: unknown) => {
             const cost = Buffer.byteLength(JSON.stringify(item)) + 1;
             if (size + cost > memoryPageBytes) return false;
             size += cost;
             return true;
-          });
-          turn.citations = fit(citations);
-          turn.links = fit(links);
+          };
+          const nextFile = remaining?.findIndex(file => !fits(file)) ?? -1;
+          if (remaining) turn.files = nextFile < 0 ? remaining : remaining.slice(0, nextFile);
+          turn.citations = citations.filter(fits);
+          turn.links = links.filter(fits);
           Object.assign(turn, { omittedCitations: citations.length - turn.citations.length, omittedLinks: links.length - turn.links.length });
+          if (nextFile >= 0) {
+            return { turns: [...found, turn], more: true, next: `${position}/${offset + nextFile}` };
+          }
         }
         found.push(turn);
         bytes += size;
-        last = `${date}/${said.id}`;
+        last = position;
       }
     }
     return { turns: found };

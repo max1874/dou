@@ -90,13 +90,14 @@ function appCitations(excerpts: Task["citations"]) {
 }
 
 // One entry of the conversation as the apps show it (docs/apps.md).
+const appFiles = (files?: { name: string; size: number }[]) => (files ?? []).map(({ name, size }) => ({ name, size }));
 const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
   entrance: entrance(task),
   topic: task.topic ?? null,
   steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: task.commit, background: task.background,
   events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(task.revision) && ended(task), took: task.took ?? null, images: task.images ?? [],
-  files: (task.files ?? []).map(({ name, size }) => ({ name, size })),
+  files: appFiles(task.files),
   links: task.links ?? [], quote: task.quote ?? null,
   retryable: retryable(task),
 });
@@ -117,7 +118,7 @@ const archivedItem = (entry: Said & { id: string }) => {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
     status: task?.status ?? "已完成", text: task?.text ?? entry.reply, entrance, topic: entry.topic ?? null,
     steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: task?.commit ?? "", background: task?.background ?? false,
-    events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: task?.links ?? [], quote: task?.quote ?? null,
+    events: [], undoable: false, retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };
 
@@ -630,7 +631,8 @@ export async function serve(location: Location) {
         let merged = [...archived, ...live]
           .filter(cur => !day || (cur.at > 0 && dayOf(cur.at) === day))
           .filter(cur => topic === undefined ? true : (topic === "" ? cur.topic === null : cur.topic === topic))
-          .filter(cur => !words.length || words.every(word => `${cur.prompt}\n${cur.text}`.toLowerCase().includes(word)))
+          .filter(cur => words.every(word => `${cur.prompt}\n${cur.text}`.toLowerCase().includes(word) ||
+            cur.files.some(file => file.name.toLowerCase().includes(word))))
           .sort((left, right) => left.at - right.at);
         const total = merged.length;
         // The page ends at the same moment as the earliest item the app has, so another item from that millisecond is not
