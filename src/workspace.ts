@@ -337,15 +337,6 @@ export class Workspace {
     return { kept, left: asked.filter(path => !kept.includes(path)) };
   }
 
-  // The notes a reply names, as a path in backticks under one of the workspace's own folders, that do not exist.
-  async absent(reply: string) {
-    const exists = (path: string) => lstat(join(this.#root, path)).then(() => true, () => false);
-    const named = new Set([...reply.matchAll(/`([^`\n]+)`/gu)].map(match => match[1]!).filter(path => path.includes("/") && isWorkspaceNotePath(path)));
-    const absent: string[] = [];
-    for (const path of named) if (await exists(path.split("/")[0]!) && !await exists(path)) absent.push(path);
-    return absent;
-  }
-
   async #restore(path: string, untracked: boolean) {
     if (untracked) await rm(join(this.#root, path), { force: true });
     else await this.#git("checkout", "--", path);

@@ -27,19 +27,14 @@ const backgroundAfter = 45_000;
 const moving = "（这件事转到后台接着做，做完再说）";
 
 // Strips leaked inline citation brackets (`【1†L942】`, `【定时任务.md†L7】`) and the trailing lines the program writes itself
-// and the model mimics: what Dou did (`（这次…）`) and which files changed (`改动：…`). The model's own `改动：` line read as
-// proof of a commit on replies whose changes had never been committed (2026-11-23 to 11-26).
-// Whether a reply opens by saying something was recorded, in the words the reply rules lead to.
-const claimsRecord = (reply: string) => /^(?:好的?[，,。！]?\s*)?(?:已经?)?记(?:进|入|下|好|到)|^(?:recorded|noted|saved)\b/iu.test(reply.trim());
-const unwritten = "（The program says this, not the user: your reply says this was recorded, but this task has written nothing to the notes. " +
-  "If it was to be recorded, write it now and then reply as before; if nothing was to be recorded, reply again without saying it was.）";
-
+// and the model mimics: what Dou did (`（这次…）`) and which files changed (`改动：…`, `（改动了…）`). The model's own `改动：`
+// line read as proof of a commit on replies whose changes had never been committed (2026-11-23 to 11-26).
 export function sanitizeReply(text: string): string {
   return text
     .replace(/【[^】\n]*†[^】\n]*】/gu, "")
     // A next turn the model went on to write for the user, in the shape its history shows them: "user[11 月 25 日 周三 20:30] …".
     .replace(/\n+\s*(?:user|assistant)\s*\[\d[^\]\n]*\][\s\S]*$/u, "")
-    .replace(/(?:\n*(?:（这次(?:搜了|看了|查了|回想了|读了|运行了|停下了)[^）\n]*）|改动：[^\n]*|（没有改动笔记）)\s*)+$/gu, "")
+    .replace(/(?:\n*(?:（这次(?:搜了|看了|查了|回想了|读了|运行了|停下了)[^）\n]*）|改动：[^\n]*|（改动了[^）\n]*）|（没有改动笔记）)\s*)+$/gu, "")
     .trim();
 }
 
@@ -73,7 +68,7 @@ const replying = `（The program adds what follows to every message; the user di
 How to reply: the user talks to you as to a person and reads you in a chat, mostly on a phone. A reply is a message, not a report, whatever the files above ask of agents that write reports.
 - Lead with the answer or the outcome and stop when it is said. Size the reply to what was asked: a short question, a photo to record or a go-ahead gets a few lines; write at length only when they ask for a list, a comparison or a full explanation.
 - Say what they need and cannot see for themselves. Leave out how you worked, what you checked, which rule you followed, what you chose not to do, and internal names such as IDs, fields, commands and line numbers.
-- When the message gives you something to keep (a photo, a fact, an idea, a correction) and asks nothing, the reply is one line saying it is recorded and where (the place, not what is in it), and after it only what you could not make out and they alone can tell you: "记进 4 号箱了。黄胶带封的那只纸箱里是什么，我看不出来。", not "记进 4 号箱了：里面是一只黄胶带纸箱和一只白色插排。" They know what they sent: do not describe the photo, list what you wrote down, give tips or cautions, comment on the idea, or bring up other open matters. A question inside what they give you to keep is part of what is kept, not asked of you. Tips and open questions the note has sections for go in the note, not in the reply.
+- When the message gives you something to keep (a photo, a fact, an idea, a correction) and asks nothing, write it into the note, then reply with only what you could not make out and they alone can tell you: "黄胶带封的那只纸箱里是什么，我看不出来。", not "记进 4 号箱了：里面是一只黄胶带纸箱和一只白色插排。" If there is nothing like that, reply "好". Do not say that it is recorded or where: the program shows them under your reply which notes this task changed and the commit, from what was actually written. They know what they sent: do not describe the photo, list what you wrote down, give tips or cautions, comment on the idea, or bring up other open matters. A question inside what they give you to keep is part of what is kept, not asked of you. Tips and open questions the note has sections for go in the note, not in the reply.
 - What you answer from a note carries its source: run \`dou-tool cite\` on the line you answered from before you reply, also when you remember the fact. The program shows the source; you write no path or line number for it.
 - Advice, background and offers of a next step are for when they ask, or when staying silent would cost them something.
 - Ask at most one question, and only when you cannot go on without the answer. A question they left unanswered is not asked again: it is still in the conversation.
@@ -94,11 +89,12 @@ const asked = ({ prompt, quote }: Pick<Task, "prompt" | "quote">) => quote
   : prompt;
 // Turns saved before they kept their time have none.
 const sent = (at: number | undefined, text: string) => at ? `[${when(at)}] ${text}` : text;
-// What became of a task, as Dou remembers it. The model's words only: a rendered citation line there would teach it to write its own.
+// What became of a task, as Dou remembers it: the model's words, then what the program knows it changed. A rendered citation
+// line there would teach the model to write its own; where a note was recorded is the program's to say, not the reply's.
 function told(task: Task) {
   const changed = task.changes.length ? `（改动了 ${task.changes.join("、")}，${task.commit}）` : "";
   const action = did(task);
-  return (task.status === "已完成" ? task.result
+  return (task.status === "已完成" ? task.result + (changed && "\n" + changed)
     : task.status === "已停止" ? `（用户中断了这件事。${task.result ? "中断前说到：" + task.result : ""}）${changed}`
     : `（这件事没有完成：${task.result}）${changed}`) + (action ? `\n（这次${action}）` : "");
 }
@@ -551,12 +547,6 @@ export class Agent {
         return committed("已提交", done);
       }, error => "未提交：" + errorMessage(error));
     }
-    // A reply that says "recorded in `2026/…md`" when the task wrote nothing and no such note exists (replay of 2026-11-26):
-    // said here, and so remembered, instead of found when the note is looked for.
-    if (task.status === "已完成" && !task.changes.length) {
-      const absent = await this.#workspace.absent(task.result).catch(() => []);
-      if (absent.length) task.result += `\n\n（笔记里没有 ${absent.join("、")}，这次也没有改动笔记：上面说记下了的话，其实没有记，再说一声我补上）`;
-    }
     this.#remember(task);
   }
 
@@ -710,10 +700,10 @@ export class Agent {
     });
 
     try {
-      const answer = (earlier: HarnessTurn[], said: typeof prompt) => activeHarness.run(signal, {
+      const { text } = await activeHarness.run(signal, {
         system,
-        history: earlier,
-        prompt: said,
+        history,
+        prompt,
         cwd: this.#workspace.root,
         env: {
           DOU_BRIDGE_SOCK: this.#bridge.socketPath,
@@ -772,18 +762,6 @@ export class Agent {
           this.#trace.write({ task: task.id, kind: "effect", ...effect });
         },
       });
-      let { text } = await answer(history, prompt);
-      // A reply standing in for the record: it says recorded and nothing was written (two of about 110 replies to something
-      // given to record, replay of 2026-11-26). The model is told so once, to write it or to say what is true.
-      if (claimsRecord(text) && !task.effects?.length) {
-        const dirty = await this.#workspace.dirtyFiles();
-        if (![...dirty].some(path => !turnState.baselineDirty!.has(path) || task.changes.includes(path))) {
-          this.#trace.write({ task: task.id, kind: "unwritten", reply: text });
-          task.result = "";
-          this.#events.changed(task);
-          ({ text } = await answer([...history, { prompt, reply: text }], await this.#content(unwritten, [])));
-        }
-      }
       task.result = sanitizeReply(text);
     } finally {
       dispose();
