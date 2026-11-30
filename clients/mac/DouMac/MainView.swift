@@ -47,6 +47,7 @@ struct MainView: View {
             }
         }
         .motion(.panel, value: [model.showsSidebar, model.showsPanel])
+        .background(TrafficLights())
         .ignoresSafeArea()
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .environment(\.douScale, model.textScale)
@@ -99,6 +100,32 @@ extension Head {
         case .online, .connecting: nil
         case .offline: "连不上"
         case .unpaired: "配对失效了，点这里重新配对"
+        }
+    }
+}
+
+/// Sets the traffic lights on the 44-point line every head's icons sit on, centred over the rail, as Grok draws them; macOS
+/// puts them higher and further left, and lays them out again on every resize, so this follows each layout.
+private struct TrafficLights: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Placer() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class Placer: NSView {
+        override func viewDidMoveToWindow() { place() }
+        override func layout() {
+            super.layout()
+            place()
+        }
+
+        private func place() {
+            guard let window, let container = window.standardWindowButton(.closeButton)?.superview?.superview else { return }
+            container.frame = NSRect(x: 0, y: window.frame.height - 44, width: window.frame.width, height: 44)
+            let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (index, type) in types.enumerated() {
+                guard let button = window.standardWindowButton(type), let bar = button.superview else { continue }
+                let size = button.frame.size
+                button.setFrameOrigin(NSPoint(x: (Rail.width - 54) / 2 + CGFloat(index) * 20, y: (bar.bounds.height - size.height) / 2))
+            }
         }
     }
 }

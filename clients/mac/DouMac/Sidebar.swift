@@ -5,7 +5,8 @@ import SwiftUI
 /// per place (Dou's conversation, 定时任务, 插件, search) and at the foot Max, which opens 设置.
 struct Rail: View {
     @Environment(Model.self) private var model
-    static let width: CGFloat = 56
+    /// Wide enough to hold the traffic lights, which sit centred over its icons.
+    static let width: CGFloat = 72
 
     var body: some View {
         VStack(spacing: 8) {
@@ -50,9 +51,8 @@ private struct RailButton<Icon: View>: View {
     var body: some View {
         Button(action: action) {
             icon
-                .font(.system(size: 17))
-                // As in Codex: the place shown is filled and full ink, the others outlined at 60 per cent.
-                .symbolVariant(selected ? .fill : .none)
+                // One outline weight for every icon; the place shown is full ink on grey, the others ink at 60 per cent.
+                .font(.system(size: 16, weight: .regular))
                 .foregroundStyle(selected ? .ink : .sub)
                 .frame(width: 40, height: 40)
                 .background(selected || hovered ? .frameBg : .clear, in: .rect(cornerRadius: 10))

@@ -19,7 +19,7 @@ import SwiftUI
 ///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
-/// - `DOU_CAPTURE_SECTION=schedule|plugins` opens that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_SECTION=schedule|plugins|search` opens that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
@@ -82,7 +82,7 @@ private struct CaptureModifier: ViewModifier {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             if let section = environment["DOU_CAPTURE_SECTION"] {
-                model.select(section == "schedule" ? .schedule : section == "plugins" ? .plugins : .dou)
+                model.select(["schedule": .schedule, "plugins": .plugins, "search": .search][section] ?? .dou)
             }
             if let text = environment["DOU_CAPTURE_SEARCH"] {
                 model.select(.search)
