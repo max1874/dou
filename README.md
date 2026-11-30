@@ -33,7 +33,7 @@ Changed: Decisions.md · committed 4f2a9c1
 
 ## Quick start
 
-On macOS, Dou needs **Node.js 22.18+ or 24+** and the Swift compiler. From the repository checkout, install the terminal command and its background app:
+Choose one primary Mac to run Dou and keep the notes. Other Macs and phones pair with it through the Dou app. On the primary, Dou needs **Node.js 22.18+ or 24+** and the Swift compiler. From the repository checkout, install the terminal command and its background app:
 
 ```sh
 ./bin/install-macos
@@ -45,11 +45,11 @@ With `~/.local/bin` on your `PATH`, set `DOU_API_KEY` in your environment for De
 cd ~/AI && dou
 ```
 
-The workspace needs an `AGENTS.md` and an `INDEX.md` at its root. A task follows the relevant directory index and quotes the source note. Dou finds each quotation in the note itself and shows that line number instead of trusting one the model wrote.
+Open any folder of notes. If it contains `AGENTS.md` and `INDEX.md`, Dou uses them to find the relevant notes and learn where to write. When answering from a note, Dou locates the quotation in the file and shows the verified line number.
 
 ## In the terminal
 
-Type a message and Dou answers in place, showing each tool step as it goes. There are no commands: say what you want. Anything still running after 30 seconds moves to the background on its own and reports back when done, and when you say something new Dou turns to it at once while the earlier task carries on. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now; Ctrl+D leaves, and Dou carries on.
+Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now. Ctrl+D disconnects the terminal and leaves the work running.
 
 Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted tasks that changed nothing under their original numbers. Login does not start Dou automatically.
 
@@ -60,13 +60,13 @@ flowchart LR
     Terminal["Terminal · dou"] -->|Local socket| Agent["Background App · agent"]
     Agent -->|Stream replies and tool steps| Terminal
     Agent <-->|read, locate, grep, cite, write, edit| Workspace["Local files"]
-    Agent -->|After 30 s or when you speak again| Background["Background tasks"]
+    Agent -->|After 45 s| Background["Background tasks"]
     Background -->|Post result| Terminal
 ```
 
-One **agent** handles the conversation. It always has the workspace's root `AGENTS.md` and `INDEX.md`, so it knows you and what your notes hold, and it remembers recent turns, including what background tasks came back with. Its tools read, find, search, quote, write and edit Markdown and text files inside the workspace, and on DeepSeek it can also search the web and open pages, citing them; it cannot run commands or reach anything else. Ask a question and it answers from your notes; say "write this down" and it edits the note your `AGENTS.md` routes that to, or creates a new one. It cannot replace a whole existing note or change an `AGENTS.md` or `CLAUDE.md`. When the workspace is a git repository, each finished task that changed notes becomes one commit, so `git revert` undoes it.
+One agent handles the conversation. It reads the workspace's instructions and index when available. It keeps recent turns in context and can look up older ones. Its tools read, search, quote and edit notes. The built-in harness also supports web search and controlled local commands. Ask about your notes and Dou cites the source. Say “write this down” and Dou edits the note your workspace routes it to. Instructions for other agents are protected from edits. In a git workspace each finished task that changed notes becomes one commit.
 
-The Swift background app supervises the TypeScript service. Chat history, recent tasks and a two-week trace of every model and tool call are stored locally per workspace under `~/.local/state/dou`. The app restarts a crashed service. On the Mac mini a second Dou serves the same notes on Feishu; see [Feishu on the Mac mini](#feishu-on-the-mac-mini). Background tasks are adapted from the [DeepSeek Super-agent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
+The Swift background app on the primary Mac supervises the TypeScript service and restarts it after a crash. Conversation history, recent tasks and two weeks of model and tool traces live under `~/.local/state/dou` on that Mac. Feishu connects directly to the same service. [Feishu setup](#feishu) · [Super-agent design](docs/super-agent.md)
 
 See [Architecture](docs/architecture.md) and [Verification](docs/verification.md) for module boundaries and acceptance scenarios.
 
@@ -89,7 +89,7 @@ For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-ho
 
 ## Feishu
 
-The same Dou answers private messages to a Feishu bot, in the same conversation as the terminal: there is one Dou per person, and Feishu is another way in. Run it on an always-on Mac. When the notes are a git clone with a remote, each task first pulls what was committed elsewhere, and each commit is pushed. Only text messages from the users listed in `DOU_FEISHU_USERS` are taken; the bot marks a message it took with a reaction and replies once with the whole answer. The terminal commands work as text, and `/stop N` replaces Ctrl+C.
+Feishu reaches the same Dou on the primary Mac. Dou accepts private messages from the users listed in `DOU_FEISHU_USERS`, including text, pictures and file attachments. A reaction acknowledges the message, and the result returns to Feishu in one reply. You can ask Dou to stop work in plain words. When the notes are a git clone with a remote, each task pulls committed updates and pushes its changes.
 
 To set it up, create a Feishu self-built app with the bot capability and these permissions: `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Then, on the Mac mini, clone the notes and this repository, and write `~/.config/dou/<workspace-id>/env` (mode 600):
 
