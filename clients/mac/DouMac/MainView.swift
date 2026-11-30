@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Grok Bot's window (`DESIGN.md`, 2026-11-30): the sidebar, the conversation (or a page, or search results, in its place),
+/// Grok Bot's window (`DESIGN.md`, 2026-11-30) behind Codex's rail: the sidebar, the conversation (or a page, or search results, in its place),
 /// and on the right Dou himself, or whatever Max opened from either, a note or a job, until it is closed.
 struct MainView: View {
     @Environment(Model.self) private var model
@@ -10,6 +10,8 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            Rail()
+            Rectangle().fill(.line).frame(width: 1)
             if model.showsSidebar {
                 Sidebar()
                     .frame(width: Self.sidebarWidth)
@@ -59,20 +61,28 @@ struct MainView: View {
 }
 
 /// Grok Bot's head over the middle column: 44 high, with Dou's face at 20 points and his name over the conversation, and at
-/// either end the button that brings back a column once it has been put away. Without the sidebar it leaves the traffic
-/// lights their room.
+/// either end the button that brings back a column once it has been put away. The traffic lights stand over the rail and
+/// end before it does.
 private struct Head: View {
     @Environment(Model.self) private var model
 
     var body: some View {
         Bar {
             if !model.showsSidebar {
-                Color.clear.frame(width: 58)
-                SidebarButton().transition(.opacity)
+                SidebarButton().padding(.leading, 6).transition(.opacity)
             }
             if model.section == .dou && model.search.isEmpty {
                 Logo(size: 20)
                 Text("Dou").douFont(13, weight: .medium)
+                // With both columns away, the head is the one place left to say Dou cannot be reached.
+                if let trouble {
+                    Button(trouble) { if model.conversation.connection == .unpaired { model.disconnectRemote() } else { model.showsPanel = true } }
+                        .buttonStyle(.plain)
+                        .douFont(13)
+                        .foregroundStyle(.dangerFg)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
             }
             Spacer()
             if !model.showsPanel {
@@ -82,6 +92,16 @@ private struct Head: View {
                     .padding(.trailing, -8)
                     .transition(.opacity)
             }
+        }
+    }
+}
+
+extension Head {
+    private var trouble: String? {
+        switch model.conversation.connection {
+        case .online, .connecting: nil
+        case .offline: "连不上"
+        case .unpaired: "配对失效了，点这里重新配对"
         }
     }
 }

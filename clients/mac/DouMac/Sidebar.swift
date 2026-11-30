@@ -1,18 +1,76 @@
 import DouKit
 import SwiftUI
 
-/// Grok Bot's sidebar, measured (`DESIGN.md`, 2026-11-30): the traffic lights and the button that hides it, search, the roster, and at the foot 插件 and
-/// whose Dou this is. Grok Bot lists several Bots there; there is one Dou, so the roster is his one row.
-struct Sidebar: View {
+/// The rail down the window's left edge, after Codex's (Max, 2026-11-30): always there under the traffic lights, one icon
+/// per place (Dou's conversation, 定时任务, 插件, search) and at the foot Max, which opens 设置.
+struct Rail: View {
     @Environment(Model.self) private var model
-    @Environment(\.openWindow) private var openWindow
+    static let width: CGFloat = 56
 
     var body: some View {
+        VStack(spacing: 8) {
+            Color.clear.frame(height: 44).contentShape(.rect).gesture(WindowDragGesture())
+            item(.dou, "Dou") {
+                Logo(size: 24)
+            }
+            item(.schedule, "定时任务") { Image(systemName: "calendar") }
+            item(.plugins, "插件") { Image(systemName: "powerplug") }
+            RailButton(title: "搜索说过的话（⌘F）", selected: !model.search.isEmpty, action: model.find) {
+                Image(systemName: "magnifyingglass")
+            }
+            Spacer(minLength: 0)
+            SettingsLink {
+                Text(NSFullUserName().first.map(String.init) ?? "")
+                    .douFont(12, weight: .medium)
+                    .foregroundStyle(.onMine)
+                    .frame(width: 28, height: 28)
+                    .background(.mine, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .help("设置（⌘,）")
+            .padding(.bottom, 14)
+        }
+        .frame(width: Self.width)
+        .background(.sidebar)
+    }
+
+    private func item(_ section: Section, _ title: String, @ViewBuilder icon: () -> some View) -> some View {
+        RailButton(title: title, selected: model.section == section && model.search.isEmpty, action: { model.select(section) }, icon: icon)
+    }
+}
+
+/// A rail icon: ink at 60 per cent, and full ink on a grey square while its place is shown.
+private struct RailButton<Icon: View>: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder var icon: Icon
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            icon
+                .font(.system(size: 17))
+                .foregroundStyle(selected ? .ink : .sub)
+                .frame(width: 40, height: 40)
+                .background(selected || hovered ? .frameBg : .clear, in: .rect(cornerRadius: 10))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Grok Bot's sidebar beside the rail (`DESIGN.md`, 2026-11-30): search and the roster, which there is one Dou in. It
+/// starts put away, and the button by the traffic lights brings it out.
+struct Sidebar: View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Where Grok Bot has its +: the button that puts the sidebar away, beside the traffic lights.
             HStack {
+                SidebarButton().padding(.leading, 8)
                 Spacer()
-                SidebarButton().padding(.trailing, -6)
             }
             .frame(height: 44)
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
@@ -20,26 +78,8 @@ struct Sidebar: View {
             SearchBox()
             DouRow().padding(.top, 8)
             Spacer(minLength: 0)
-            Button { model.select(.plugins) } label: {
-                FootRow(title: "插件", selected: model.section == .plugins && model.search.isEmpty) {
-                    Image(systemName: "powerplug").douFont(12)
-                }
-            }
-            .buttonStyle(.plain)
-            Menu {
-                Button("连接其他设备…") { openWindow(id: "pair") }
-            } label: {
-                FootRow(title: NSFullUserName()) {
-                    Image(systemName: "person.fill").douFont(12).foregroundStyle(.sub)
-                }
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .padding(.top, 2)
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 12)
     }
 }
 
@@ -68,7 +108,11 @@ private struct SearchBox: View {
         .frame(height: 32)
         .background(.frameBg, in: .rect(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.line, lineWidth: 0.5))
-        .onChange(of: model.findRequests) { focused = true }
+        .task(id: model.focusesSearch) {
+            guard model.focusesSearch else { return }
+            focused = true
+            model.focusesSearch = false
+        }
     }
 }
 
@@ -128,26 +172,5 @@ private struct DouRow: View {
         if at.beijingDay == Date.now.beijingDay { return at.clock }
         if at.beijingDay == Date.now.addingTimeInterval(-86_400).beijingDay { return "昨天" }
         return at.dayHeading.name
-    }
-}
-
-/// A row at the sidebar's foot: a 28-point round face with a hairline, and its name.
-private struct FootRow<Icon: View>: View {
-    let title: String
-    var selected = false
-    @ViewBuilder var icon: Icon
-
-    var body: some View {
-        HStack(spacing: 8) {
-            icon
-                .frame(width: 28, height: 28)
-                .background(.surface, in: .circle)
-                .overlay(Circle().strokeBorder(.line, lineWidth: 0.5))
-            Text(title).douFont(13, weight: .medium).foregroundStyle(.ink).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(6)
-        .background(selected ? .selected : .clear, in: .rect(cornerRadius: 10))
-        .contentShape(.rect)
     }
 }

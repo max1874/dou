@@ -1,7 +1,7 @@
 import DouKit
 import SwiftUI
 
-/// Installed Dou plugins and their live runtime status: single clean flat cards, no nested frames.
+/// Installed Dou plugins and their live status, each a card in Grok Bot's widget language (`DESIGN.md`, 2026-11-30).
 struct PluginsView: View {
     @Environment(Model.self) private var model
 
@@ -27,9 +27,9 @@ struct PluginsView: View {
                             )
                         }
                     }
-                    .frame(maxWidth: 720, alignment: .leading)
+                    .frame(maxWidth: 640, alignment: .leading)
                     .padding(.horizontal, 28)
-                    .padding(.top, 26)
+                    .padding(.top, 20)
                     .padding(.bottom, 36)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
@@ -42,14 +42,6 @@ struct PluginsView: View {
 private struct PluginCard: View {
     let plugin: PluginInfo
     let mailAccounts: [MailAccountInfo]
-
-    private var statusVariant: CossBadgeVariant {
-        switch plugin.status {
-        case "active": .success
-        case "error": .destructive
-        default: .secondary
-        }
-    }
 
     private var statusDot: Color {
         switch plugin.status {
@@ -69,13 +61,22 @@ private struct PluginCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug", size: 34)
+                TopicBadge(icon: plugin.name == "mail" ? "envelope" : "powerplug", size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(plugin.title ?? plugin.name).douFont(15.5, weight: .semibold)
-                        CossBadge(text: statusLabel, dot: statusDot, variant: statusVariant)
+                        Text(plugin.title ?? plugin.name).douFont(14, weight: .medium)
+                        // Grok's status pill: 22 high, 13 points, a 9 per cent grey.
+                        HStack(spacing: 6) {
+                            Circle().fill(statusDot).frame(width: 6, height: 6)
+                            Text(statusLabel)
+                        }
+                        .douFont(13, weight: .medium)
+                        .foregroundStyle(.neutral)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(.frameBg, in: .capsule)
                     }
                     Text(plugin.description).douFont(13).foregroundStyle(.sub)
                 }
@@ -89,39 +90,33 @@ private struct PluginCard: View {
             }
 
             if !mailAccounts.isEmpty {
-                CossSeparator()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("已连接邮箱（\(mailAccounts.count)）")
-                        .douFont(12.5, weight: .medium)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("已连接的邮箱 · \(mailAccounts.count)")
+                        .douFont(12)
                         .foregroundStyle(.sub)
-                    VStack(spacing: 0) {
-                        ForEach(Array(mailAccounts.enumerated()), id: \.element.id) { index, account in
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(account.authorized ? .ok : .warning)
-                                    .frame(width: 6.5, height: 6.5)
-                                Text(account.email).douFont(13.5)
-                                Spacer()
-                                Text(account.authorized ? "已连接" : "需要授权")
-                                    .douFont(12.5)
-                                    .foregroundStyle(account.authorized ? .okFg : .warningFg)
-                            }
-                            .padding(.vertical, 8)
-                            if index < mailAccounts.count - 1 {
-                                CossSeparator()
-                            }
+                        .padding(.bottom, 4)
+                    ForEach(mailAccounts) { account in
+                        HStack(spacing: 10) {
+                            Text(account.email).douFont(13)
+                            Spacer()
+                            Text(account.authorized ? "已连接" : "需要授权")
+                                .douFont(13)
+                                .foregroundStyle(account.authorized ? .okFg : .warningFg)
                         }
+                        .frame(height: 36)
+                        .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 0.5) }
                     }
                 }
+                .padding(.leading, 48)
             }
 
             if plugin.name == "mail" && plugin.status == "active" {
-                ConnectGmail()
+                ConnectGmail().padding(.leading, 48)
             }
         }
-        .padding(18)
-        .background(.card, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.line, lineWidth: 0.75))
+        .padding(16)
+        .background(.surface, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.inputLine, lineWidth: 0.5))
     }
 }
 
@@ -134,8 +129,16 @@ private struct ConnectGmail: View {
     var body: some View {
         if model.isLocalAccount {
             HStack(spacing: 10) {
-                Button("连接 Gmail 账号…") { Task { await connect() } }
-                    .buttonStyle(.coss(.outline, size: .sm))
+                // Grok's secondary button: 32 high, radius 8, a 9 per cent grey.
+                Button { Task { await connect() } } label: {
+                    Text("连接 Gmail 账号…")
+                        .douFont(14)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(.frameBg, in: .rect(cornerRadius: 8))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
                     .disabled(model.conversation.connection != .online)
                 if let failure {
                     Text(failure).douFont(12.5).foregroundStyle(.dangerFg)
@@ -145,7 +148,7 @@ private struct ConnectGmail: View {
                 Task { await model.conversation.refreshPlugins() }
             }
         } else {
-            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").douFont(12.5).foregroundStyle(.sub)
+            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").douFont(13).foregroundStyle(.sub)
         }
     }
 

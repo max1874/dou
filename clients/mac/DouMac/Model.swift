@@ -33,10 +33,11 @@ final class Model {
     /// What the inspector showed before, for its back button.
     private(set) var previous: Focus?
     var showsInspector = false
-    /// Whether the right column (Dou, or what was opened) is out: the head's display button and its × toggle it.
-    var showsPanel = true
+    /// Whether the right column (Dou, or what was opened) is out: the head's display button and its × toggle it, and opening
+    /// a note or a job brings it out. Both columns start put away, leaving only the conversation (Max, 2026-11-30).
+    var showsPanel = false
     /// Whether the sidebar is out: its own button, the head's, and ⌃⌘S toggle it.
-    var showsSidebar = true
+    var showsSidebar = false
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
     /// What was pasted or dropped into the composer, sent with the draft.
@@ -46,8 +47,8 @@ final class Model {
     private(set) var lines: [LocalLine] = []
     /// The sidebar's search over everything said; while it holds text, its results stand in for the conversation.
     var search = ""
-    /// Counts ⌘F presses, which live in the menu, for the window to put the cursor in the search field.
-    private(set) var findRequests = 0
+    /// Set by ⌘F until the search field, which may only now be coming out with the sidebar, has taken the cursor.
+    var focusesSearch = false
     /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
     var textScale: CGFloat = {
         let saved = UserDefaults.standard.double(forKey: "dou.textScale")
@@ -68,8 +69,8 @@ final class Model {
 
     /// ⌘F: the search is in the sidebar, so it comes out first.
     func find() {
-        showsSidebar = true
-        findRequests += 1
+        withMotion(.panel) { showsSidebar = true }
+        focusesSearch = true
     }
 
     /// An item for the conversation to scroll to, from the panel; a new value each time, so the same row works twice.

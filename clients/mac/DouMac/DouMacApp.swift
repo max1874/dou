@@ -61,12 +61,16 @@ struct DouMacApp: App {
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
+
+        Settings {
+            SettingsView().environment(model)
+        }
     }
 }
 
 /// Forgetting the pairing means pasting a link from the primary Mac again, so it asks first. Menu commands sit outside the
 /// window's environment, so the action comes in as a closure.
-private struct DisconnectButton: View {
+struct DisconnectButton: View {
     let disconnect: () -> Void
 
     var body: some View {

@@ -46,6 +46,8 @@ On the result of those three, all platforms shipped: "感觉 UI 越来越丑", t
 
 The copy is of Grok Bot's window as xAI's design article draws it in HTML at 1024 × 768 (`~/AI/Artifacts/Dou/UI/v14-像素复刻/`, with every element's measured geometry and style in `Reference/grokbot-window-spec.json`). Its left column lists several Bots; Dou is one, so Max chose to copy the column with Dou as its only row ("first one", 2026-11-30) rather than drop it.
 
+Max accepted the Mac copy ("ok") and then changed it the same afternoon: both side columns start put away, leaving only the conversation ("默认左右都收起来吧"); the left edge takes Codex's rail, an always-visible column of icons for Dou, 定时任务, 插件 and search with Max at its foot, beside which Grok's list opens ("左边可以参考 codex 的 UI"); the 插件 page takes the same new look ("这种 ui 也是"); and ⌘, opens 设置 ("cmd + , 记得做一下").
+
 ## Three visible fixes (Max, 2026-11-27)
 
 Max boxed three places on the shipped Mac window in red ("你觉得这样没问题？") and, told what was wrong with each, said "改，三条一起改". This supersedes 划线's "bar of words" and the Topics tabs and 聊天记录 page of 2026-11-23; everything else in 划线 stands. Before and after: `~/AI/Artifacts/Dou/UI/v8-三处修改/`.
