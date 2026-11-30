@@ -1,0 +1,150 @@
+#!/bin/bash
+# Xcode packages the same service the terminal uses. Only the build needs the network.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+contents="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
+core="$contents/Resources/DouCore"
+helpers="$contents/Helpers"
+cache="$DERIVED_FILE_DIR/DouCore"
+downloads=${DOU_CORE_DOWNLOADS:-"$cache/downloads"}
+node_version=v24.22.3
+git_version=v2.56.1
+git_commit=03b41523c576f26ad34085378717a0c1b287470f
+mkdir -p "$cache" "$downloads" "$helpers" "$core"/{bin,licenses}
+
+# Pin the release bytes even when the archive was supplied in an offline build cache.
+archive() {
+    local name=$1 sha=$2 url=$3 file="$downloads/$1"
+    if [[ ! -f "$file" ]]; then
+        local incoming
+        incoming=$(mktemp "$downloads/.incoming.XXXXXX")
+        if ! curl --fail --silent --show-error --location --retry 3 --proto '=https' -o "$incoming" "$url"; then
+            rm -f "$incoming"
+            return 1
+        fi
+        if [[ $(shasum -a 256 < "$incoming" | cut -d' ' -f1) != "$sha" ]]; then
+            rm -f "$incoming"
+            echo "Incorrect checksum for $name" >&2
+            return 1
+        fi
+        mv -f "$incoming" "$file"
+    elif [[ $(shasum -a 256 < "$file" | cut -d' ' -f1) != "$sha" ]]; then
+        echo "Incorrect checksum for $file" >&2
+        return 1
+    fi
+}
+
+node_dist() {
+    local cpu=$1 hash name="node-$node_version-darwin-$1"
+    case "$cpu" in
+        arm64) hash=ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd ;;
+        x64)   hash=977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7 ;;
+        *) echo "Unsupported Node architecture: $cpu" >&2; return 1 ;;
+    esac
+    if [[ ! -d "$cache/$name" ]]; then
+        archive "$name.tar.gz" "$hash" "https://nodejs.org/dist/$node_version/$name.tar.gz"
+        local staging
+        staging=$(mktemp -d "$cache/.node.XXXXXX")
+        tar -xzf "$downloads/$name.tar.gz" -C "$staging" "$name/bin/node" "$name/lib/node_modules/npm" "$name/LICENSE"
+        mv "$staging/$name" "$cache/$name"
+        rmdir "$staging"
+    fi
+}
+
+nodes=() hosts=() gits=() http=()
+for arch in $ARCHS; do
+    case "$arch" in
+        arm64)  cpu=arm64; git_hash=a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79 ;;
+        x86_64) cpu=x64;   git_hash=3fdb0c2f102fe0273d64b5d5fb77315c19f2b4648a154593723cb9ed98f2bc7d ;;
+        *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
+    esac
+    node_dist "$cpu"
+    nodes+=("$cache/node-$node_version-darwin-$cpu/bin/node")
+    git_name="dugite-native-$git_version-238326e-macOS-$cpu"
+    if [[ ! -d "$cache/$git_name" ]]; then
+        archive "$git_name.tar.gz" "$git_hash" "https://github.com/desktop/dugite-native/releases/download/$git_version/$git_name.tar.gz"
+        staging=$(mktemp -d "$cache/.git.XXXXXX")
+        tar -xzf "$downloads/$git_name.tar.gz" -C "$staging" ./bin/git ./libexec/git-core/git-remote-http ./share/git-core/templates
+        mv "$staging" "$cache/$git_name"
+    fi
+    gits+=("$cache/$git_name/bin/git")
+    http+=("$cache/$git_name/libexec/git-core/git-remote-http")
+
+    host="$cache/DouHost-$arch-$MACOSX_DEPLOYMENT_TARGET-${XCODE_PRODUCT_BUILD_VERSION:-local}"
+    if [[ ! -f "$host" || "$repo/host/Dou.swift" -nt "$host" || "$0" -nt "$host" ]]; then
+        xcrun --sdk macosx swiftc -O -target "$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET" \
+            -module-cache-path "$cache/swift-modules" "$repo/host/Dou.swift" -o "$host"
+    fi
+    hosts+=("$host")
+done
+
+sign_helper() {
+    local name=$1
+    shift
+    lipo -create "$@" -output "$helpers/$name"
+    local options=(--force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime)
+    if [[ "$name" == dou-node ]]; then options+=(--entitlements "$repo/scripts/macos-node.entitlements"); fi
+    codesign "${options[@]}" "$helpers/$name"
+}
+sign_helper dou-node "${nodes[@]}"
+sign_helper DouHost "${hosts[@]}"
+sign_helper git "${gits[@]}"
+sign_helper git-remote-http "${http[@]}"
+ln -sfn git-remote-http "$helpers/git-remote-https"
+for command in upload-pack receive-pack upload-archive; do ln -sfn git "$helpers/git-$command"; done
+
+# npm runs only in the builder, using Node from the host architecture even in a cross build.
+host_cpu=$(uname -m)
+[[ "$host_cpu" != x86_64 ]] || host_cpu=x64
+node_dist "$host_cpu"
+builder="$cache/node-$node_version-darwin-$host_cpu"
+deps="$cache/deps-$node_version-$(cat "$repo"/package{,-lock}.json | shasum -a 256 | cut -d' ' -f1)"
+if [[ ! -d "$deps" ]]; then
+    staging=$(mktemp -d "$cache/.deps.XXXXXX")
+    cp "$repo"/package{,-lock}.json "$staging/"
+    # Xcode can spell DerivedData through /tmp. Give npm the physical project root,
+    # or it sees its own directory as a symlink dependency absent from the lockfile.
+    (cd -P "$staging" && "$builder/bin/node" "$builder/lib/node_modules/npm/bin/npm-cli.js" ci \
+        --workspaces=false --omit=dev --ignore-scripts --no-audit --no-fund --no-bin-links --no-update-notifier --cache "$cache/npm")
+    mv "$staging" "$deps"
+fi
+rsync -a --delete --delete-excluded --exclude='*.d.ts' --exclude='*.d.cts' --exclude='*.d.mts' \
+    "$deps/node_modules/" "$core/node_modules/"
+cp "$repo/package.json" "$core/"
+for part in src packages/dou-sdk packages/claude-sdk packages/codex-sdk plugins/mail; do
+    mkdir -p "$core/$part"
+    rsync -a --delete --delete-excluded --include='*.ts' --include='package.json' --exclude='*' "$repo/$part/" "$core/$part/"
+done
+
+# Resolve the interpreter against the moved bundle. A login shell may reorder PATH.
+for cli in dou dou-tool dou-plugin; do
+    cp "$repo/bin/$cli" "$core/bin/$cli.mjs"
+    cat > "$core/bin/$cli" <<'EOF'
+#!/bin/sh
+entry=$(/bin/realpath "$0") || exit 1
+exec "${entry%/*}/../../../Helpers/dou-node" "$entry.mjs" "$@"
+EOF
+    chmod 755 "$core/bin/$cli"
+done
+ln -sfn ../../../Helpers/dou-node "$core/bin/node"
+rsync -a --delete "$cache/$git_name/share/git-core/templates/" "$core/git-templates/"
+cat > "$core/bin/git" <<'EOF'
+#!/bin/sh
+bin=${0%/*}
+export GIT_EXEC_PATH="$bin/../../../Helpers"
+export GIT_TEMPLATE_DIR="${GIT_TEMPLATE_DIR:-$bin/../git-templates}"
+exec "$GIT_EXEC_PATH/git" "$@"
+EOF
+chmod 755 "$core/bin/git"
+
+# Ship the exact Git source and the recipe that produced the binaries, alongside their licenses.
+archive "git-source-$git_version.tar.gz" 234c011d07f7a7c8420ad3a1b692e71ec5b5a62a4626b07bc8d20a332eb3b1a8 \
+    "https://codeload.github.com/git/git/tar.gz/$git_commit"
+archive "dugite-source-$git_version.tar.gz" 5d02183296b2e3b711c71d23f495739359245ead00c36f810620dba653f5c936 \
+    "https://codeload.github.com/desktop/dugite-native/tar.gz/refs/tags/$git_version"
+cp "$builder/LICENSE" "$core/licenses/Node.txt"
+cp "$downloads/git-source-$git_version.tar.gz" "$core/licenses/Git-source.tar.gz"
+cp "$downloads/dugite-source-$git_version.tar.gz" "$core/licenses/Dugite-source.tar.gz"
+tar -xOzf "$downloads/git-source-$git_version.tar.gz" "git-$git_commit/COPYING" > "$core/licenses/Git.txt"
+tar -xOzf "$downloads/dugite-source-$git_version.tar.gz" "dugite-native-${git_version#v}/LICENSE.md" > "$core/licenses/Dugite.md"

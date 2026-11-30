@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { openSync, closeSync, constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, lstat, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,8 @@ import { createDouSdk } from "../packages/dou-sdk/index.ts";
 const prompt = "\n你 › ";
 const print = (text: string) => process.stdout.write(text);
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/gu, "");
+const coreDirectory = fileURLToPath(new URL("../", import.meta.url));
+const embedded = coreDirectory.endsWith("/Contents/Resources/DouCore/");
 
 async function configuredLauncher(path: string) {
   if (process.env.DOU_API_KEY || process.env.DOU_BASE_URL || process.env.DOU_MODEL) return false;
@@ -27,7 +29,55 @@ async function configuredLauncher(path: string) {
   }
 }
 
-async function attach(place: Location) {
+async function optionalFile(path: string) {
+  try { return await readFile(path, "utf8"); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+}
+
+type Primary = "desktop" | "legacy";
+
+async function selectedTerminal(requested?: string): Promise<{ place: Location; primary?: Primary }> {
+  const config = process.env.DOU_CONFIG_DIR || join(homedir(), ".config/dou");
+  // An unreadable or expired pairing still means this Mac is a client. Never read its credentials here.
+  const remote = await lstat(join(config, "remote.json")).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (remote) throw new Error("这台 Mac 是副 Mac。请在 Dou.app 连接主 Mac，或在主 Mac 的终端使用 dou。");
+
+  const legacy = await optionalFile(join(config, "autostart.primary")) ?? await optionalFile(join(config, "autostart"));
+  let folder: unknown, state: string | undefined;
+  if (legacy !== undefined) {
+    const lines = legacy.trimEnd().split("\n");
+    if (lines.length !== 5 || !lines.every(path => isAbsolute(path))) throw new Error("原来的 Dou 启动配置不完整。");
+    [, state, , , folder] = lines;
+  } else {
+    const settings = await optionalFile(join(config, "primary.json"));
+    if (settings === undefined) {
+      if (!requested) throw new Error("请先在 Dou.app 选择主 Mac 或配对已有的 Dou。开发工作区可用 --workspace 指定。");
+      return { place: await location(requested) };
+    }
+    try { folder = JSON.parse(settings)?.folder; } catch { /* Report the configuration, never its contents. */ }
+  }
+  if (typeof folder !== "string" || !isAbsolute(folder)) throw new Error("Dou 的主 Mac 笔记位置无效，请打开 Dou.app 查看。");
+  const selected = await realpath(folder);
+  if (requested && await realpath(requested) !== selected) throw new Error("这台主 Mac 已选择笔记文件夹：" + selected);
+  const place = await location(selected, state ? dirname(state) : undefined);
+  if (state && place.state !== state) throw new Error("原来的 Dou 状态目录与已选笔记不一致，请打开 Dou.app 查看。");
+  return { place, primary: legacy !== undefined ? "legacy" : "desktop" };
+}
+
+async function desktopBundle() {
+  if (embedded) return fileURLToPath(new URL("../../../../", import.meta.url));
+  for (const app of ["/Applications/Dou.app", join(homedir(), "Applications/Dou.app")]) {
+    try { await access(join(app, "Contents/Helpers/DouHost"), constants.X_OK); return app; } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+}
+
+async function attach(place: Location, primary?: Primary) {
   const tryConnect = async () => {
     try {
       return await connect(place.socket);
@@ -38,48 +88,55 @@ async function attach(place: Location) {
   const live = await tryConnect();
   if (live) return live;
 
-  const useLauncher = await configuredLauncher(place.launcher);
-  if (!useLauncher) createDouSdk({ baseUrl: process.env.DOU_BASE_URL, model: process.env.DOU_MODEL, apiKey: process.env.DOU_API_KEY });
-  const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app");
-  const executable = join(app, "Contents/MacOS/Dou");
-  const script = fileURLToPath(new URL("./client.ts", import.meta.url));
-  const hostArgs = [place.state, process.execPath, script, place.workspace];
   const log = join(place.state, "host.log");
-  const fd = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
-  let exit: number | null | undefined;
-  let failure: Error | undefined;
-  try {
-    const host = spawn(useLauncher ? place.launcher : executable, useLauncher ? [executable, ...hostArgs] : hostArgs, {
-      detached: true,
-      stdio: ["ignore", fd, fd],
-      env: Object.fromEntries(
-        ["HOME", "PATH", "TMPDIR", "DOU_STATE_DIR", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"]
-          .map(key => [key, process.env[key]]),
-      ),
-    });
-    host.on("error", error => { failure = error; });
-    host.on("exit", code => { exit = code; });
-    host.unref();
-  } finally {
-    closeSync(fd);
+  const desktop = primary && await desktopBundle();
+  let host: ChildProcess, useLauncher = false;
+  if (desktop) {
+    // The signed app alone retrieves its Keychain entry. open -gj launches it hidden without taking focus.
+    const settings = ["HOME", "DOU_CONFIG_DIR", "DOU_STATE_DIR", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"];
+    const isolation = process.env.DOU_CONFIG_DIR || process.env.DOU_STATE_DIR
+      ? settings.flatMap(key => process.env[key] ? ["--env", key + "=" + process.env[key]] : []) : [];
+    host = spawn("/usr/bin/open", ["-gj", ...isolation, "-a", desktop], { stdio: "ignore" });
+  } else {
+    if (primary === "desktop") throw new Error("找不到带有主 Mac 服务的 Dou.app，请从安装的 Dou.app 运行 dou。");
+    useLauncher = await configuredLauncher(place.launcher);
+    if (!useLauncher) createDouSdk({ baseUrl: process.env.DOU_BASE_URL, model: process.env.DOU_MODEL, apiKey: process.env.DOU_API_KEY });
+    const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app");
+    const executable = join(app, "Contents/MacOS/Dou");
+    const script = fileURLToPath(new URL("./client.ts", import.meta.url));
+    const hostArgs = [place.state, process.execPath, script, place.workspace];
+    const fd = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+    try {
+      host = spawn(useLauncher ? place.launcher : executable, useLauncher ? [executable, ...hostArgs] : hostArgs, {
+        detached: true,
+        stdio: ["ignore", fd, fd],
+        env: Object.fromEntries(
+          ["HOME", "PATH", "TMPDIR", "DOU_STATE_DIR", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"]
+            .map(key => [key, process.env[key]]),
+        ),
+      });
+    } finally { closeSync(fd); }
   }
-  const deadline = performance.now() + (useLauncher ? 30_000 : 6_000);
+  let failure: Error | undefined;
+  host.on("error", error => { failure = error; });
+  host.unref();
+  const deadline = performance.now() + (desktop || useLauncher ? 30_000 : 6_000);
   while (performance.now() < deadline) {
     const live = await tryConnect();
     if (live) return live;
     if (failure) {
-      if (!useLauncher && (failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou Host.app，请先运行 ./bin/install-macos。");
+      if (!desktop && !useLauncher && (failure as NodeJS.ErrnoException).code === "ENOENT") throw new Error("找不到 Dou Host.app，请先运行 ./bin/install-macos。");
       throw failure;
     }
-    if (exit !== undefined && exit !== 0) break;
+    if (host.exitCode !== null && host.exitCode !== 0) break;
     await delay(100);
   }
-  const action = useLauncher ? "Dou 未能通过本机启动器启动。" : "Dou 后台服务没能启动。";
+  const action = desktop ? "主 Mac 的 Dou 未能启动，请打开 Dou.app 查看。" : "Dou 后台服务没能启动。";
   throw new Error(action + " 启动日志：" + log);
 }
 
-async function terminal(place: Location) {
-  const socket = await attach(place);
+async function terminal(place: Location, primary?: Primary) {
+  const socket = await attach(place, primary);
   const input = createInterface({ input: process.stdin, terminal: false, crlfDelay: Infinity });
   // The task now in the conversation, as the service last reported it; lines typed meanwhile wait in the service's queue.
   let busy: number | undefined;
@@ -155,22 +212,40 @@ async function terminal(place: Location) {
 }
 
 async function main() {
+  if (embedded) {
+    // A migrated legacy supervisor can still start this script with only the system PATH.
+    const bin = join(coreDirectory, "bin");
+    process.env.PATH = [bin, ...(process.env.PATH ?? "/usr/bin:/bin").split(":").filter(path => path !== bin)].join(":");
+  }
   const args = process.argv.slice(2).map(arg => /^-workspace(?:=|$)/u.test(arg) ? "-" + arg : arg);
   const { values } = parseArgs({ args, options: {
-    workspace: { type: "string", default: "." },
+    workspace: { type: "string" },
     help: { type: "boolean", short: "h" },
     serve: { type: "boolean" },
+    "prepare-workspace": { type: "boolean" },
+    "author-name": { type: "string" },
+    "author-email": { type: "string" },
   } });
   if (values.help) {
-    console.log("Usage: dou [--workspace DIR]\n  DIR  包含 AGENTS.md 和 INDEX.md 的目录（默认当前目录）");
+    console.log("Usage: dou [--workspace DIR]\n  默认连接这台主 Mac 在 Dou.app 中选择的笔记。未配置的开发环境可用 --workspace 指定目录。");
     return;
   }
-  const place = await location(values.workspace);
+  // Supervisors and the setup screen invoke client.ts directly. A user-facing CLI
+  // with explicit development flags must still respect this Mac's selected role.
+  if ((values.serve || values["prepare-workspace"]) && await realpath(process.argv[1]!) !== fileURLToPath(import.meta.url)) {
+    if ((await selectedTerminal(values.workspace)).primary) throw new Error("这台主 Mac 已配置，请直接运行 dou 连接它。");
+  }
+  if (values["prepare-workspace"]) {
+    const { prepareWorkspace } = await import("./service.ts");
+    await prepareWorkspace(values.workspace ?? ".", values["author-name"], values["author-email"]);
+    return;
+  }
   if (values.serve) {
     const { serve } = await import("./service.ts");
-    await serve(place);
+    await serve(await location(values.workspace ?? "."));
   } else {
-    await terminal(place);
+    const { place, primary } = await selectedTerminal(values.workspace);
+    await terminal(place, primary);
   }
 }
 
@@ -178,5 +253,5 @@ try {
   await main();
 } catch (error) {
   console.error("dou:", clean(errorMessage(error)));
-  process.exitCode = 1;
+  process.exitCode = (error as NodeJS.ErrnoException).code === "DOU_GIT_IDENTITY" ? 78 : 1;
 }

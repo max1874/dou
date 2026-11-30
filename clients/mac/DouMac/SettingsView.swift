@@ -27,6 +27,9 @@ struct SettingsView: View {
                     LabeledContent("Dou 在这台 Mac 上") {
                         Button("连接其他设备…") { openWindow(id: "pair") }
                     }
+                    if let notice = model.loginNotice {
+                        Text(notice).foregroundStyle(.secondary)
+                    }
                 } else if model.account != nil {
                     LabeledContent("这台 Mac 连着主 Mac 上的 Dou") {
                         DisconnectButton(disconnect: model.disconnectRemote)

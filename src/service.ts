@@ -133,6 +133,11 @@ function span(ms: number) {
 const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${span(ms)}）`;
 
 
+export async function prepareWorkspace(folder: string, name?: string, email?: string) {
+  const workspace = await Workspace.open(folder);
+  await workspace.prepareHistory(name, email);
+}
+
 export async function serve(location: Location) {
   const workspace = await Workspace.open(location.workspace);
   const bridge = await Bridge.open(location.state);

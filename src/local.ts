@@ -5,11 +5,10 @@ import { join } from "node:path";
 import { createConnection } from "node:net";
 import type { Socket } from "node:net";
 
-export async function location(directory: string) {
+export async function location(directory: string, base = process.env.DOU_STATE_DIR || join(homedir(), ".local/state/dou")) {
   const workspace = await realpath(directory);
   const key = createHash("sha256").update(workspace).digest("hex").slice(0, 20);
   const launcher = join(homedir(), ".config/dou", key, "start-host");
-  const base = process.env.DOU_STATE_DIR || join(homedir(), ".local/state/dou");
   const state = join(base, key);
   await mkdir(base, { recursive: true, mode: 0o700 });
   await mkdir(state, { recursive: true, mode: 0o700 });

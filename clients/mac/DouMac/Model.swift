@@ -26,9 +26,22 @@ struct LocalLine: Identifiable {
 /// The window's state around Dou's one conversation, its two pages, search and inspector.
 @Observable @MainActor
 final class Model {
-    private(set) var account = Account.local() ?? Account.savedRemote()
-    private(set) var isLocalAccount = Account.local() != nil
-    let conversation = Conversation()
+    private enum Role { case primary, secondary, development }
+    private var role: Role?
+    private(set) var account: Account?
+    var isPrimary: Bool { role == .primary }
+    var isLocalAccount: Bool { account != nil && (isPrimary || role == .development) }
+    var requiresPairing: Bool { role == .secondary && account == nil }
+    private(set) var primaryWorkspace: URL?
+    private(set) var primaryError: String?
+    private(set) var needsNoteAuthor = false
+    private let primary = PrimaryMac()
+    private var starting = false
+    var loginNotice: String? { primary.loginNotice }
+    var pairingLink: String? {
+        isLocalAccount ? Account.localPairing(in: PrimaryMac.stateDirectory) : account?.pairingLink
+    }
+    private(set) var conversation = Conversation()
     var section: Section = .dou
     private(set) var focus: Focus?
     /// What the inspector showed before, for its back button.
@@ -55,7 +68,19 @@ final class Model {
         return saved > 0 ? min(max(CGFloat(saved), 0.85), 1.35) : 1.0
     }()
 
-    init() { connect() }
+    init() {
+        if ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"] != nil {
+            role = .development
+            use(Account.local(in: nil))
+        } else if Account.hasRemotePairing {
+            role = .secondary
+            use(Account.savedRemote())
+        } else if PrimaryMac.configured {
+            role = .primary
+            primaryWorkspace = PrimaryMac.workspace
+            retryPrimary()
+        }
+    }
 
     func zoomIn() { setTextScale(textScale + 0.08) }
     func zoomOut() { setTextScale(textScale - 0.08) }
@@ -86,24 +111,66 @@ final class Model {
 
     func revealed() { revealing = nil }
 
-    /// Looks for the local service or saved remote account again.
-    func findAccount() {
-        let local = Account.local()
-        isLocalAccount = local != nil
-        account = local ?? Account.savedRemote()
-        connect()
+    func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "") async -> String? {
+        guard !starting, !Account.hasRemotePairing else { return "这台 Mac 已经选择了 Dou。" }
+        starting = true
+        defer { starting = false }
+        do {
+            try await PrimaryMac.configure(workspace: workspace, apiKey: apiKey, authorName: authorName, authorEmail: authorEmail)
+            role = .primary
+            needsNoteAuthor = false
+            try await connectPrimary()
+            return nil
+        } catch {
+            needsNoteAuthor = (error as NSError).domain == "Dou.PrimaryMac" && (error as NSError).code == 78
+            primaryError = error.localizedDescription
+            return primaryError
+        }
+    }
+
+    func retryPrimary() {
+        guard !starting, PrimaryMac.configured, !Account.hasRemotePairing else { return }
+        starting = true
+        Task {
+            defer { starting = false }
+            do { try await connectPrimary() }
+            catch { primaryError = error.localizedDescription }
+        }
+    }
+
+    func reopenPrimary() {
+        if isPrimary && conversation.connection != .online { retryPrimary() }
+    }
+
+    private func connectPrimary() async throws {
+        primaryError = nil
+        primaryWorkspace = PrimaryMac.workspace
+        try primary.start()
+        let state = PrimaryMac.stateDirectory
+        for _ in 0..<100 {
+            if let local = Account.local(in: state), (try? await DouClient.verify(local)) != nil {
+                use(local)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        throw NSError(domain: "Dou.PrimaryMac", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "Dou 还没能打开这份笔记。请确认文件夹仍在这台 Mac 上，然后重试。"
+        ])
     }
 
     /// Connects this Mac to another Mac's Dou using its `dou://pair?...` link (home LAN first, E2E relay fallback), once it has
     /// actually answered, so a stale link is caught here rather than after the window has switched to the conversation.
     func pair(with rawLink: String) async -> String? {
+        guard !starting, !PrimaryMac.configured || Account.hasRemotePairing else { return "Dou 已经在这台主 Mac 上运行。" }
         guard let parsed = Account(link: rawLink) else { return "这不是 Dou 的配对链接。" }
+        starting = true
+        defer { starting = false }
         do {
             try await DouClient.verify(parsed)
-            try parsed.saveRemote()
-            isLocalAccount = false
-            account = parsed
-            connect()
+            try PrimaryMac.chooseSecondary { try parsed.saveRemote() }
+            role = .secondary
+            use(parsed)
             return nil
         } catch {
             return error.localizedDescription
@@ -111,15 +178,16 @@ final class Model {
     }
 
     func disconnectRemote() {
-        Account.forgetRemote()
+        guard !isLocalAccount else { reopenPrimary(); return }
+        do { try Account.forgetRemote() }
+        catch { lines.append(LocalLine(text: "没能清除这台 Mac 的配对。请检查 Dou 配置文件夹的写入权限。")); return }
         conversation.disconnect()
-        let local = Account.local()
-        isLocalAccount = local != nil
-        account = local
-        connect()
+        conversation = Conversation()
+        use(nil)
     }
 
-    private func connect() {
+    private func use(_ account: Account?) {
+        self.account = account
         if let account { conversation.connect(account) }
     }
 

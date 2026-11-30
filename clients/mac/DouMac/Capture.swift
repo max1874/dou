@@ -14,6 +14,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
 ///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys.
+///   `field=<x>,<y>` clicks a native text field, then `text=<fixture text>` types without using the system pasteboard.
 ///   It prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_PASTE=<path>;…` pastes those files into the composer from a private pasteboard, as ⌘V or a drop would,
@@ -80,7 +81,9 @@ private struct CaptureModifier: ViewModifier {
         let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1120, height: 800)
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
-            await until { model.conversation.connection == .online && model.conversation.schedule != nil }
+            if model.account != nil {
+                await until { model.conversation.connection == .online && model.conversation.schedule != nil }
+            }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             if let section = environment["DOU_CAPTURE_SECTION"] {
                 model.select(["schedule": .schedule, "plugins": .plugins, "search": .search][section] ?? .dou)
@@ -114,6 +117,12 @@ private struct CaptureModifier: ViewModifier {
         // The conversation settles at its end and its pictures load before anything in it is clicked.
         if environment["DOU_CAPTURE_CLICK"] != nil { try? await Task.sleep(for: .seconds(1.5)) }
         for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
+            if point.hasPrefix("text=") {
+                if let editor = window.firstResponder as? NSTextView {
+                    editor.insertText(String(point.dropFirst(5)), replacementRange: editor.selectedRange())
+                }
+                continue
+            }
             if point == "esc" || point == "return" {
                 let key = point == "esc" ? "\u{1b}" : "\r"
                 if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -125,17 +134,23 @@ private struct CaptureModifier: ViewModifier {
                 try? await Task.sleep(for: .milliseconds(400))
                 continue
             }
-            let xy = point.split(separator: ",").compactMap { Double($0) }
+            let field = point.hasPrefix("field=")
+            let xy = (field ? point.dropFirst(6) : point).split(separator: ",").compactMap { Double($0) }
             guard xy.count == 2 || xy.count == 3 else { continue }
             let clicks = xy.count == 3 && xy[2] == 2 ? 2 : 1
             for count in 1...clicks {
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                // AppKit's field editor waits for mouse-up before returning from mouse-down.
+                let types: [NSEvent.EventType] = field ? [.leftMouseUp, .leftMouseDown] : [.leftMouseDown, .leftMouseUp]
+                for type in types {
                     let event = NSEvent.mouseEvent(
                         with: type, location: NSPoint(x: xy[0], y: window.frame.height - xy[1]), modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                         eventNumber: 0, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0
                     )
-                    if let event { window.sendEvent(event) }
+                    if let event {
+                        if field && type == .leftMouseUp { NSApp.postEvent(event, atStart: true) }
+                        else { window.sendEvent(event) }
+                    }
                 }
             }
             try? await Task.sleep(for: .milliseconds(400))

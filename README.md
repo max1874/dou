@@ -33,25 +33,17 @@ Changed: Decisions.md · committed 4f2a9c1
 
 ## Quick start
 
-Choose one primary Mac to run Dou and keep the notes. Other Macs and phones pair with it through the Dou app. On the primary, Dou needs **Node.js 22.18+ or 24+** and the Swift compiler. From the repository checkout, install the terminal command and its background app:
+Open `Dou.app` on the Mac that will keep your notes. Choose **在这台 Mac 上运行 Dou**, select a writable notes folder, and enter your DeepSeek API key. The app includes Node and Git. It stores the key in the Mac's login keychain. For a folder without Git history, it saves the original Markdown and text notes in a local commit before Dou can change them. If Git needs an author, enter your name and email in the form. [Build the Mac app](docs/apps.md#building-and-deploying)
 
-```sh
-./bin/install-macos
-```
+Ask a question whose answer is in your notes. Dou shows the filename, line number and original quotation. Existing `AGENTS.md` and `INDEX.md` guide its search and where it records decisions.
 
-With `~/.local/bin` on your `PATH`, set `DOU_API_KEY` in your environment for DeepSeek Flash and open your workspace:
-
-```sh
-cd ~/AI && dou
-```
-
-Open any folder of notes. If it contains `AGENTS.md` and `INDEX.md`, Dou uses them to find the relevant notes and learn where to write. When answering from a note, Dou locates the quotation in the file and shows the verified line number.
+To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's Dou menu, **连接其他设备…** shows a pairing link and a QR code for phones. Every paired device reaches the same conversation and notes.
 
 ## In the terminal
 
 Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now. Ctrl+D disconnects the terminal and leaves the work running.
 
-Close the terminal whenever you like. Running `dou` again in the same workspace reconnects and shows task progress and the latest result. After a Mac restart, start `dou` again with your provider settings: it reloads the chat and task state and reruns interrupted tasks that changed nothing under their original numbers. Login does not start Dou automatically.
+On the primary Mac, the bundled terminal entrance is `/Applications/Dou.app/Contents/Resources/DouCore/bin/dou`. It uses the notes folder selected in the app. An existing installation can continue using its `dou` command. Close the terminal whenever you like. Reopening it shows task progress and the latest result. The primary app registers as a login item and restores interrupted tasks under their original numbers. If macOS requires approval, Dou's settings explain how to allow the login item.
 
 ## How it works
 
@@ -91,7 +83,7 @@ For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-ho
 
 Feishu reaches the same Dou on the primary Mac. Dou accepts private messages from the users listed in `DOU_FEISHU_USERS`, including text, pictures and file attachments. A reaction acknowledges the message, and the result returns to Feishu in one reply. You can ask Dou to stop work in plain words. When the notes are a git clone with a remote, each task pulls committed updates and pushes its changes.
 
-To set it up, create a Feishu self-built app with the bot capability and these permissions: `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Then, on the Mac mini, clone the notes and this repository, and write `~/.config/dou/<workspace-id>/env` (mode 600):
+Existing launcher-based Feishu installations keep their settings when the desktop app takes over. The manual installation below uses a Feishu self-built app with the bot capability and the permissions `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Its launcher reads `~/.config/dou/<workspace-id>/env` (mode 600):
 
 ```sh
 DOU_BASE_URL=https://api.deepseek.com

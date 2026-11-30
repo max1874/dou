@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./harness.ts";
@@ -83,6 +83,52 @@ export class Workspace {
     const workspace = new Workspace(root, identity);
     await workspace.context();
     return workspace;
+  }
+
+  // The first Mac setup adopts only the chosen folder. Publish the initial Git
+  // history after the baseline commit succeeds, so a failed setup can be retried.
+  async prepareHistory(name = "", email = "") {
+    const ensureIdentity = async (args: string[]) => {
+      const configured = async (key: string) => this.#git(...args, "config", "--get", key).catch(() => "");
+      const [oldName, oldEmail] = await Promise.all([configured("user.name"), configured("user.email")]);
+      if (oldName && oldEmail) return;
+      if (!name.trim() || /[<>\r\n]/u.test(name) || !/^[^\s<>@]+@[^\s<>@]+$/u.test(email.trim())) {
+        throw Object.assign(new Error("这份笔记还没有版本署名。请填写你的姓名和邮箱。"), { code: "DOU_GIT_IDENTITY" });
+      }
+      await this.#git(...args, "config", "--local", "user.name", name.trim());
+      await this.#git(...args, "config", "--local", "user.email", email.trim());
+    };
+    const root = await this.#git("rev-parse", "--show-toplevel").catch(() => "");
+    if (root === this.#root) return ensureIdentity([]);
+    if (root) throw new Error("这份笔记属于另一个 Git 仓库。请选择整个仓库，或选择独立的笔记文件夹。");
+    if (await lstat(join(this.#root, ".git")).then(() => true, e => { if (missing(e)) return false; throw e; })) {
+      throw new Error("无法读取这个文件夹已有的 Git 历史，请检查它是否可以打开。");
+    }
+
+    const temp = await mkdtemp(join(this.#root, ".dou-history-"));
+    try {
+      await this.#git("init", "--quiet", temp);
+      const gitDir = join(temp, ".git");
+      const args = ["--git-dir", gitDir, "--work-tree", this.#root];
+      await ensureIdentity(args);
+      const candidates = (await this.#gitRaw(...args, "ls-files", "--others", "--exclude-standard", "-z")).split("\0");
+      const paths = [];
+      for (const path of candidates.filter(isWorkspaceNotePath)) {
+        if ((await lstat(join(this.#root, path))).isFile()) paths.push(path);
+      }
+      if (paths.length) {
+        const list = join(temp, "notes");
+        await writeFile(list, paths.join("\0") + "\0", { mode: 0o600 });
+        await this.#git(...args, "add", "--pathspec-from-file=" + list, "--pathspec-file-nul");
+      }
+      await this.#git(...args, "commit", "--allow-empty", "--quiet", "-m", "Keep the original notes before using Dou");
+      await rename(gitDir, join(this.#root, ".git"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "DOU_GIT_IDENTITY") throw error;
+      throw new Error("没能为这个文件夹保存笔记原版。请确认它可读写，再重试。", { cause: error });
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
   }
 
   async *#walkNotes(dir = ""): AsyncGenerator<string> {

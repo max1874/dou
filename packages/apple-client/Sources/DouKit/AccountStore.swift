@@ -5,14 +5,13 @@ extension Account {
     private struct File: Decodable { var address: URL; var token: String; var pairing: String? }
 
     #if os(macOS)
-    /// The service on this Mac, from the `app.json` it writes in its state directory (`~/.local/state/dou/<workspace id>/`).
-    /// `DOU_ACCOUNT_FILE` names another file, for a development service.
-    public static func local() -> Account? {
-        localFile().map { Account(address: $0.address, token: $0.token) }
+    /// Read only the selected primary's account. A file left by a different workspace is never a pairing decision.
+    public static func local(in state: URL?) -> Account? {
+        localFile(in: state).map { Account(address: $0.address, token: $0.token) }
     }
 
     /// The pairing link for a phone (docs/relay.md), from the same file; nil when the service has no relay.
-    public static func localPairing() -> String? { localFile()?.pairing }
+    public static func localPairing(in state: URL?) -> String? { localFile(in: state)?.pairing }
 
     /// A remote Dou saved on a second Mac (e.g. MacBook connecting to Mac mini), stored mode-600 in `~/.config/dou/remote.json`
     /// so ad-hoc macOS builds never trigger Keychain prompts on rebuild.
@@ -20,6 +19,8 @@ extension Account {
         guard let data = try? Data(contentsOf: remoteFileURL) else { return nil }
         return try? JSONDecoder().decode(Account.self, from: data)
     }
+
+    public static var hasRemotePairing: Bool { FileManager.default.fileExists(atPath: remoteFileURL.path) }
 
     public func saveRemote() throws {
         let dir = Self.remoteFileURL.deletingLastPathComponent()
@@ -29,8 +30,10 @@ extension Account {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.remoteFileURL.path)
     }
 
-    public static func forgetRemote() {
-        try? FileManager.default.removeItem(at: remoteFileURL)
+    public static func forgetRemote() throws {
+        // Forget the credentials, but remember that this is a secondary Mac. An old
+        // local installation must not become its Dou the next time it opens.
+        try Data("null\n".utf8).write(to: remoteFileURL, options: .atomic)
     }
 
     /// Reconstructs the `dou://pair?...` link when this account carries a relay, so a paired Mac can also display its QR code.
@@ -55,23 +58,15 @@ extension Account {
     }
 
     private static var remoteFileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/dou/remote.json")
+        let config = ProcessInfo.processInfo.environment["DOU_CONFIG_DIR"].map { URL(filePath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/dou")
+        return config.appending(path: "remote.json")
     }
 
-    private static func localFile() -> File? {
-        let files: [URL]
-        if let path = ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"] {
-            files = [URL(filePath: path)]
-        } else {
-            let base = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/state/dou")
-            let directories = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
-            files = directories.map { $0.appending(path: "app.json") }
-        }
-        return files.compactMap { file -> (Date, File)? in
-            guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(File.self, from: data),
-                  let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
-            return (date, saved)
-        }.max { $0.0 < $1.0 }?.1
+    private static func localFile(in state: URL?) -> File? {
+        let file = ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"].map { URL(filePath: $0) } ?? state?.appending(path: "app.json")
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(File.self, from: data)
     }
     #endif
 

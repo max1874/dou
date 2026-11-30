@@ -5,7 +5,8 @@ import SwiftUI
 
 /// 连接其他设备…: the QR code a phone or another Mac pairs with.
 struct PairView: View {
-    @State private var link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
+    @Environment(Model.self) private var model
+    @State private var link: String?
     @State private var copied = false
 
     var body: some View {
@@ -56,16 +57,16 @@ struct PairView: View {
                 }
                 .padding(.bottom, 20)
                 .frame(width: 360, height: 300)
-                // Looks again by itself, so the code appears as soon as remote connection is on.
-                .task {
-                    while link == nil, !Task.isCancelled {
-                        try? await Task.sleep(for: .seconds(3))
-                        link = Account.localPairing() ?? Account.savedRemote()?.pairingLink
-                    }
-                }
             }
         }
         .background(.surface)
+        .task(id: model.account) {
+            repeat {
+                link = model.pairingLink
+                if link != nil { break }
+                try? await Task.sleep(for: .seconds(3))
+            } while !Task.isCancelled
+        }
     }
 
     private static func code(_ link: String) -> CGImage? {

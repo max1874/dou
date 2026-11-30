@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct DouMacApp: App {
     @State private var model = Model()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     init() {
         // The window comes back where it was left through its saved frame alone. macOS's own restored window state is keyed
@@ -17,19 +18,20 @@ struct DouMacApp: App {
         // One conversation window: there is one Dou and one conversation.
         Window("Dou", id: "main") {
             Group {
-                if model.account == nil { NotRunningView() } else { MainView() }
+                if model.account == nil { SetupView() } else { MainView() }
             }
             .transition(.opacity)
             .motion(.presence, value: model.account == nil)
             .capture(.main)
             .environment(model)
+            .onAppear { delegate.model = model }
         }
         // No title bar: as in Grok Bot, the traffic lights sit in the sidebar and each column draws its own 44-point head.
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1024, height: 768)
         .commands {
             CommandGroup(after: .appInfo) {
-                PairButton()
+                if model.account != nil { PairButton() }
                 if !model.isLocalAccount && model.account != nil {
                     DisconnectButton(disconnect: model.disconnectRemote)
                 }
@@ -62,9 +64,40 @@ struct DouMacApp: App {
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
 
+        MenuBarExtra("Dou", isInserted: .constant(showsMenuBarItem)) {
+            PrimaryMenu()
+        }
+
         Settings {
             SettingsView().environment(model)
         }
+    }
+
+    private var showsMenuBarItem: Bool {
+        #if DEBUG
+        if Capture.mode != nil { return false }
+        #endif
+        return model.isPrimary
+    }
+}
+
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: Model?
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        model?.reopenPrimary()
+        return true
+    }
+}
+
+private struct PrimaryMenu: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("打开 Dou") { openWindow(id: "main") }
+        PairButton()
+        Divider()
+        Button("退出 Dou") { NSApp.terminate(nil) }
     }
 }
 
@@ -90,62 +123,5 @@ private struct PairButton: View {
 
     var body: some View {
         Button("连接其他设备…") { openWindow(id: "pair") }
-    }
-}
-
-struct NotRunningView: View {
-    @Environment(Model.self) private var model
-    @State private var link = ""
-    @State private var error: String?
-    @State private var connecting = false
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Logo(size: 56)
-            VStack(spacing: 6) {
-                Text("连接到你的 Dou")
-                    .font(.system(size: 18, weight: .semibold))
-                Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，拷贝配对链接，粘贴到这里。在家走家里的网络，出门也能连。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.sub)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 400)
-            }
-            HStack(spacing: 8) {
-                TextField("粘贴配对链接", text: $link)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .cossInputChrome(radius: 8)
-                    .onSubmit(connectRemote)
-                Button(connecting ? "正在连接…" : "连接", action: connectRemote)
-                    .buttonStyle(.coss(.primary, size: .md))
-                    .disabled(connecting || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .frame(maxWidth: 420)
-
-            if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(.dangerFg)
-            }
-        }
-        // A Dou starting on this Mac is found by itself; there is nothing to press.
-        .task {
-            while model.account == nil, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                model.findAccount()
-            }
-        }
-        .padding(36)
-        .frame(minWidth: 560, minHeight: 380)
-        .background(.surface)
-        .foregroundStyle(.ink)
-    }
-
-    private func connectRemote() {
-        connecting = true
-        Task {
-            error = await model.pair(with: link)
-            connecting = false
-        }
     }
 }
