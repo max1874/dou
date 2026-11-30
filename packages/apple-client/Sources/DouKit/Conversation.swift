@@ -139,11 +139,11 @@ public final class Conversation {
         }
     }
 
-    /// Sends a message; returns a command's reply, or nil when the message became a task.
+    /// Sends a message with what was pasted or dropped beside it; returns a command's reply, or nil when it became a task.
     @discardableResult
-    public func send(_ text: String, topic: String? = nil) async throws -> String? {
+    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        return try await client.send(text, topic: topic).reply
+        return try await client.send(text, attachments: attachments, topic: topic).reply
     }
 
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {

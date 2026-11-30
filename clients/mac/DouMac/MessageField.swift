@@ -1,12 +1,15 @@
 import AppKit
+import DouKit
 import SwiftUI
 
 /// A growing multi-line field: Return sends, Shift-Return starts a new line. An `NSTextView`, because only its
 /// `insertNewline` command arrives after the input method has committed, so Return that confirms pinyin never sends.
+/// Files and pictures pasted or dropped on it become attachments, not their paths as text.
 struct MessageField: NSViewRepresentable {
     @Binding var text: String
     var fontSize: CGFloat = 15.5
     var onSubmit: () -> Void
+    var onAttach: ([Attachment]) -> Void = { _ in }
 
     private static let maxHeight: CGFloat = 168
 
@@ -15,10 +18,18 @@ struct MessageField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        let scrollView = NSScrollView()
         scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        let textView = scrollView.documentView as! NSTextView
+        // What NSTextView.scrollableTextView() sets up, for a subclass it cannot make.
+        let textView = AttachingTextView()
+        textView.autoresizingMask = .width
+        textView.isVerticallyResizable = true
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        scrollView.documentView = textView
         textView.delegate = context.coordinator
         textView.font = nsFont
         textView.isRichText = false
@@ -32,7 +43,8 @@ struct MessageField: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        let textView = scrollView.documentView as! NSTextView
+        let textView = scrollView.documentView as! AttachingTextView
+        textView.onAttach = onAttach
         if textView.font?.pointSize != fontSize { textView.font = nsFont }
         if textView.string != text { textView.string = text }
     }
@@ -72,5 +84,29 @@ struct MessageField: NSViewRepresentable {
             }
             return true
         }
+    }
+}
+
+/// Reads files and pictures off a paste or a drop. A file URL wins (CleanShot and Finder put one beside the picture, and a
+/// plain text view would insert its path); words win over a picture (Word and Pages put a rendering beside their text).
+final class AttachingTextView: NSTextView {
+    var onAttach: ([Attachment]) -> Void = { _ in }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL, .png, .tiff] + super.readablePasteboardTypes
+    }
+
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let files = urls.compactMap { url in (try? Data(contentsOf: url)).map { Attachment(name: url.lastPathComponent, data: $0) } }
+        if !files.isEmpty {
+            onAttach(files)
+            return true
+        }
+        if pboard.string(forType: .string) == nil, let picture = pboard.data(forType: .png) ?? pboard.data(forType: .tiff) {
+            onAttach([Attachment(name: "图片", data: picture)])
+            return true
+        }
+        return super.readSelection(from: pboard, type: type)
     }
 }

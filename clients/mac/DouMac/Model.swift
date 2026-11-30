@@ -35,6 +35,8 @@ final class Model {
     var showsInspector = false
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
+    /// What was pasted or dropped into the composer, sent with the draft.
+    var attachments: [Attachment] = []
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
@@ -136,10 +138,10 @@ final class Model {
     }
 
     /// Sends a message to Dou (a retry goes back to the 频道 its task was in); returns false on failure so the composer keeps
-    /// the text.
-    func send(_ text: String, topic: String? = nil) async -> Bool {
+    /// the text and attachments.
+    func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async -> Bool {
         do {
-            _ = try await conversation.send(text, topic: topic)
+            _ = try await conversation.send(text, attachments: attachments, topic: topic)
             return true
         } catch {
             fail(error)

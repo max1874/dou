@@ -15,6 +15,8 @@ import SwiftUI
 /// - `DOU_CAPTURE_CLICK=<x>,<y>;…` clicks each point (from the window's top left) through the window's own event handling,
 ///   without the pointer, and prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
+/// - `DOU_CAPTURE_PASTE=<path>;…` pastes those files into the composer from a private pasteboard, as ⌘V or a drop would,
+///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_CAPTURE_SECTION=schedule|plugins` opens that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
@@ -98,6 +100,13 @@ private struct CaptureModifier: ViewModifier {
         } else {
             try? await Task.sleep(for: .seconds(1.5))
         }
+        if let paths = environment["DOU_CAPTURE_PASTE"]?.split(separator: ";"), let field = window.contentView?.first(AttachingTextView.self) {
+            let board = NSPasteboard(name: .init("dou.capture"))
+            board.clearContents()
+            board.writeObjects(paths.map { URL(fileURLWithPath: String($0)) as NSURL })
+            _ = field.readSelection(from: board, type: .fileURL)
+            try? await Task.sleep(for: .milliseconds(600))
+        }
         for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
             let xy = point.split(separator: ",").compactMap { Double($0) }
             guard xy.count == 2 else { continue }
@@ -173,6 +182,12 @@ private struct CaptureModifier: ViewModifier {
         let longest = (gaps.max() ?? 0) * 1000
         let slow = gaps.count { $0 > interval * 1.5 }
         return "frames \(gaps.count) longest \(Int(longest.rounded())) slow \(slow) refresh \(Int((1 / interval).rounded()))"
+    }
+}
+
+private extension NSView {
+    func first<View: NSView>(_ type: View.Type) -> View? {
+        self as? View ?? subviews.lazy.compactMap { $0.first(type) }.first
     }
 }
 

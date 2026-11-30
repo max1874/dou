@@ -42,6 +42,14 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var took: Double?
     /// Image filenames stored on the service; quoted images lead the array (docs/apps.md).
     public var images: [String] = []
+    /// The files sent with the message.
+    public var files: [SentFile] = []
+
+    /// What Max said, without the service's stand-in for a message of only pictures or files ("（发了 2 张图和 1 个文件）"),
+    /// which the bubble shows as themselves.
+    public var words: String {
+        prompt.replacing(/（发了 \d+ (?:张图|个文件)(?:和 \d+ 个文件)?）\n?/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// Images attached directly to this message (excluding images carried by a quoted Feishu message).
     public var ownImages: [String] {
@@ -50,7 +58,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images
+        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +84,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
         took = try c.decodeIfPresent(Double.self, forKey: .took)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+        files = try c.decodeIfPresent([SentFile].self, forKey: .files) ?? []
     }
 
     /// What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页".

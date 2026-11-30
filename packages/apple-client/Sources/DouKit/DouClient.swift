@@ -42,7 +42,7 @@ public struct Account: Codable, Hashable, Sendable {
 /// One way of carrying the app interface's requests: straight to the home address, or through the relay.
 protocol Transport: Sendable {
     /// A request, answered with its status and JSON body. `path` starts with `/` and may carry a query.
-    func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data)
+    func call(_ method: String, _ path: String, body: (any Encodable & Sendable)?) async throws -> (status: Int, body: Data)
     /// The event stream as event names and their JSON data. Ending it ends the connection.
     func events() async -> AsyncThrowingStream<(String, Data), Error>
 }
@@ -87,7 +87,7 @@ public struct DouClient: Sendable {
         return decoder
     }()
 
-    private func call<Value: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: String]? = nil) async throws -> Value {
+    private func call<Value: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil) async throws -> Value {
         var components = URLComponents()
         components.path = path
         if !query.isEmpty { components.queryItems = query }
@@ -131,11 +131,15 @@ public struct DouClient: Sendable {
         return data
     }
 
-    /// Sends a message. A `/command` answers with its reply; anything else becomes a task, whose progress arrives as events.
-    public func send(_ text: String, topic: String? = nil) async throws -> (task: Int?, reply: String?) {
+    /// Sends a message with what was pasted or dropped beside it. A `/command` answers with its reply; anything else becomes a
+    /// task, whose progress arrives as events.
+    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> (task: Int?, reply: String?) {
+        struct File: Encodable { var name: String; var data: Data }
+        struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String? }
         struct Sent: Decodable { var task: Int?; var reply: String? }
-        var body = ["text": text]
-        if let topic, !topic.isEmpty { body["topic"] = topic }
+        let body = Message(text: text, images: attachments.filter(\.isImage).map(\.data),
+                           files: attachments.filter { !$0.isImage }.map { File(name: $0.name, data: $0.data) },
+                           topic: topic?.isEmpty == false ? topic : nil)
         let sent: Sent = try await call("POST", "/v1/messages", body: body)
         return (sent.task, sent.reply)
     }
@@ -255,7 +259,7 @@ private struct Direct: Transport {
         return URLSession(configuration: configuration)
     }
 
-    private func request(_ method: String, _ path: String, body: [String: String]? = nil) -> URLRequest {
+    private func request(_ method: String, _ path: String, body: (any Encodable & Sendable)? = nil) -> URLRequest {
         var request = URLRequest(url: URL(string: path, relativeTo: address)!)
         request.httpMethod = method
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -275,7 +279,7 @@ private struct Direct: Transport {
         return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
-    func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data) {
+    func call(_ method: String, _ path: String, body: (any Encodable & Sendable)?) async throws -> (status: Int, body: Data) {
         let (data, response) = try await session.data(for: request(method, path, body: body))
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
     }

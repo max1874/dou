@@ -2,7 +2,7 @@ import DouKit
 import SwiftUI
 
 /// Dou himself, beside the conversation (`DESIGN.md`, "大刀阔斧"; after Grok Bot's and Muse's right columns): his face and what
-/// he is doing now, what he did today, and what he will do next. A row of today scrolls the conversation to it; a row of
+/// he is doing now, what he got done today, and what he will do next. A row of today scrolls the conversation to it; a row of
 /// next opens the job.
 struct DouPanel: View {
     @Environment(Model.self) private var model
@@ -13,9 +13,8 @@ struct DouPanel: View {
             VStack(alignment: .leading, spacing: 0) {
                 Header()
                     .padding(.bottom, 22)
-                Heading("今天")
-                if today.isEmpty {
-                    Text("今天还没做什么").douFont(13).foregroundStyle(.sub).padding(.horizontal, 4).padding(.vertical, 6)
+                if !today.isEmpty {
+                    Heading("今天")
                 }
                 ForEach(showsAllToday ? today : Array(today.prefix(6))) { item in
                     Row(item: item)
@@ -29,7 +28,7 @@ struct DouPanel: View {
                         .padding(.top, 4)
                 }
                 if !next.isEmpty {
-                    Heading("接下来").padding(.top, 20)
+                    Heading("接下来").padding(.top, today.isEmpty ? 0 : 20)
                     ForEach(next) { job in
                         JobRow(job: job)
                     }
@@ -55,11 +54,12 @@ struct DouPanel: View {
         .background(.sidePanel)
     }
 
-    /// Everything Dou took on or sent today, newest first: what Max asked and what came round on its own.
+    /// What Dou got done today that outlasts the conversation, newest first: a note changed, a job added, background work
+    /// finished. What was only said is in the conversation beside it (Max, 2026-11-30, on a list repeating it: "这有什么意义").
     private var today: [Item] {
         let day = Date.now.beijingDay
         return model.conversation.items
-            .filter { $0.at.beijingDay == day && ($0.kind == .task || $0.entrance == .schedule) }
+            .filter { $0.at.beijingDay == day && (!$0.changes.isEmpty || !$0.events.isEmpty || $0.background && $0.status == .done) }
             .reversed()
     }
 
@@ -144,9 +144,8 @@ private struct Entry {
             title = unnamed ? Markdown.plainSummary(scheduled.text).split(separator: "\n").first.map(String.init) ?? scheduled.name
                 : scheduled.name
         } else {
-            let words = item.prompt.replacing(/（发了 \d+ 张图）/, with: "")
-                .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
-            title = words ?? (item.images.isEmpty ? "说了一句" : "发了图片")
+            let words = item.words.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+            title = words ?? (item.files.isEmpty ? "发了图片" : "发了文件")
         }
         detail = switch item.status {
         case .queued: "排着队"
@@ -155,8 +154,8 @@ private struct Entry {
         case .unfinished: "没做完"
         case .done:
             unnamed ? "提醒了你"
-                : names.isEmpty ? Markdown.plainSummary(scheduled.text).split(separator: "\n").first.map(String.init) ?? ""
-                : "改了 " + names.joined(separator: "、")
+                : item.events.first ?? (names.isEmpty ? Markdown.plainSummary(scheduled.text).split(separator: "\n").first.map(String.init) ?? ""
+                : "改了 " + names.joined(separator: "、"))
         }
         icon = switch (item.status, item.kind) {
         case (.running, _), (.queued, _): "ellipsis"

@@ -173,10 +173,13 @@ private struct Prompt: View {
             if !item.ownImages.isEmpty {
                 MessageImages(names: item.ownImages)
             }
-            // Feishu stands in "（发了 1 张图）" for each image in the words; the images themselves are shown above.
-            let words = item.prompt.replacing(/（发了 \d+ 张图）\n?/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !words.isEmpty {
-                Text(words)
+            if !item.files.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                }
+            }
+            if !item.words.isEmpty {
+                Text(item.words)
                     .douFont(15)
                     .lineSpacing(3.5)
                     .textSelection(.enabled)
@@ -198,6 +201,17 @@ private struct MessageImages: View {
         FlowLayout(spacing: 6) {
             ForEach(names, id: \.self) { MessageImageThumbnail(name: $0) }
         }
+    }
+}
+
+/// A file sent, or about to be: its name and size, in a chip like those under Dou's answers.
+struct FileChip: View {
+    let name: String
+    let size: String
+
+    var body: some View {
+        ChipBody(label: Label { Text(name) + Text("  " + size).foregroundStyle(.sub) } icon: { Image(systemName: "doc") },
+                 interactive: false)
     }
 }
 

@@ -51,7 +51,7 @@ actor RelayChannel: Transport {
         }
     }
 
-    func call(_ method: String, _ path: String, body: [String: String]?) async throws -> (status: Int, body: Data) {
+    func call(_ method: String, _ path: String, body: (any Encodable & Sendable)?) async throws -> (status: Int, body: Data) {
         if let failure { throw failure }
         lastID += 1
         let request = Request(id: lastID, method: method, path: path, token: token, body: body)
@@ -76,7 +76,18 @@ actor RelayChannel: Transport {
     }
 
     private struct Request: Encodable {
-        var id: Int, method: String, path: String, token: String, body: [String: String]?
+        var id: Int, method: String, path: String, token: String, body: (any Encodable & Sendable)?
+
+        enum CodingKeys: CodingKey { case id, method, path, token, body }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id)
+            try c.encode(method, forKey: .method)
+            try c.encode(path, forKey: .path)
+            try c.encode(token, forKey: .token)
+            if let body { try c.encode(body, forKey: .body) }
+        }
     }
 
     private func send(_ request: Request) {
