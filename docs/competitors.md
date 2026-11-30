@@ -2,7 +2,7 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
-[Channel mail reminders across 31 products](mail-reminder-comparison.md) compares a single request against the whole survey. It distinguishes actual deliveries, observations at a product component, source-code behavior and the maker's published contract.
+Two comparisons follow the same request across all 31 products. [Personal memory after a correction](personal-memory-comparison.md) asks what the user originally said, what is true now, and how to inspect or undo the change. [Channel mail reminders](mail-reminder-comparison.md) follows new mail from a named inbox through disconnection and reconnection. Both distinguish observed behavior from the maker's published contract.
 
 ## Personal agents as of 2026-11-30
 

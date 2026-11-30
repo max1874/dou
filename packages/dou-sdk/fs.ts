@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { tool } from "./types.ts";
 import type { Tool } from "./types.ts";
@@ -52,6 +52,32 @@ const skipDir = (name: string) =>
 const searchableExt = new Set([".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".ts", ".js", ".mjs", ".swift", ".kt", ".go", ".rs", ".sh"]);
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+
+async function requireNewFile(full: string) {
+  const existing = await lstat(full).catch(error => { if (!missing(error)) throw error; });
+  if (existing) throw new Error("this file already exists; read it and change it with edit");
+}
+
+async function saveFile(full: string, content: string, existingMode?: number) {
+  const staging = await mkdtemp(join(resolve(full, ".."), ".dou-"));
+  const temp = join(staging, "note");
+  try {
+    await writeFile(temp, content, { mode: existingMode ?? 0o644 });
+    if (existingMode !== undefined) {
+      await chmod(temp, existingMode);
+      await rename(temp, full);
+    } else {
+      await link(temp, full).catch(async (error: NodeJS.ErrnoException) => {
+        if (!["EOPNOTSUPP", "ENOSYS", "EPERM"].includes(error.code ?? "")) throw error;
+        // A volume without hard links still needs a complete file to appear in one rename.
+        await requireNewFile(full);
+        await rename(temp, full);
+      });
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
 
 function validateRelative(rawPath: string) {
   const cleaned = rawPath.trim().replace(/^\/+/u, "");
@@ -291,15 +317,10 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     if (ctx.protectedFiles.has(baseName)) {
       throw new Error(`${rel} is protected and cannot be changed here; tell the user what you would change`);
     }
-    const existing = await lstat(full).catch(error => { if (!missing(error)) throw error; });
-    if (existing) throw new Error("this file already exists; read it and change it with edit");
+    await requireNewFile(full);
     ctx.onBeforeWrite?.("write", rel);
-    const parent = resolve(full, "..");
-    await mkdir(parent, { recursive: true });
-    const temp = join(parent, `.${rel.split("/").at(-1)}.dou-tmp`);
-    await rm(temp, { force: true });
-    await writeFile(temp, args.content, { flag: "wx", mode: 0o644 });
-    await rename(temp, full);
+    await mkdir(resolve(full, ".."), { recursive: true });
+    await saveFile(full, args.content);
     const finalRel = relative(rootReal, await realpath(full));
     ctx.readPaths.add(finalRel);
     return { path: finalRel, created: true };
@@ -322,12 +343,8 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     }
     ctx.onBeforeWrite?.("edit", rel);
     const updated = body.replace(args.old_text, () => args.new_text as string);
-    const parent = resolve(full, "..");
-    const temp = join(parent, `.${rel.split("/").at(-1)}.dou-tmp`);
-    await rm(temp, { force: true });
     const info = await lstat(full);
-    await writeFile(temp, updated, { flag: "wx", mode: info.mode & 0o777 });
-    await rename(temp, full);
+    await saveFile(full, updated, info.mode & 0o777);
     return { path: rel, created: false };
   }
 
