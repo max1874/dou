@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToLong
 
-/** Where a message came from, captioned above Max's bubble when it was not this app. */
+/** Where a message came from, named in the time line above it when it was not an app. */
 val Item.Entrance.place: String?
     get() = when (this) {
         Item.Entrance.FEISHU -> "飞书"
@@ -131,6 +131,16 @@ private val beijing = ZoneId.of("Asia/Shanghai")
 /** The Beijing day a moment falls on, as src/memory.ts counts days. */
 fun Long.beijingDay(): LocalDate = Instant.ofEpochMilli(this).atZone(beijing).toLocalDate()
 
+fun beijingToday(): LocalDate = LocalDate.now(beijing)
+
+/** A file's size as the Apple apps say it (`ByteCountFormatter`, decimal): "820 字节", "48 KB", "2.4 MB". */
+val Long.sizeText: String
+    get() = when {
+        this < 1_000 -> "$this 字节"
+        this < 1_000_000 -> "${(this + 500) / 1_000} KB"
+        else -> "%.1f MB".format(Locale.ROOT, this / 1_000_000.0)
+    }
+
 /**
  * A day as the conversation heads it: 今天 or 昨天 with the date after it, an earlier day by its date with the weekday
  * after it.
@@ -138,7 +148,7 @@ fun Long.beijingDay(): LocalDate = Instant.ofEpochMilli(this).atZone(beijing).to
 fun LocalDate.heading(): Pair<String, String> {
     val date = "$monthValue 月 $dayOfMonth 日"
     val weekday = "周" + "一二三四五六日"[dayOfWeek.value - 1]
-    val today = LocalDate.now(beijing)
+    val today = beijingToday()
     return when (this) {
         today -> "今天" to "$date $weekday"
         today.minusDays(1) -> "昨天" to "$date $weekday"

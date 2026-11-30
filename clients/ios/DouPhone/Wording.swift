@@ -2,13 +2,12 @@ import DouKit
 import Foundation
 
 extension Item.Entrance {
-    /// Where a message came from, when it was not this app.
+    /// Where a message came from, when it was another place to talk to Dou: the time line above it says so.
     var place: String? {
         switch self {
-        case .app: nil
+        case .app, .schedule: nil
         case .feishu: "飞书"
         case .terminal: "终端"
-        case .schedule: "定时任务"
         }
     }
 }

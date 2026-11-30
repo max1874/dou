@@ -9,18 +9,23 @@ import UIKit
 /// - Headings tightly bound (6pt) to the content below
 struct MarkdownText: View {
     private let blocks: [MarkdownBlock]
+    /// Inside a bubble the blocks sit closer and the bubble takes the text's own width, so a short reply stays short.
+    private let tight: Bool
 
-    init(_ text: String) { blocks = Markdown.parse(text) }
+    init(_ text: String, inBubble: Bool = false) {
+        blocks = Markdown.parse(text)
+        tight = inBubble
+    }
 
     var body: some View {
-        MarkdownBlocksView(blocks: blocks)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        MarkdownBlocksView(blocks: blocks, tight: tight)
     }
 }
 
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     var compact = false
+    var tight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,11 +34,12 @@ private struct MarkdownBlocksView: View {
                     .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: tight ? nil : .infinity, alignment: .leading)
     }
 
     private func spacing(before block: MarkdownBlock, after previous: MarkdownBlock) -> CGFloat {
         if compact { return 10 }
+        if tight { return 10 }
         if case .heading = previous {
             if case .heading = block { return 14 }
             return 6
@@ -66,7 +72,7 @@ private struct MarkdownBlocksView: View {
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let items):
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: tight ? 8 : 20) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     let isOrdered = item.marker.first?.isNumber == true
                     HStack(alignment: .top, spacing: 12) {
@@ -100,7 +106,7 @@ private struct MarkdownBlocksView: View {
         case .table(let table):
             TableBlockView(table: table)
         case .blockquote(let inner):
-            MarkdownBlocksView(blocks: inner, compact: true)
+            MarkdownBlocksView(blocks: inner, compact: true, tight: tight)
                 .foregroundStyle(Color.sub)
                 .padding(.leading, 14)
                 .padding(.vertical, 3)
@@ -138,7 +144,7 @@ private struct MarkdownBlocksView: View {
         for run in attributed.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
                 attributed[run.range].font = .dou(13.5, monospaced: true)
-                attributed[run.range].backgroundColor = Color.bubble
+                attributed[run.range].backgroundColor = Color.selected
             }
             if run.link != nil {
                 attributed[run.range].underlineStyle = .single

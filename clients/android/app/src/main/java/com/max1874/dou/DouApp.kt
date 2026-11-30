@@ -17,8 +17,9 @@ import androidx.navigation3.ui.NavDisplay
 sealed interface Route {
     data object Chat : Route
     data object Jobs : Route
-    data object Tasks : Route
-    data class Task(val id: String) : Route
+
+    /** Dou himself, behind his face: what he is doing, today, what comes next. */
+    data object Dou : Route
     data object Settings : Route
 }
 
@@ -35,6 +36,9 @@ class Screens : ViewModel() {
 
     /** The scheduled job whose routine sheet is open, by key. */
     var job by mutableStateOf<String?>(null)
+
+    /** The item the conversation scrolls to once it shows again, by id. */
+    var revealing by mutableStateOf<String?>(null)
 
     /** A pairing link opened from outside the app, once checked, until Max answers. */
     var opened by mutableStateOf<Opened?>(null)
@@ -79,10 +83,14 @@ fun DouApp(conversation: Conversation, screens: Screens, dark: Boolean? = null) 
                 popTransitionSpec = { panel(forward = false) },
                 predictivePopTransitionSpec = { panel(forward = false, hand = true) },
                 entryProvider = entryProvider {
-                    entry<Route.Chat> { ConversationScreen(conversation, screens::push, open) }
+                    entry<Route.Chat> { ConversationScreen(conversation, screens, open) }
                     entry<Route.Jobs> { JobsScreen(conversation.schedule, screens::pop) { screens.job = it.key } }
-                    entry<Route.Tasks> { TasksScreen(conversation.tasks, screens::pop) { item -> screens.push(Route.Task(item.id)) } }
-                    entry<Route.Task> { route -> TaskScreen(conversation.items.firstOrNull { it.id == route.id }, screens::pop, open, conversation::stop) }
+                    entry<Route.Dou> {
+                        DouScreen(conversation, screens::pop, { screens.job = it.key }, { screens.push(Route.Jobs) }, { screens.push(Route.Settings) }) { item ->
+                            screens.revealing = item.id
+                            screens.pop()
+                        }
+                    }
                     entry<Route.Settings> {
                         ConnectScreen(
                             current = conversation.account,

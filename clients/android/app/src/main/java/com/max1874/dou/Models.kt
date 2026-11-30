@@ -41,6 +41,8 @@ data class Item(
     val took: Double?,
     /** Image filenames stored on the service; quoted images lead the list. */
     val images: List<String> = emptyList(),
+    /** The files sent with the message. */
+    val files: List<SentFile> = emptyList(),
 ) {
     enum class Kind { TASK, NOTICE }
     enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE }
@@ -50,6 +52,16 @@ data class Item(
 
     /** Images attached directly to this message (excluding images carried by a quoted Feishu message). */
     val ownImages: List<String> get() = images.drop((quote?.images ?: 0).coerceAtMost(images.size))
+
+    /**
+     * What Max said, without the service's stand-in for a message of only pictures or files ("（发了 2 张图和 1 个文件）"),
+     * which the bubble shows as themselves.
+     */
+    val words get() = prompt.replace(standIn, "").trim()
+
+    /** A scheduled task's instruction, without its "定时任务到点了（…）：" wrapper. */
+    val scheduleInstruction get() = if (entrance == Entrance.SCHEDULE) prompt.substringAfter('：').trim() else prompt
+    val isScheduledTest get() = entrance == Entrance.SCHEDULE && prompt.startsWith("定时任务试跑")
 
     /** The task Dou is working on in the conversation now; the composer can stop it or send it to the background. */
     val isInConversation get() = status == Status.RUNNING && !background
@@ -85,9 +97,14 @@ data class Item(
             retryable = json.optBoolean("retryable"),
             took = if (json.isNull("took")) null else json.getDouble("took"),
             images = json.optJSONArray("images")?.strings() ?: emptyList(),
+            files = json.optJSONArray("files")?.objects { SentFile(it.getString("name"), it.getLong("size")) } ?: emptyList(),
         )
+
+        private val standIn = Regex("（发了 \\d+ (?:张图|个文件)(?:和 \\d+ 个文件)?）\\n?")
     }
 }
+
+data class SentFile(val name: String, val size: Long)
 
 data class Step(val name: String, val subject: String)
 

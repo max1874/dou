@@ -25,7 +25,10 @@ struct TasksView: View {
                         }
                         Spacer(minLength: 0)
                         if item.isActive {
-                            StopButton(item: item) { error = $0 }
+                            StopButton(item: item, failed: { error = $0 }) { stopping in
+                                Text(stopping ? "正在停止" : "\(Image(systemName: "stop.fill")) 停止")
+                            }
+                            .buttonStyle(.pill)
                         }
                     }
                 }

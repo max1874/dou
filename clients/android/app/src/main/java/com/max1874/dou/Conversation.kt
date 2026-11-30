@@ -47,6 +47,9 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     /** The task this phone sent last, which the conversation follows to the bottom. */
     var sent by mutableStateOf<Int?>(null)
         private set
+
+    /** What was pasted or dropped into the composer and not sent yet, kept here so turning the phone keeps it. */
+    val attachments = mutableStateListOf<Attachment>()
     private var loop: Job? = null
     /**
      * Where the next history page starts (null: the latest), whether the service has nothing older, and whether a page is on
@@ -69,9 +72,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
 
     /** The task Dou is working on in the conversation now. */
     val current get() = items.lastOrNull { it.isInConversation }
-
-    /** Tasks sent to the background, newest first: the ones the conversation no longer shows working. */
-    val tasks get() = items.filter { it.background }.asReversed()
 
     /** Saves an account that answered and connects to it. */
     fun use(account: Account) {
@@ -163,8 +163,8 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         }
     }
 
-    suspend fun send(text: String, topic: String? = null) {
-        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic)
+    suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()) {
+        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic, attachments)
     }
 
     /**

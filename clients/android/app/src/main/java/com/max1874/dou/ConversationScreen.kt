@@ -19,10 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,53 +31,46 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 
-/** Dou's one conversation, whichever entrance each message came from, read as one dated record. */
+/**
+ * Dou's one conversation, whichever entrance each message came from. Over it only Dou's face, which opens his page (what he
+ * is doing, today, what comes next), and the schedule.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: (NoteReference) -> Unit) {
+fun ConversationScreen(conversation: Conversation, screens: Screens, open: (NoteReference) -> Unit) {
     val scope = rememberCoroutineScope()
     val feedback = remember(scope) { Feedback(scope) }
     val colors = Dou.colors
     Scaffold(
         topBar = {
-            // No title over the conversation (`DESIGN.md`): Dou's face, which holds the connection and the
-            // background tasks, and the schedule.
             TopAppBar(
                 title = {
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        IconButton(onClick = { menu = true }, Modifier.semantics { contentDescription = "Dou · ${status(conversation)}" }) {
+                    val trouble = trouble(conversation.connection)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { screens.push(Route.Dou) }, Modifier.semantics { contentDescription = "Dou" + (trouble?.let { " · $it" } ?: "") }) {
                             Logo(32.dp, online = conversation.connection == Conversation.Connection.Online)
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Dou · ${status(conversation)}", color = colors.sub) }, onClick = {}, enabled = false)
-                            DropdownMenuItem(text = { Text("后台任务") }, onClick = {
-                                menu = false
-                                push(Route.Tasks)
-                            })
-                            DropdownMenuItem(text = { Text("连接") }, onClick = {
-                                menu = false
-                                push(Route.Settings)
-                            })
-                        }
+                        // Dou's page is behind his face, so a connection in trouble also says so here.
+                        Presence(trouble) { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.sub) }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { push(Route.Jobs) }) {
+                    IconButton(onClick = { screens.push(Route.Jobs) }) {
                         Icon(painterResource(R.drawable.ic_schedule), contentDescription = "定时任务", modifier = Modifier.padding(2.dp))
                     }
                 },
@@ -94,6 +84,7 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
             Box(Modifier.weight(1f)) {
                 Messages(
                     conversation,
+                    screens,
                     { item, failed -> feedback.run(failed) { conversation.undo(item) } },
                     { item, failed -> feedback.run(failed) { conversation.send(item.prompt, item.topic) } },
                     open,
@@ -112,27 +103,47 @@ fun ConversationScreen(conversation: Conversation, push: (Route) -> Unit, open: 
                             Text("Dou", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 14.dp))
                             Text("跟 Dou 说点什么，或者让它记下来。", style = MaterialTheme.typography.bodyMedium, color = colors.sub, modifier = Modifier.padding(top = 6.dp))
                         }
-                        // The reason sits above the composer, with the other errors.
                         is Conversation.Connection.Offline -> Placeholder("连不上 Dou", if (connection.unpaired) "到主 Mac 上重新配对。" else "正在重连。")
                     }
                 }
             }
-            Composer(conversation, feedback, { push(Route.Tasks) }, { push(Route.Settings) }, Modifier.navigationBarsPadding().imePadding())
+            Composer(conversation, feedback, Modifier.navigationBarsPadding().imePadding())
         }
     }
 }
 
+/** The connection in a word or two when it is not up; null when it is. */
+private fun trouble(connection: Conversation.Connection) = when (connection) {
+    Conversation.Connection.Online -> null
+    Conversation.Connection.Connecting -> "正在连接…"
+    is Conversation.Connection.Offline -> if (connection.unpaired) "配对失效了" else "连不上"
+}
+
 @Composable
-private fun Messages(conversation: Conversation, undo: (Item, () -> Unit) -> Unit, retry: (Item, () -> Unit) -> Unit, open: (NoteReference) -> Unit) {
+private fun Messages(
+    conversation: Conversation,
+    screens: Screens,
+    undo: (Item, () -> Unit) -> Unit,
+    retry: (Item, () -> Unit) -> Unit,
+    open: (NoteReference) -> Unit,
+) {
     // Reversed, so the newest item sits at the bottom and a reply growing there pushes older ones up instead of running
     // off screen.
     val state = rememberLazyListState()
+    val newestFirst = conversation.items.asReversed()
     val newest = conversation.items.lastOrNull()
     LaunchedEffect(newest?.id, conversation.sent) {
         // Follow a new item when Max was reading the newest one, or when he just sent it from this phone; a message from
         // another entrance never pulls him away from what he is reading.
         val sent = conversation.sent
         if (state.firstVisibleItemIndex <= 1 || (sent != null && newest?.task == sent)) state.animateScrollToItem(0)
+    }
+    // A row of 今天 on Dou's page asked for an item.
+    LaunchedEffect(screens.revealing) {
+        val id = screens.revealing ?: return@LaunchedEffect
+        val index = newestFirst.indexOfFirst { it.id == id }
+        if (index >= 0) state.animateScrollToItem(index)
+        screens.revealing = null
     }
     // Older conversation loads as Max nears the oldest item shown, page after page while the list is still short of it.
     val nearOldest by remember {
@@ -141,43 +152,45 @@ private fun Messages(conversation: Conversation, undo: (Item, () -> Unit) -> Uni
     LaunchedEffect(nearOldest, conversation.items.size, conversation.client) {
         if (nearOldest) conversation.loadOlder()
     }
+    val jobs = conversation.schedule?.jobs.orEmpty()
     LazyColumn(
         state = state,
         reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        val newestFirst = conversation.items.asReversed()
         itemsIndexed(newestFirst, key = { _, item -> item.id }) { index, item ->
-            // An item brings the heading of the day it opens, so the list still follows items.
-            val day = item.at.beijingDay()
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                if (item.at > 0 && newestFirst.getOrNull(index + 1)?.at?.beijingDay() != day) DayHeading(day)
-                ItemView(item, undo, open, retry) { conversation.imageBytes(it) }
+            // An item brings the time line above it, so the list still follows items.
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (resumes(item, newestFirst.getOrNull(index + 1))) TimeLine(item)
+                ItemView(item, jobs, undo, open, retry) { conversation.imageBytes(it) }
             }
         }
     }
 }
 
-/** A day of the conversation begins: its name, then a rule to the edge. */
-@Composable
-private fun DayHeading(day: LocalDate) {
-    val (name, detail) = day.heading()
-    Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Dou.colors.text)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = Dou.colors.faint)
-        HorizontalDivider(Modifier.weight(1f).padding(start = 6.dp), color = Dou.colors.line)
-    }
-}
+/**
+ * Whether the conversation picks up again at [item]: the first thing shown, a new day, an hour or more of quiet, or
+ * something said from another entrance.
+ */
+private fun resumes(item: Item, previous: Item?) = item.at > 0 &&
+    (previous == null || item.at.beijingDay() != previous.at.beijingDay() || item.at - previous.at >= 3_600_000 || item.entrance != previous.entrance)
 
-private fun status(conversation: Conversation) = when (val connection = conversation.connection) {
-    Conversation.Connection.Connecting -> "正在连接…"
-    Conversation.Connection.Online ->
-        if (conversation.feishu) "在线 · 飞书已开" else "在线 · 飞书没开"
-    is Conversation.Connection.Offline -> if (connection.unpaired) "配对失效" else "连不上 · 正在重连"
+/** When the conversation picked up again, centred above it: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15". */
+@Composable
+private fun TimeLine(item: Item) {
+    val (name, detail) = item.at.beijingDay().heading()
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
+            if (name != "今天" && name != "昨天") append(" $detail")
+            append(" ${item.at.clock()}")
+            item.entrance.place?.let { append(" · $it") }
+        },
+        Modifier.fillMaxWidth().padding(top = 6.dp).semantics { heading() },
+        style = MaterialTheme.typography.bodySmall,
+        color = Dou.colors.faint,
+        textAlign = TextAlign.Center,
+    )
 }

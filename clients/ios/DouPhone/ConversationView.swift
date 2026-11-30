@@ -16,27 +16,31 @@ enum Screen: Hashable {
 /// The one sheet the conversation may show at a time.
 enum Sheet: Hashable, Identifiable {
     case note(NoteReference)
-    case tasks
+    /// Dou himself, behind his face.
+    case dou
     case account
     /// A scheduled job, by its key, as a routine.
     case job(String)
     var id: Self { self }
 }
 
-/// A day of the conversation begins: its name, then a rule to the edge.
-private struct DayHeading: View {
-    let day: Date
+/// When the conversation picked up again, centred above it as in Messages: "今天 10:49", "昨天 21:35 · 飞书",
+/// "11 月 25 日 周三 20:15".
+private struct TimeLine: View {
+    let at: Date
+    let entrance: Item.Entrance
 
     var body: some View {
-        let label = day.dayHeading
-        HStack(spacing: 8) {
-            Text(label.name).fontWeight(.semibold).foregroundStyle(Color.ink)
-            Text(label.detail).foregroundStyle(Color.faint)
-            Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 6)
-        }
-        .font(.dou(13.5))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        let day = at.dayHeading
+        let older = day.name != "今天" && day.name != "昨天"
+        let from = entrance.place.map { " · " + $0 } ?? ""
+        Text("\(Text(day.name).fontWeight(.semibold))\(older ? " " + day.detail : "") \(at.clock)\(from)")
+            .font(.dou(12.5))
+            .foregroundStyle(Color.faint)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -51,13 +55,13 @@ struct ConversationView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 20) {
                     let items = conversation.items
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         // One view per message, so the scroll position still follows messages.
-                        VStack(alignment: .leading, spacing: 24) {
-                            if item.at.timeIntervalSince1970 > 0, index == 0 || items[index - 1].at.beijingDay != item.at.beijingDay {
-                                DayHeading(day: item.at)
+                        VStack(alignment: .leading, spacing: 20) {
+                            if Self.resumes(item, after: index > 0 ? items[index - 1] : nil) {
+                                TimeLine(at: item.at, entrance: item.entrance)
                             }
                             ItemView(item: item) { sheet = .note($0) }
                         }
@@ -65,7 +69,7 @@ struct ConversationView: View {
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 16)
                 .padding(.top, 20)
                 .padding(.bottom, 20)
             }
@@ -97,7 +101,7 @@ struct ConversationView: View {
                 .allowsHitTesting(false)
             }
             .overlay { placeholder }
-            .safeAreaBar(edge: .bottom) { Composer(showTasks: { sheet = .tasks }, showConnection: { sheet = .account }) }
+            .safeAreaBar(edge: .bottom) { Composer() }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -130,7 +134,7 @@ struct ConversationView: View {
     private var placeholder: some View {
         Group {
             switch placeholderKind {
-            // Why it is not connected sits above the composer; saying it here too would be twice.
+            // Why it is not connected shows beside Dou's face; saying it here too would be twice.
             case .waiting: ProgressView()
             // Waiting would never end: only pairing again helps, so the way to it is right here.
             case .unpaired:
@@ -151,27 +155,37 @@ struct ConversationView: View {
         .motion(.presence, value: placeholderKind)
     }
 
-    private var status: String {
+    /// Whether the conversation picks up again at `item`: the first thing shown, a new day, an hour or more of quiet, or
+    /// something said from another entrance.
+    private static func resumes(_ item: Item, after previous: Item?) -> Bool {
+        guard item.at.timeIntervalSince1970 > 0 else { return false }
+        guard let previous else { return true }
+        return item.at.beijingDay != previous.at.beijingDay
+            || item.at.timeIntervalSince(previous.at) >= 3600
+            || item.entrance != previous.entrance
+    }
+
+    /// Said beside Dou's face when he cannot be reached: his page, which says why, is a tap away. Connecting says nothing,
+    /// since it passes in a moment on every launch.
+    private var trouble: String? {
         switch conversation.connection {
-        case .connecting: "正在连接…"
-        case .online: conversation.feishu ? "在线 · 飞书已开" : "在线 · 飞书没开"
-        case .offline: "连不上 · 正在重连"
+        case .offline: "连不上"
         case .unpaired: "配对失效了"
+        case .connecting, .online: nil
         }
     }
 
-    /// No title over the conversation (`DESIGN.md`): Dou's face, which holds the connection and the background
-    /// tasks, and the schedule.
+    /// No title over the conversation (`DESIGN.md`): Dou's face, which opens Dou himself, and the schedule.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                Text("Dou · \(status)")
-                Button("后台任务", systemImage: "square.stack") { sheet = .tasks }
-                Button("连接", systemImage: "link") { sheet = .account }
-            } label: {
-                Logo(size: 30, online: conversation.connection == .online)
+            Button { sheet = .dou } label: {
+                HStack(spacing: 8) {
+                    Logo(size: 30, online: conversation.connection == .online)
+                    if let trouble { Text(trouble).font(.dou(13.5)).foregroundStyle(Color.danger) }
+                }
+                .motion(.swap, value: trouble)
             }
-            .accessibilityLabel("Dou · \(status)")
+            .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
@@ -181,14 +195,25 @@ struct ConversationView: View {
         }
     }
 
+    /// A row of today asked for an item: the sheet goes, then the conversation glides to it.
+    private func reveal(_ item: Item) {
+        sheet = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            withMotion(.panel) { position.scrollTo(id: item.id, anchor: .top) }
+        }
+    }
+
     @ViewBuilder private func content(of sheet: Sheet) -> some View {
         switch sheet {
         case .note(let reference):
             NoteView(reference: reference)
                 .toolbar { CloseItem() }
-        case .tasks:
-            TasksView()
-                .toolbar { CloseItem() }
+        case .dou:
+            DouView(reveal: reveal, openJob: { self.sheet = .job($0.key) }, showSchedule: {
+                self.sheet = nil
+                path = [.schedule]
+            }, showConnection: { self.sheet = .account })
         case .job(let key):
             RoutineView(key: key)
                 .presentationDragIndicator(.visible)
@@ -202,7 +227,7 @@ struct ConversationView: View {
 
     #if DEBUG
     /// Reaches a state named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed at it without
-    /// anyone tapping: `schedule`, `job` (the first job's routine, or with `job:<text>` the job that contains it), `tasks`, `account`, `note` (the newest citation) or
+    /// anyone tapping: `schedule`, `job` (the first job's routine, or with `job:<text>` the job that contains it), `dou`, `account`, `note` (the newest citation) or
     /// `note:<path>:<line>`. `DOU_SEND=<text>` sends a message first, to photograph Dou thinking; `DOU_SCROLL=<text>` scrolls to the
     /// first message that contains it.
     private func rehearse() async {
@@ -225,7 +250,7 @@ struct ConversationView: View {
         }
         switch show {
         case "schedule": path = [.schedule]
-        case "tasks": sheet = .tasks
+        case "dou": sheet = .dou
         case "account": sheet = .account
         case "note":
             if let citation = conversation.items.last(where: { !$0.citations.isEmpty })?.citations.first {

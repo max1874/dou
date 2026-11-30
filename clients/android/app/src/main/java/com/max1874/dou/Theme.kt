@@ -14,28 +14,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * The same colours as the Apple apps (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark, [hl], the
- * highlighter over a line quoted from the notes. The names are the first mockup's.
+ * The same colours as the Apple apps (`DESIGN.md`, "大刀阔斧"): neutral greys, a bubble for each side ([bubble] Dou's,
+ * [user] Max's), ink, and one mark, [hl], the highlighter over a line quoted from the notes. Where the Mac lays a
+ * translucent grey over the page ([chip], [sel], [line]), these are that grey already laid over it, so Material's
+ * dialogs and menus drawn from them stay opaque.
  */
 @Immutable
 data class DouColors(
     val win: Color, val line: Color, val text: Color, val sub: Color, val faint: Color, val sel: Color,
-    val user: Color, val userText: Color, val chip: Color, val card: Color, val accent: Color, val onAccent: Color,
+    val bubble: Color, val user: Color, val chip: Color, val card: Color, val accent: Color, val onAccent: Color,
     val field: Color, val ok: Color, val hl: Color,
 )
 
 private val LightColors = DouColors(
-    win = Color(0xFFFFFFFF), line = Color(0xFFE9E7E3), text = Color(0xFF1C1B1A), sub = Color(0xFF66635D),
-    faint = Color(0xFF76736D), sel = Color(0xFFECEAE6), user = Color(0xFFF3F1ED), userText = Color(0xFF1C1B1A),
-    chip = Color(0xFFF3F1ED), card = Color(0xFFFAF9F7), accent = Color(0xFF1C1B1A), onAccent = Color(0xFFFAFAF8),
+    win = Color(0xFFFFFFFF), line = Color(0xFFE8E8EA), text = Color(0xFF1D1D1F), sub = Color(0xFF6E6E73),
+    faint = Color(0xFF6E6E73), sel = Color(0xFFEDEDEE), bubble = Color(0xFFF0F0F2), user = Color(0xFFE3E3E8),
+    chip = Color(0xFFF4F4F4), card = Color(0xFFF9F9FA), accent = Color(0xFF1D1D1F), onAccent = Color(0xFFFAFAFA),
     field = Color(0xFFFFFFFF), ok = Color(0xFF2F9E6B), hl = Color(0xFFFFEFA6),
 )
 
 private val DarkColors = DouColors(
-    win = Color(0xFF191817), line = Color(0xFF2F2E2C), text = Color(0xFFEDEBE7), sub = Color(0xFFA5A29B),
-    faint = Color(0xFF8F8C85), sel = Color(0xFF2B2A28), user = Color(0xFF2B2A28), userText = Color(0xFFEDEBE7),
-    chip = Color(0xFF2B2A28), card = Color(0xFF1F1E1D), accent = Color(0xFFEDEBE7), onAccent = Color(0xFF1C1B1A),
-    field = Color(0xFF222120), ok = Color(0xFF4CC38A), hl = Color(0xFF524417),
+    win = Color(0xFF161616), line = Color(0xFF292929), text = Color(0xFFF2F2F2), sub = Color(0xFF9B9B9B),
+    faint = Color(0xFF9B9B9B), sel = Color(0xFF2D2D2D), bubble = Color(0xFF262626), user = Color(0xFF3A3A3C),
+    chip = Color(0xFF242424), card = Color(0xFF1F1F1F), accent = Color(0xFFF2F2F2), onAccent = Color(0xFF1D1D1F),
+    field = Color(0xFF1F1F1F), ok = Color(0xFF4CC38A), hl = Color(0xFF524417),
 )
 
 private val LocalDouColors = staticCompositionLocalOf { LightColors }
@@ -57,11 +59,11 @@ private fun DouColors.scheme(dark: Boolean) = (if (dark) darkColorScheme() else 
     surfaceContainerHigh = if (dark) field else sel, surfaceContainerHighest = sel,
 )
 
-// 15 sp body on 23 sp baseline step, matching iOS & macOS typography.
+// 16 sp body, the phone's step up from the Mac's 15 pt bubbles.
 private val DouTypography = Typography().run {
     copy(
         titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
         bodyMedium = TextStyle(fontSize = 14.5.sp, lineHeight = 21.sp),
         bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp),
         labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),

@@ -72,7 +72,8 @@ private fun MarkdownBlocks(blocks: List<Block>, modifier: Modifier = Modifier, c
     val colors = Dou.colors
     val body = MaterialTheme.typography.bodyLarge
     val codeSpan = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, background = colors.sel)
-    Column(modifier.fillMaxWidth()) {
+    // As wide as the widest block, so a short reply's bubble is as wide as its words.
+    Column(modifier) {
         blocks.forEachIndexed { index, block ->
             val previous = if (index > 0) blocks[index - 1] else null
             val top = when {

@@ -1,27 +1,34 @@
 import DouKit
 import SwiftUI
 
-/// The same colours as the Mac app (`DESIGN.md`, "划线"): a white page, warm greys, ink, and one mark, the highlighter over
-/// a line quoted from the notes.
+/// The same colours as the Mac app (`DESIGN.md`, "大刀阔斧"): neutral greys as Grok Bot and Muse use them, a bubble for each
+/// side, and one mark, the highlighter over a line quoted from the notes. Tints that sit on more than one surface (hairlines,
+/// chips, a quote's card) are translucent, so they read the same on the page and inside a bubble.
 extension Color {
-    static let canvas = Color(light: 0xffffff, dark: 0x191817)
-    static let line = Color(light: 0xe9e7e3, dark: 0x2f2e2c)
-    static let ink = Color(light: 0x1c1b1a, dark: 0xedebe7)
-    static let onInk = Color(light: 0xfafaf8, dark: 0x1c1b1a)
-    static let sub = Color(light: 0x66635d, dark: 0xa5a29b)
-    static let faint = Color(light: 0x76736d, dark: 0x8f8c85)
-    static let bubble = Color(light: 0xf3f1ed, dark: 0x2b2a28)
-    static let composer = Color(light: 0xffffff, dark: 0x222120)
-    static let card = Color(light: 0xfaf9f7, dark: 0x1f1e1d)
-    static let field = Color(light: 0xffffff, dark: 0x2b2a28)
+    static let canvas = Color(light: 0xffffff, dark: 0x161616)
+    static let line = Color(light: 0x1c1b1a, dark: 0xffffff, alpha: (0.09, 0.08))
+    static let ink = Color(light: 0x1d1d1f, dark: 0xf2f2f2)
+    static let onInk = Color(light: 0xfafafa, dark: 0x1d1d1f)
+    static let sub = Color(light: 0x6e6e73, dark: 0x9b9b9b)
+    static let faint = sub
+    /// Dou's side of the conversation.
+    static let bubble = Color(light: 0xf0f0f2, dark: 0x262626)
+    /// Max's side.
+    static let mine = Color(light: 0xe3e3e8, dark: 0x3a3a3c)
+    static let composer = Color(light: 0xffffff, dark: 0x1f1f1f)
+    static let card = Color(light: 0x1d1d1f, dark: 0xffffff, alpha: (0.05, 0.06))
+    static let selected = Color(light: 0x1d1d1f, dark: 0xffffff, alpha: (0.085, 0.10))
+    static let field = composer
     static let marked = Color(light: 0xffefa6, dark: 0x524417)
     static let ok = Color(light: 0x2f9e6b, dark: 0x4cc38a)
+    static let danger = Color(light: 0xb93a2c, dark: 0xf0776a)
 
-    private init(light: UInt32, dark: UInt32) {
-        func color(_ hex: UInt32) -> UIColor {
-            UIColor(red: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
-        }
-        self.init(UIColor { $0.userInterfaceStyle == .dark ? color(dark) : color(light) })
+    private init(light: UInt32, dark: UInt32, alpha: (light: CGFloat, dark: CGFloat) = (1, 1)) {
+        // SwiftUI resolves colours off the main thread, so the provider must not inherit the main actor.
+        self.init(UIColor { @Sendable traits in
+            let (hex, alpha) = traits.userInterfaceStyle == .dark ? (dark, alpha.dark) : (light, alpha.light)
+            return UIColor(red: CGFloat(hex >> 16 & 0xff) / 255, green: CGFloat(hex >> 8 & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+        })
     }
 }
 
@@ -80,10 +87,10 @@ extension View {
     }
 }
 
-/// Dou's logo in a circle, with a green dot while Dou is online.
+/// Dou's logo in a circle, with a dot where his state shows: green while online, grey while out of reach.
 struct Logo: View {
     var size: CGFloat
-    var online = false
+    var online: Bool?
 
     var body: some View {
         Image("Logo")
@@ -95,9 +102,9 @@ struct Logo: View {
             .clipShape(.circle)
             .overlay { Circle().strokeBorder(Color.line) }
             .overlay(alignment: .bottomTrailing) {
-                if online {
+                if let online {
                     Circle()
-                        .fill(Color.ok)
+                        .fill(online ? Color.ok : .faint)
                         .padding(2)
                         .background(Color.canvas, in: .circle)
                         .frame(width: size * 0.28 + 2, height: size * 0.28 + 2)

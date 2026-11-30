@@ -91,7 +91,7 @@ fun JobsScreen(schedule: Schedule?, back: () -> Unit, open: (Schedule.Job) -> Un
                     if (today.isNotEmpty()) {
                         item {
                             // Inset less than the groups, so the rows inside line up with theirs.
-                            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Dou.colors.user)) {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Dou.colors.chip)) {
                                 today.forEachIndexed { index, job ->
                                     JobRow(job, "今天", job.next?.clock().orEmpty(), inset = 14.dp, divided = index > 0) { open(job) }
                                 }

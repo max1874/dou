@@ -2,138 +2,179 @@ import DouKit
 import SwiftUI
 import UIKit
 
-/// One entry of the conversation (`DESIGN.md`, "划线"): Max's message in a bubble and Dou's reply beneath it without one,
-/// the lines it drew on highlighted as they stand in the notes, then what it did or changed as quiet lines.
+/// One exchange in the conversation (`DESIGN.md`, "大刀阔斧"): what Max said in a bubble on the right, Dou's answer in a
+/// bubble on the left, and under it only what backs the answer (the lines it drew on, the web pages) and what it changed.
+/// How Dou got there (his steps, how long it took) heads the bubble's context menu, never a line of the conversation.
 struct ItemView: View {
+    @Environment(Conversation.self) private var conversation
     let item: Item
     let open: (NoteReference) -> Void
 
     var body: some View {
+        let jobs = conversation.schedule?.jobs ?? []
         switch (item.kind, item.entrance) {
         case (.notice, .schedule):
-            VStack(alignment: .leading, spacing: 6) {
-                ScheduleMeta(label: "定时提醒", time: item.at.clock, instruction: nil)
-                MarkdownText(item.text)
-                    .font(.dou(16))
-                    .lineSpacing(4)
-                    .foregroundStyle(Color.ink)
-                    .textSelection(.enabled)
+            let scheduled = Scheduled(item, jobs: jobs)
+            DouSays(caption: scheduled.caption) {
+                Bubble(copy: scheduled.text) { MarkdownText(scheduled.text, inBubble: true) }
             }
         case (.notice, _):
-            EventLine(text: item.text)
+            Text(item.text)
+                .font(.dou(12.5))
+                .foregroundStyle(Color.faint)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         case (_, .schedule):
-            VStack(alignment: .leading, spacing: 8) {
-                ScheduleMeta(
-                    label: item.isScheduledTest ? "定时任务试跑" : "定时任务",
-                    time: item.at.clock,
-                    instruction: item.scheduleInstruction
-                )
-                ReplyView(item: item, open: open)
-                ForEach(item.events, id: \.self) { EventLine(text: $0) }
-                if !item.changes.isEmpty { ChangeCard(item: item, open: open) }
+            let scheduled = Scheduled(item, jobs: jobs)
+            DouSays(caption: scheduled.caption ?? scheduled.name, instruction: item.scheduleInstruction) {
+                Answer(item: item, open: open)
             }
         default:
-            VStack(alignment: .leading, spacing: 22) {
-                PromptBubble(item: item)
-                ReplyView(item: item, open: open)
-                ForEach(item.events, id: \.self) { EventLine(text: $0) }
-                if !item.changes.isEmpty { ChangeCard(item: item, open: open) }
+            VStack(spacing: 12) {
+                Prompt(item: item)
+                Answer(item: item, open: open)
             }
         }
     }
 }
 
-private struct ScheduleMeta: View {
-    let label: String
-    let time: String
-    let instruction: String?
-    @State private var expanded = false
+/// Something Dou says on his own, under a small label saying what it is. A scheduled task's label opens what the job told
+/// Dou to do.
+private struct DouSays<Content: View>: View {
+    let caption: String?
+    var instruction = ""
+    @ViewBuilder var content: Content
+    @State private var showsInstruction = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let instruction, !instruction.isEmpty {
-                Button { withMotion(.expand) { expanded.toggle() } } label: {
-                    header(expandable: true)
+        VStack(alignment: .leading, spacing: 5) {
+            if let caption {
+                Group {
+                    if instruction.isEmpty {
+                        Text(caption)
+                    } else {
+                        Button { withMotion(.expand) { showsInstruction.toggle() } } label: {
+                            HStack(spacing: 4) {
+                                Text(caption)
+                                Image(systemName: "chevron.right")
+                                    .font(.dou(9, .semibold))
+                                    .rotationEffect(.degrees(showsInstruction ? 90 : 0))
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
-                if expanded {
+                .font(.dou(12.5))
+                .foregroundStyle(Color.faint)
+                .padding(.leading, 6)
+                if showsInstruction {
                     Text(Markdown.inlinePlain(instruction))
-                        .font(.dou(12.5))
+                        .font(.dou(13.5))
                         .foregroundStyle(Color.sub)
-                        .lineSpacing(2.5)
+                        .lineSpacing(3)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color.card, in: .rect(cornerRadius: 10))
-                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
+                        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line) }
+                        .padding(.trailing, bubbleGap)
                         .transition(.reveal)
                 }
-            } else {
-                header(expandable: false)
             }
+            content
         }
-    }
-
-    private func header(expandable: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.dou(10))
-            Text("\(label) · \(time)")
-            if expandable {
-                Image(systemName: "chevron.right")
-                    .font(.dou(8.5, .semibold))
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-            }
-        }
-        .font(.dou(11.5))
-        .foregroundStyle(Color.faint)
-        .contentShape(.rect)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-private struct PromptBubble: View {
-    @Environment(Conversation.self) private var conversation
-    let item: Item
+/// Room left beside Dou's bubble and the lines it quotes, so his side never spans the whole screen.
+private let bubbleGap: CGFloat = 40
 
-    /// The phone shows every channel in one conversation, so a channel's messages say which one (the Mac shows one at a time).
-    private var header: String? {
-        let channel = item.topic.flatMap { id in conversation.topics.first { $0.id == id }?.name }
-        let parts = [channel, item.entrance.place].compactMap { $0 }
-        return parts.isEmpty ? nil : (parts + [item.at.clock]).joined(separator: " · ")
+/// Dou's side of the conversation: a bubble as wide as what it holds, short of the far edge. Pressed and held, it offers 复制
+/// under how Dou got there.
+private struct Bubble<Content: View>: View {
+    var steps = ""
+    var copy = ""
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .font(.dou(16))
+            .lineSpacing(3)
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color.bubble, in: .rect(cornerRadius: 20, style: .continuous))
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 20, style: .continuous))
+            .contextMenu {
+                if !steps.isEmpty { Text(steps) }
+                if !copy.isEmpty {
+                    Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
+                }
+            }
+            .padding(.trailing, bubbleGap)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+private struct Prompt: View {
+    let item: Item
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if let header {
-                Text(header)
-                    .font(.dou(12))
-                    .foregroundStyle(Color.faint)
-                    .padding(.trailing, 4)
-            }
             if let quote = item.quote {
                 Text(quote.line)
                     .font(.dou(12.5))
-                    .foregroundStyle(Color.sub)
+                    .foregroundStyle(Color.faint)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.trailing, 4)
+                    .padding(.trailing, 6)
             }
             if !item.ownImages.isEmpty {
                 MessageImages(names: item.ownImages)
             }
-            if !item.prompt.isEmpty {
-                Text(item.prompt)
+            if !item.files.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                }
+            }
+            if !item.words.isEmpty {
+                Text(item.words)
                     .font(.dou(16))
-                    .lineSpacing(2.5)
+                    .lineSpacing(3)
                     .foregroundStyle(Color.ink)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.bubble, in: .rect(cornerRadius: 20))
+                    .background(Color.mine, in: .rect(cornerRadius: 20, style: .continuous))
                     .textSelection(.enabled)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// A file sent or about to be sent: its name and size, and in the composer a × that takes it back out.
+struct FileChip: View {
+    let name: String
+    let size: String
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc").font(.dou(12)).foregroundStyle(Color.sub)
+            Text(name).truncationMode(.middle)
+            Text(size).foregroundStyle(Color.sub).fixedSize()
+            if let remove {
+                Button("去掉", systemImage: "xmark", action: remove)
+                    .labelStyle(.iconOnly)
+                    .font(.dou(10, .semibold))
+                    .foregroundStyle(Color.sub)
+                    .frame(width: 22, height: 22)
+                    .contentShape(.rect)
+            }
+        }
+        .chip()
     }
 }
 
@@ -170,13 +211,11 @@ private struct MessageImageThumbnail: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(Color.card, in: .rect(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line) }
             } else {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color.card)
                     .frame(width: 110, height: 84)
                     .overlay { ProgressView() }
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line) }
             }
         }
         .motion(.presence, value: image)
@@ -190,239 +229,199 @@ private struct MessageImageThumbnail: View {
     }
 }
 
-private struct ReplyView: View {
+/// Dou's answer to a task: the bubble, then the lines it drew on and the chips for what it changed and the pages it read.
+private struct Answer: View {
     @Environment(Conversation.self) private var conversation
     let item: Item
     let open: (NoteReference) -> Void
     /// Sent again: the new attempt is its own message below, so the button goes away.
     @State private var retried = false
-    @State private var copied = false
-    @State private var showingSources = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if item.isInConversation {
-                Thinking(steps: item.steps)
-            } else if item.status == .running {
-                HStack(spacing: 7) {
-                    ProgressView().controlSize(.mini)
-                    Text("在后台做")
-                }
-                .font(.dou(13.5))
-                .foregroundStyle(Color.sub)
-            } else if !item.steps.isEmpty {
-                StepsLine(item: item)
-            }
-            if let state {
-                HStack(spacing: 14) {
-                    Text(state).foregroundStyle(Color.sub).contentTransition(.opacity)
-                    if item.retryable && !retried {
-                        Button("再试一次") {
-                            retried = true
-                            Task { do { _ = try await conversation.send(item.prompt, topic: item.topic) } catch { retried = false } }
-                        }
-                        .foregroundStyle(Color.ink)
-                    }
-                }
-                .font(.dou(13))
-                .transition(.opacity)
-            }
-            if !item.text.isEmpty {
-                MarkdownText(item.text)
-                    .font(.dou(16))
-                    .lineSpacing(4)
-                    .foregroundStyle(item.status == .unfinished ? Color.sub : .ink)
-                    .textSelection(.enabled)
-                    .contextMenu {
-                        Button("复制回复", systemImage: "doc.on.doc", action: copy)
-                    }
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Bubble(steps: item.steps.isEmpty ? "" : item.stepsLine, copy: item.text) { content }
             if !item.citations.isEmpty {
-                Quotes(citations: item.citations, open: open).padding(.top, 6)
+                Quotes(citations: item.citations, open: open)
             }
-            if (item.status == .done && !item.text.isEmpty) || !item.links.isEmpty {
-                HStack(spacing: 14) {
-                    if item.status == .done && !item.text.isEmpty {
-                        Button(action: copy) {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                .font(.dou(14.5, .light))
-                                .copyFeedback(copied)
-                                .frame(width: 24, height: 24, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("复制回复")
-                    }
-                    if !item.links.isEmpty {
-                        SourcesPill(links: item.links) { showingSources = true }
-                    }
+            // What the changes did ("已加定时任务 · 每月 5 日 08:00 · …"), once done; while running the last one is his status.
+            let events = item.status == .running ? [] : item.events
+            if !item.changes.isEmpty || !item.links.isEmpty || !events.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(events, id: \.self) { Label($0, systemImage: "checkmark").chip() }
+                    if !item.changes.isEmpty { ChangeChips(item: item, open: open) }
+                    if !item.links.isEmpty { SourcesPill(links: item.links) }
                 }
-                .padding(.top, 8)
             }
         }
-        // On the stack that stays, so the state line fading in as the task ends is seen by the animation.
-        .motion(.swap, value: state)
-        .sheet(isPresented: $showingSources) {
-            SourcesSheet(links: item.links)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Color.canvas)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .motion(.swap, value: item.status)
     }
 
-    private func copy() {
-        UIPasteboard.general.string = item.text
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
-    }
-
-    /// Statuses that need words; a running task shows what it is doing instead.
-    private var state: String? {
+    @ViewBuilder private var content: some View {
         switch item.status {
-        case .queued: "排队中"
-        case .stopped: "已停止"
-        case .unfinished: "未完成"
-        case .running, .done: nil
+        case .queued:
+            Text("排着队，前面的做完就做").foregroundStyle(Color.sub)
+        case .running:
+            VStack(alignment: .leading, spacing: 8) {
+                Thinking(item: item)
+                if !item.text.isEmpty { MarkdownText(item.text, inBubble: true) }
+            }
+        case .done:
+            MarkdownText(item.text.isEmpty ? "做完了。" : item.text, inBubble: true)
+        case .stopped:
+            VStack(alignment: .leading, spacing: 6) {
+                if !item.text.isEmpty { MarkdownText(item.text, inBubble: true) }
+                Text("已停止").font(.dou(13.5)).foregroundStyle(Color.sub)
+            }
+        case .unfinished:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("没做完：\(item.text)", systemImage: "exclamationmark.triangle")
+                    .font(.dou(15))
+                    .foregroundStyle(Color.danger)
+                if item.retryable && !retried {
+                    Button("再试一次") {
+                        retried = true
+                        Task { do { _ = try await conversation.send(item.prompt, topic: item.topic) } catch { retried = false } }
+                    }
+                    .buttonStyle(ChipStyle())
+                }
+            }
         }
     }
 }
 
-/// Live tool/thinking status (ChatGPT style): a breathing dot + current step, expandable when multiple steps ran.
+/// What Dou is doing, said in his bubble while he does it: the step he is on, or what he is waiting for.
 private struct Thinking: View {
-    let steps: [Step]
-    @State private var expanded = false
+    let item: Item
 
-    private var current: Step? { steps.last }
+    private var status: String {
+        if item.background { return "在后台做，做完告诉你" }
+        if let waiting = item.events.last { return waiting }
+        return item.steps.last?.line ?? (item.text.isEmpty ? "在想…" : "在写…")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                if steps.count > 1 { withMotion(.expand) { expanded.toggle() } }
-            } label: {
-                HStack(spacing: 8) {
-                    Circle().fill(Color.ink).frame(width: 8, height: 8).breathing()
-                    Text(current?.line ?? "正在思考…")
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                    if steps.count > 1 {
-                        Image(systemName: "chevron.right")
-                            .font(.dou(10, .semibold))
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                    }
-                }
-                .contentShape(.rect)
-                .motion(.swap, value: current?.line)
-            }
-            .buttonStyle(.plain)
-            if expanded && steps.count > 1 {
-                StepTimeline(steps: steps).transition(.reveal)
-            }
+        HStack(spacing: 8) {
+            Circle().fill(Color.sub).frame(width: 7, height: 7).breathing()
+            Text(status).lineLimit(1).contentTransition(.opacity).motion(.swap, value: status)
         }
-        .font(.dou(13.5))
+        .font(.dou(14.5))
         .foregroundStyle(Color.sub)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(current.map { "Dou 正在\($0.line)" } ?? "Dou 正在思考")
+        .accessibilityLabel("Dou \(status)")
     }
 }
 
-/// The steps of a finished task, folded into one line with a trailing chevron (ChatGPT "Thought / Searched ›" style).
-private struct StepsLine: View {
+extension View {
+    /// A small rounded thing under a bubble or in the composer: what a change did, a note Dou changed, the web pages he
+    /// read, a file, 撤销, 再试一次.
+    func chip() -> some View {
+        labelStyle(ChipLabel())
+            .font(.dou(13))
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(Color.card, in: .capsule)
+            .contentShape(.capsule)
+    }
+}
+
+private struct ChipLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.dou(11.5)).foregroundStyle(Color.sub)
+            configuration.title
+        }
+    }
+}
+
+private struct ChipStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .chip()
+            .opacity(configuration.isPressed ? 0.6 : enabled ? 1 : 0.5)
+            .motion(.press, value: configuration.isPressed)
+    }
+}
+
+/// The notes Dou changed, one chip each, which open the note; 撤销 beside them while the change can still be undone.
+private struct ChangeChips: View {
+    @Environment(Conversation.self) private var conversation
     let item: Item
-    @State private var expanded = false
+    let open: (NoteReference) -> Void
+    @State private var confirmsUndo = false
+    @State private var undoing = false
+    @State private var error: String?
+
+    // The agent words an undone change's commit "已撤销，提交 …".
+    private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withMotion(.expand) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(item.stepsLine)
-                    Image(systemName: "chevron.right")
-                        .font(.dou(10, .semibold))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                }
-                .contentShape(.rect)
+        ForEach(item.changes, id: \.self) { path in
+            Button { open(NoteReference(path: path)) } label: {
+                Label(undone ? "已撤销 \(path.noteName)" : path.noteName, systemImage: undone ? "arrow.uturn.backward" : "doc.text")
             }
-            .buttonStyle(.plain)
-            if expanded {
-                StepTimeline(steps: item.steps).transition(.reveal)
+            .buttonStyle(ChipStyle())
+        }
+        if item.undoable && !undone {
+            Button { confirmsUndo = true } label: {
+                Label(undoing ? "正在撤销" : "撤销", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(ChipStyle())
+            .disabled(undoing)
+            .rehearsal("撤销", undo)
+            .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo, titleVisibility: .visible) {
+                Button("撤销", role: .destructive, action: undo)
+            } message: {
+                Text("\(item.changes.map(\.noteName).joined(separator: "、")) 会回到 Dou 改之前的样子。")
             }
         }
-        .font(.dou(13.5))
-        .foregroundStyle(Color.sub)
-        .padding(.bottom, 2)
+        if let error {
+            Text(error).font(.dou(12.5)).foregroundStyle(Color.danger)
+        }
     }
-}
 
-/// Vertical activity timeline for tool calls: clean hairline rail + semantic icons + compact subjects.
-private struct StepTimeline: View {
-    let steps: [Step]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                HStack(spacing: 8) {
-                    Image(systemName: step.symbolName)
-                        .font(.dou(11))
-                        .foregroundStyle(Color.faint)
-                        .frame(width: 14)
-                    Text(step.line)
-                        .font(.dou(12.5))
-                        .foregroundStyle(Color.sub)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.vertical, 2)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.line)
-                .frame(width: 1.5)
-                .padding(.leading, 3)
+    /// The chips update from the item's event once the revert is committed.
+    private func undo() {
+        undoing = true
+        error = nil
+        Task {
+            do { try await conversation.undo(item) } catch { self.error = error.localizedDescription }
+            undoing = false
         }
     }
 }
 
-/// Compact ChatGPT-style "Sources" capsule sitting inline on the reply action row.
+/// The web pages an answer read, as one chip that opens them in a sheet.
 private struct SourcesPill: View {
     let links: [WebLink]
-    let action: () -> Void
+    @State private var isPresented = false
 
     private var label: String {
         guard let first = links.first else { return "网页来源" }
-        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个网页来源"
+        return links.count == 1 ? first.site : "\(first.site) 等 \(links.count) 个网页"
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "globe")
-                    .font(.dou(11.5))
-                    .foregroundStyle(Color.sub)
-                Text(label)
-                    .font(.dou(12.5, .medium))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
+        Button { isPresented = true } label: { Label(label, systemImage: "globe") }
+            .buttonStyle(ChipStyle())
+            .accessibilityLabel("查看 \(links.count) 个网页来源")
+            .sheet(isPresented: $isPresented) {
+                SourcesSheet(links: links)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Color.canvas)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(Color.bubble, in: .capsule)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.surface)
-        .accessibilityLabel("查看 \(links.count) 个网页来源")
     }
 }
 
-/// Native bottom sheet listing every cited webpage with its full title and domain (ChatGPT Sources drawer).
+/// Every cited web page with its full title and domain.
 private struct SourcesSheet: View {
     let links: [WebLink]
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -462,17 +461,14 @@ private struct SourcesSheet: View {
             .background(Color.canvas)
             .navigationTitle("网页来源")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
-                }
-            }
+            .toolbar { CloseItem() }
         }
     }
 }
 
-/// The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: two show, the rest
-/// fold out behind one button; tapping one opens the note at that line, where the same line carries the same mark.
+/// The answer's sources as the lines themselves, highlighted the way Max would mark them in his notes: the proof is the thing
+/// to read, not a file name. The first two show; the rest wait behind one chip. Tapping one opens the note at that line,
+/// where the same line carries the same mark.
 private struct Quotes: View {
     let citations: [Citation]
     let open: (NoteReference) -> Void
@@ -481,139 +477,52 @@ private struct Quotes: View {
     var body: some View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
         let shown = showsAll ? unique : Array(unique.prefix(2))
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(shown) { citation in
-                let quote = Markdown.plainSummary(citation.quote)
-                Button { open(NoteReference(path: citation.path, line: citation.line)) } label: {
-                    VStack(alignment: .leading, spacing: 7) {
-                        if !quote.isEmpty {
-                            Text(quote)
-                                .font(.dou(15.5))
-                                .foregroundStyle(Color.ink)
-                                .lineSpacing(6)
-                                .lineLimit(4)
-                                .multilineTextAlignment(.leading)
-                                .textRenderer(Marker(color: .marked))
-                        }
-                        Text("来自你的笔记 · \(Text(citation.path.noteName).fontWeight(.medium).foregroundStyle(Color.ink)) · 第 \(citation.line) 行")
-                            .font(.dou(13))
-                            .foregroundStyle(Color.sub)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.surface)
-                .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行")
-                .accessibilityHint(citation.quote)
-                .transition(.reveal)
+                QuoteCard(citation: citation) { open(NoteReference(path: citation.path, line: citation.line)) }
+                    .transition(.reveal)
             }
             if unique.count > 2 {
                 Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
-                    .font(.dou(13, .medium))
+                    .buttonStyle(ChipStyle())
+            }
+        }
+    }
+}
+
+private struct QuoteCard: View {
+    let citation: Citation
+    let action: () -> Void
+
+    var body: some View {
+        let quote = Markdown.plainSummary(citation.quote)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !quote.isEmpty {
+                    Text(quote)
+                        .font(.dou(15))
+                        .foregroundStyle(Color.ink)
+                        .lineSpacing(5)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .textRenderer(Marker(color: .marked))
+                }
+                Label("\(citation.path.noteName) · 第 \(citation.line) 行", systemImage: "doc.text")
+                    .labelStyle(ChipLabel())
+                    .font(.dou(12.5))
                     .foregroundStyle(Color.sub)
-                    .contentTransition(.opacity)
             }
-        }
-    }
-}
-
-/// What a task changed in the notes, as one quiet line: the files, then 查看 and, while it can, 撤销.
-private struct ChangeCard: View {
-    let item: Item
-    let open: (NoteReference) -> Void
-    @Environment(Conversation.self) private var conversation
-    @State private var undoing = false
-    @State private var confirmsUndo = false
-    @State private var error: String?
-
-    private var files: String { item.changes.map(\.noteName).joined(separator: "、") }
-    // The agent words an undone change's commit "已撤销，提交 …".
-    private var undone: Bool { item.commit.hasPrefix("已撤销") }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                QuietLine(
-                    text: undone ? Text("已撤销对 \(files) 的改动") : Text("改了 \(Text(files).fontWeight(.medium).foregroundStyle(Color.ink))"),
-                    symbol: undone ? "arrow.uturn.backward" : "pencil"
-                )
-                    .lineLimit(1)
-                    .layoutPriority(-1)
-                    .contentTransition(.opacity)
-                if item.changes.count == 1 {
-                    Button("查看") { open(NoteReference(path: item.changes[0])) }
-                } else {
-                    Menu("查看") {
-                        ForEach(item.changes, id: \.self) { path in Button(path) { open(NoteReference(path: path)) } }
-                    }
-                }
-                if item.undoable {
-                    Button("撤销") { confirmsUndo = true }
-                        .disabled(undoing)
-                        .rehearsal("撤销", undo)
-                        .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo, titleVisibility: .visible) {
-                            Button("撤销", role: .destructive, action: undo)
-                        } message: {
-                            Text("\(files) 会回到 Dou 改之前的样子。")
-                        }
-                }
-            }
-            .buttonStyle(.linkLike)
-            .motion(.swap, value: undone)
-            if let error { Text(error).font(.dou(12)).foregroundStyle(.red) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The card updates from the item's event once the revert is committed.
-    private func undo() {
-        undoing = true
-        error = nil
-        Task {
-            do { try await conversation.undo(item) } catch { self.error = error.localizedDescription }
-            undoing = false
-        }
-    }
-}
-
-/// Something Dou did ("已加定时任务 · …"), said quietly in the flow of the conversation.
-private struct EventLine: View {
-    let text: String
-
-    var body: some View {
-        QuietLine(text: Text(text), symbol: "checkmark").frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct QuietLine: View {
-    let text: Text
-    let symbol: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: symbol).font(.dou(11, .semibold))
-            text
-        }
-        .font(.dou(14))
-        .foregroundStyle(Color.sub)
-    }
-}
-
-/// An underlined word that acts, for actions inside a sentence-like line.
-private struct LinkLikeButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.dou(13.5, .medium))
-            .foregroundStyle(Color.ink)
-            .underline(color: Color.line)
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .motion(.press, value: configuration.isPressed)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(Color.card, in: .rect(cornerRadius: 16, style: .continuous))
             .contentShape(.rect)
+        }
+        .buttonStyle(.surface)
+        .padding(.trailing, bubbleGap)
+        .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行")
+        .accessibilityHint(citation.quote)
     }
-}
-
-private extension ButtonStyle where Self == LinkLikeButtonStyle {
-    static var linkLike: LinkLikeButtonStyle { LinkLikeButtonStyle() }
 }
 
 extension NoteReference {
