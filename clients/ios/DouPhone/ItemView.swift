@@ -273,13 +273,13 @@ private struct Answer: View {
         case .running:
             VStack(alignment: .leading, spacing: 8) {
                 Thinking(item: item)
-                if !item.text.isEmpty { MarkdownText(item.text, inBubble: true) }
+                if !item.text.isEmpty { MarkdownText(item.text, verbatim: item.verbatim != nil, inBubble: true) }
             }
         case .done:
-            MarkdownText(item.text.isEmpty ? "做完了。" : item.text, inBubble: true)
+            MarkdownText(item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim != nil, inBubble: true)
         case .stopped:
             VStack(alignment: .leading, spacing: 6) {
-                if !item.text.isEmpty { MarkdownText(item.text, inBubble: true) }
+                if !item.text.isEmpty { MarkdownText(item.text, verbatim: item.verbatim != nil, inBubble: true) }
                 Text("已停止").font(.dou(13.5)).foregroundStyle(Color.sub)
             }
         case .unfinished:

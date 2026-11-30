@@ -289,13 +289,13 @@ private struct Answer: View {
         case .running:
             VStack(alignment: .leading, spacing: 8) {
                 Thinking(item: item)
-                if !item.text.isEmpty { ReplyText(text: item.text, inBubble: true) }
+                if !item.text.isEmpty { ReplyText(text: item.text, verbatim: item.verbatim != nil, inBubble: true) }
             }
         case .done:
-            ReplyText(text: item.text.isEmpty ? "做完了。" : item.text, inBubble: true)
+            ReplyText(text: item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim != nil, inBubble: true)
         case .stopped:
             VStack(alignment: .leading, spacing: 6) {
-                if !item.text.isEmpty { ReplyText(text: item.text, inBubble: true) }
+                if !item.text.isEmpty { ReplyText(text: item.text, verbatim: item.verbatim != nil, inBubble: true) }
                 Text("已停止").douFont(13).foregroundStyle(.sub)
             }
         case .unfinished:

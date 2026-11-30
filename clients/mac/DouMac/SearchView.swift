@@ -205,9 +205,9 @@ private struct SearchResultRow: View {
 
             if !item.text.isEmpty {
                 if expanded || !isLongReply {
-                    ReplyText(text: item.text)
+                    ReplyText(text: item.text, verbatim: item.verbatim != nil)
                 } else {
-                    Text(Markdown.inlinePlain(item.text))
+                    Text(verbatim: item.verbatim ?? Markdown.inlinePlain(item.text))
                         .douFont(14.5)
                         .foregroundStyle(.sub)
                         .lineSpacing(4)

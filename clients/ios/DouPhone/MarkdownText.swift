@@ -8,17 +8,25 @@ import UIKit
 /// - 10pt list inset, 3.5pt dot, 12pt dot-to-text gap (matching ChatGPT's 32pt dot / 47pt text)
 /// - Headings tightly bound (6pt) to the content below
 struct MarkdownText: View {
-    private let blocks: [MarkdownBlock]
+    private let text: String
+    private let verbatim: Bool
     /// Inside a bubble the blocks sit closer and the bubble takes the text's own width, so a short reply stays short.
     private let tight: Bool
 
-    init(_ text: String, inBubble: Bool = false) {
-        blocks = Markdown.parse(text)
+    init(_ text: String, verbatim: Bool = false, inBubble: Bool = false) {
+        self.text = text
+        self.verbatim = verbatim
         tight = inBubble
     }
 
     var body: some View {
-        MarkdownBlocksView(blocks: blocks, tight: tight)
+        if verbatim {
+            Text(verbatim: text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: tight ? nil : .infinity, alignment: .leading)
+        } else {
+            MarkdownBlocksView(blocks: Markdown.parse(text), tight: tight)
+        }
     }
 }
 

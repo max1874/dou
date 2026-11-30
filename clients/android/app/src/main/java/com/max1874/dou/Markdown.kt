@@ -60,11 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** A reply's Markdown: paragraphs, headings, GFM tables, nested lists, blockquotes, fenced code and horizontal rules. */
+/** The Core marks text that must be read exactly as presented, such as an outgoing plain-text email. */
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier) {
-    val blocks = remember(text) { Block.parse(text) }
-    MarkdownBlocks(blocks, modifier)
+fun ReplyText(text: String, verbatim: Boolean) {
+    if (verbatim) {
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+    } else {
+        val blocks = remember(text) { Block.parse(text) }
+        MarkdownBlocks(blocks)
+    }
 }
 
 @Composable

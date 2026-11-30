@@ -36,7 +36,8 @@ function* postBodies(text: string, key: string, full: boolean, receiveId?: strin
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
 export type Attachment = { name: string; data: Buffer; source: { message: string; at?: number; quoted?: true } };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; ownerReplyAt?: number; previousReply?: string };
+type DeliveredReply = { text: string; version?: string; at: number };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; ownerReplyAt?: number; previousReply?: DeliveredReply };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -112,7 +113,7 @@ export class Feishu {
   readonly #user: string;
   readonly #reactions = new Map<string, Promise<string | undefined>>();
   readonly #ownerMessages = new Set<string>();
-  #previous?: { text: string; at: number };
+  #previous?: DeliveredReply;
   #sequence = 0;
   #posting = 0;
 
@@ -262,8 +263,8 @@ export class Feishu {
 
   // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, or
   // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later.
-  reply(to: string, text: string, key: string, full = false) {
-    return this.#post(text, key, full, to);
+  reply(to: string, text: string, key: string, full = false, version?: string) {
+    return this.#post(text, key, full, to, version);
   }
 
   // Starts a message to the user, under the same rules as a reply.
@@ -279,17 +280,17 @@ export class Feishu {
     this.#sequence++;
     if (!owner) return;
     this.#ownerMessages.add(id);
-    return previous && previous.at <= at ? previous.text : undefined;
+    return previous && previous.at <= at ? previous : undefined;
   }
 
-  async #post(text: string, key: string, full: boolean, to?: string) {
+  async #post(text: string, key: string, full: boolean, to?: string, version?: string) {
     const sequence = ++this.#sequence;
     this.#previous = undefined;
     const alone = this.#posting++ === 0;
     try {
       const refused = await this.#deliver(text, key, full, to);
       if (!refused && alone && sequence === this.#sequence && full && to && this.#ownerMessages.has(to)) {
-        this.#previous = { text, at: Date.now() };
+        this.#previous = { text, version, at: Date.now() };
       }
       return refused;
     } catch (error) {

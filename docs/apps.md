@@ -39,6 +39,7 @@ Some released apps identify a source card by its path and line. The `citations` 
 A citation records the path, line and exact quotation at the time of the answer. When someone opens it, the app looks for the quotation in the current note. It marks the line only if exactly one line contains those words, even if the line moved. If the wording changed, occurs on several lines, or the note cannot be opened, the reader shows the original quotation and explains why it could not locate one current line. Schedule entries still link directly to their numbered line.
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
+- When `verbatim` is a string, show and copy it literally. It contains the exact text supplied by the tool, including an email's addresses, links and blank lines. For older clients the same item's `text` encloses that text in a Markdown code block. Program-presented results arrive in a complete item and retain this distinction in history.
 - `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message that was sent or a warning about the schedule note (entrance `schedule`), or what Dou found wrong on its own, such as notes changed and not committed (entrance `schedule` too, until the apps have a label for it), or a job paused, resumed or deleted from an app (entrance `app`).
 - `entrance` is where it came from: `app`, `feishu`, `terminal` or `schedule`.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.

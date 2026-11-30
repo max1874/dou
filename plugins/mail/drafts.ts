@@ -2,17 +2,19 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailDraftResult } from "./gmail.ts";
-import type { LegacyReply } from "../../src/plugins.ts";
+import type { LegacyReply, PresentedReply } from "../../src/plugins.ts";
 
 type DraftState = "ready" | "review" | "sending" | "sent" | "cancelled" | "rejected" | "unknown";
 export type SavedDraft = Pick<MailDraftResult, "account" | "draftId" | "to" | "subject" | "body">
-  & Partial<MailDraftResult> & { savedAt: string; version?: string; state?: DraftState; messageId?: string; reason?: string };
+  & Partial<MailDraftResult> & { savedAt: string; version?: string; state?: DraftState; literalPreview?: true; messageId?: string; reason?: string };
+
+const question = "要发送这封邮件吗？你也可以稍后告诉我，或者取消。";
 
 export function preview(draft: MailDraftResult) {
   const headers = [`发件人：${draft.from}`, `收件人：${draft.to}`];
   if (draft.cc) headers.push(`抄送：${draft.cc}`);
   headers.push(`主题：${draft.subject}`);
-  return ["要发送这封邮件吗？你也可以稍后告诉我，或者取消。", headers.join("\n"), draft.body].join("\n\n");
+  return [question, headers.join("\n"), draft.body].join("\n\n");
 }
 
 export function decisionStatus(draft: SavedDraft) {
@@ -86,16 +88,21 @@ export class Drafts {
     return () => {
       const current = this.find(draft.account, draft.draftId);
       if (current?.version !== version || current.state !== "review") throw new Error("这封草稿已发生变化，请查看最新内容。");
-      this.put({ ...draft, savedAt: new Date().toISOString(), version, state: "ready" });
+      this.put({ ...draft, savedAt: new Date().toISOString(), version, state: "ready", literalPreview: true });
+      return version;
     };
   }
 
-  match(text: string, at: number, previous?: string, legacy?: LegacyReply) {
+  match(text: string, at: number, previous?: string, legacy?: LegacyReply, anchor?: PresentedReply) {
     const request = intent(text);
-    if (!request) return;
+    if (!request || (request.short && anchor?.earlier)) return;
     const all = this.all().filter(d => Date.parse(d.savedAt) <= at);
     if (!all.length) return;
     const pending = all.filter(d => !decisionStatus(d));
+    const shown = anchor?.version && all.find(d => d.version === anchor.version);
+    // A screen can outlive a revision or the upgrade from Markdown previews.
+    // Its words may identify the email, but only its published version can authorize it.
+    const stale = anchor?.version ? !shown : anchor?.text.startsWith(question + "\n\n发件人：") || (anchor?.earlier && !anchor.text);
     const adjacent = previous ?? (request.short ? legacy?.preview : undefined);
     const exact = pending.filter(d => d.state === "ready" && adjacent === preview(d as MailDraftResult));
     const receipt = previous && all.findLast(d => decisionStatus(d) === previous);
@@ -104,11 +111,14 @@ export class Drafts {
       const target = request.target.toLowerCase();
       choices = all.filter(d => [d.subject, d.to, d.version?.slice(0, 8)].some(s => s?.toLowerCase() === target));
       if (!choices.length) return;
+    } else if (shown) {
+      choices = [shown];
     } else if (receipt && !request.short) {
       choices = [receipt];
-    } else if (exact.length || request.short) {
-      if (!exact.length) return;
+    } else if (exact.length) {
       choices = exact;
+    } else if (request.short && (!stale || !pending.length)) {
+      return;
     } else {
       choices = pending.length ? pending : all.slice(-1);
     }
@@ -126,7 +136,7 @@ export class Drafts {
     }
     // Someone can answer while the model is still preparing the preview. Queue a review in
     // that case: finishing the preview later must never turn that earlier message into consent.
-    const action = needsVersion ? "review-draft" : request.verb === "cancel" ? "cancel-draft"
+    const action = needsVersion || (stale && !request.version && !decisionStatus(d)) ? "review-draft" : request.verb === "cancel" ? "cancel-draft"
       : !decisionStatus(d) && d.state !== "ready" ? "review-draft" : "send-draft";
     return { action, ...(action === "send-draft" ? { receipt: "draft-receipt" } : {}), args: {
       account: d.account, "draft-id": d.draftId, version: d.version ?? d.savedAt,

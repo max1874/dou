@@ -97,7 +97,7 @@ fun ItemView(
         item.entrance == Item.Entrance.SCHEDULE -> {
             val scheduled = Scheduled(item, jobs)
             if (item.kind == Item.Kind.NOTICE) {
-                DouSays(scheduled.caption) { Bubble(copy = scheduled.text) { Markdown(scheduled.text) } }
+                DouSays(scheduled.caption) { Bubble(copy = scheduled.text) { ReplyText(scheduled.text, item.verbatim) } }
             } else {
                 DouSays(scheduled.caption ?: scheduled.name, item.scheduleInstruction) { Answer(item, undo, open, retry) }
             }
@@ -326,11 +326,11 @@ private fun Reply(item: Item, status: Item.Status, retry: (Item, failed: () -> U
         Item.Status.QUEUED -> Text("排着队，前面的做完就做", style = quiet, color = Dou.colors.sub)
         Item.Status.RUNNING -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Thinking(item)
-            if (item.text.isNotEmpty()) Markdown(item.text)
+            if (item.text.isNotEmpty()) ReplyText(item.text, item.verbatim)
         }
-        Item.Status.DONE -> Markdown(item.text.ifEmpty { "做完了。" })
+        Item.Status.DONE -> ReplyText(item.text.ifEmpty { "做完了。" }, item.verbatim)
         Item.Status.STOPPED -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (item.text.isNotEmpty()) Markdown(item.text)
+            if (item.text.isNotEmpty()) ReplyText(item.text, item.verbatim)
             Text("已停止", style = quiet, color = Dou.colors.sub)
         }
         Item.Status.UNFINISHED -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -13,7 +13,7 @@ export type Said = {
   // The task's own words and evidence for the apps. The transcript above also tells the model
   // what happened (stopped, changes committed, etc.). Older records contain only the transcript.
   task?: {
-    id: number; status: string; prompt: string; text: string; background: boolean;
+    id: number; status: string; prompt: string; text: string; background: boolean; presented?: boolean;
     citations: { path: string; line: number; quote: string }[];
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
@@ -145,6 +145,7 @@ export class Memory {
       const stored = rows.find(row => row.task?.id === said.task.id)?.task;
       if (stored) {
         if (stored.status === said.task.status && stored.commit === said.task.commit && stored.revision === said.task.revision &&
+            stored.presented === said.task.presented &&
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
         return this.keep(said);
       }

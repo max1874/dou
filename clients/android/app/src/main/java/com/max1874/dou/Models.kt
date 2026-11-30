@@ -20,6 +20,8 @@ data class Item(
     val status: Status,
     /** The reply so far, or the reason it did not finish. */
     val text: String,
+    /** The full wording the person is asked to review, including literal Markdown characters. */
+    val verbatim: Boolean,
     val steps: List<Step>,
     val citations: List<Citation>,
     /** The web pages the answer cites. */
@@ -82,7 +84,8 @@ data class Item(
             status = json.getString("status").let { label ->
                 Status.entries.firstOrNull { it.label == label } ?: throw JSONException("unknown status $label")
             },
-            text = json.getString("text"),
+            text = json.opt("verbatim") as? String ?: json.getString("text"),
+            verbatim = json.opt("verbatim") is String,
             steps = json.getJSONArray("steps").objects { Step(it.getString("name"), it.getString("subject")) },
             citations = (json.optJSONArray("sourceExcerpts") ?: json.getJSONArray("citations")).objects {
                 Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))

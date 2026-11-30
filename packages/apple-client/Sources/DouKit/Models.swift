@@ -21,6 +21,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var status: Status
     /// The reply so far, or the reason it did not finish.
     public var text: String
+    /// Exact tool output supplied alongside the Markdown fallback for older apps.
+    public private(set) var verbatim: String?
     public var steps: [Step]
     public var citations: [Citation]
     /// The web pages the answer cites.
@@ -58,7 +60,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
+        case id, task, kind, entrance, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
     }
 
     private enum ExcerptKeys: String, CodingKey { case sourceExcerpts }
@@ -73,7 +75,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         at = try c.decode(Date.self, forKey: .at)
         prompt = try c.decode(String.self, forKey: .prompt)
         status = try c.decode(Status.self, forKey: .status)
-        text = try c.decode(String.self, forKey: .text)
+        verbatim = try c.decodeIfPresent(String.self, forKey: .verbatim)
+        text = try verbatim ?? c.decode(String.self, forKey: .text)
         steps = try c.decodeIfPresent([Step].self, forKey: .steps) ?? []
         let excerpts = try decoder.container(keyedBy: ExcerptKeys.self)
         citations = try excerpts.decodeIfPresent([Citation].self, forKey: .sourceExcerpts)

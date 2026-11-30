@@ -4,7 +4,7 @@ import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import { changeRevision, dayOf, displayCommit, type Memory, type SavedTurn } from "./memory.ts";
-import type { LegacyReply, PluginHost, PluginReply } from "./plugins.ts";
+import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { Store, Topic } from "./state.ts";
@@ -136,6 +136,7 @@ export type Task = {
   // A plugin bound this reply to a particular proposal when the owner's message arrived.
   pluginReply?: PluginReply;
   presented?: boolean;
+  proposalVersion?: string;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
   // Set once the task has left the conversation, by the threshold, by the user, or by a restart.
   background: boolean;
@@ -183,13 +184,13 @@ export type Events = {
   finished(task: Task): void;
 };
 
-export type OwnerReply = { text: string; at: number; previous?: string; legacy?: LegacyReply };
+export type OwnerReply = { text: string; at: number; previous?: PresentedReply; legacy?: LegacyReply };
 
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
 // after which a task in the conversation moves to the background.
 type Running = {
   controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean;
-  presentations?: { text: string; onPresent?: () => void }[];
+  presentations?: { text: string; onPresent?: () => string | void }[];
 };
 
 // Where a task was asked: a terminal (no origin), an app, the schedule ("s-" and the job's key), or a Feishu message (its ID).
@@ -212,6 +213,7 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 function saidTask(task: Task, reply = told(task)) {
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
+      ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
 }
@@ -345,8 +347,9 @@ export class Agent {
     // Two tasks at once on the same notes recorded one photo twice and kept their changes out of git (2026-11-23 to 11-26).
     const current = this.#foreground;
     const mine = entrance({ origin }) !== "schedule";
+    const anchor = ownerReply?.previous;
     const pluginReply = ownerReply && !quote && !images.length && !files.length
-      ? this.#plugins?.matchReply(ownerReply.text, ownerReply.at, ownerReply.previous, ownerReply.legacy) : undefined;
+      ? this.#plugins?.matchReply(ownerReply.text, ownerReply.at, anchor?.earlier ? undefined : anchor?.text, ownerReply.legacy, anchor) : undefined;
     if (current && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations && mine &&
         entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
@@ -564,6 +567,7 @@ export class Agent {
     task.step = 0;
     task.result = "";
     delete task.presented;
+    delete task.proposalVersion;
     task.steps = [];
     task.events = [];
     task.sources = [];
@@ -632,7 +636,8 @@ export class Agent {
       const presentations = task.pluginReply && failure ? [] : running.presentations ?? [];
       for (const part of presentations) {
         try {
-          part.onPresent?.();
+          const version = part.onPresent?.();
+          if (version && presentations.length === 1 && !failure) task.proposalVersion = version;
           parts.push(part.text);
         } catch (error) {
           if (error instanceof StateError) throw error;

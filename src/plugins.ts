@@ -18,19 +18,21 @@ export type ConfigSchema = {
   properties: Record<string, ConfigField>;
 };
 
+export type PresentedReply = { text: string; version?: string; earlier?: boolean };
+
 export type PluginActionContext = {
   taskId: number;
   requestedAt(part?: unknown): number;
   topic?: string;
   signal: AbortSignal;
   confirmedReply?: true;
-  present(text: string, onPresent?: () => void): void;
+  present(text: string, onPresent?: () => string | void): void;
   recordSideEffect(summary: string): void;
 };
 
 type ReplyAction = { action: string; args: Record<string, unknown>; receipt?: string };
 export type LegacyReply = { preview?: string };
-type ReplyMatcher = (text: string, at: number, previousReply?: string, legacy?: LegacyReply) => ReplyAction | undefined;
+type ReplyMatcher = (text: string, at: number, previousReply?: string, legacy?: LegacyReply, anchor?: PresentedReply) => ReplyAction | undefined;
 export type PluginReply = ReplyAction & { plugin: string };
 
 export type PluginActionSpec = {

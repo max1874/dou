@@ -57,7 +57,7 @@ const ended = (task: Task) => task.status !== "进行中" && task.status !== "�
 const retryable = (task: Task) => task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length &&
   !task.images?.length && !task.files?.length && !task.quote && entrance(task) !== "schedule";
 const presented = (task?: Task) => task?.presented &&
-  (task.status === "已完成" || (task.pluginReply && task.status === "未完成")) ? task.result : undefined;
+  (task.status === "已完成" || (task.pluginReply && task.status === "未完成")) ? { text: task.result, version: task.proposalVersion } : undefined;
 // Whether a task answers this Feishu message: the one it began with, or one said before Dou had done anything.
 const answers = (task: Task, id: string) => task.origin === id || Boolean(task.joined?.includes(id));
 
@@ -92,8 +92,19 @@ function appCitations(excerpts: Task["citations"]) {
 // One entry of the conversation as the apps show it (docs/apps.md).
 const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
   .map(({ name, size }) => ({ name, size }));
+
+// Older apps always render text as Markdown. A fence longer than any in the
+// proposal keeps even a literal code sample inside the preview on those apps.
+function appText(text: string, presented?: boolean): { text: string; verbatim?: string } {
+  if (!presented) return { text };
+  let length = 3;
+  for (const match of text.matchAll(/`{3,}/gu)) length = Math.max(length, match[0].length + 1);
+  const fence = "`".repeat(length);
+  return { text: `${fence}\n${text}\n${fence}`, verbatim: text };
+}
+
 const item = (task: Task) => ({
-  id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, text: task.result,
+  id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, ...appText(task.result, task.presented),
   entrance: entrance(task),
   topic: task.topic ?? null,
   steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
@@ -103,7 +114,7 @@ const item = (task: Task) => ({
   retryable: retryable(task),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
-  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", text, entrance, topic: topic ?? null,
+  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", ...appText(text), entrance, topic: topic ?? null,
   steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [],
   links: [], quote: null,
 });
@@ -117,7 +128,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   const entrance = isScheduledNotice || isScheduledTask ? "schedule" : isAppNotice ? "app" : (entry.entrance ?? "feishu");
   return {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
-    status: task?.status ?? "已完成", text: task?.text ?? entry.reply, entrance, topic: entry.topic ?? null,
+    status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented), entrance, topic: entry.topic ?? null,
     steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
     events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
@@ -224,7 +235,9 @@ export async function serve(location: Location) {
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
       if (!task.background) broadcast({ type: "text", text }, task.presented ? task : undefined);
-      if (!isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
+      // The very next item carries a complete literal presentation. A raw delta
+      // would briefly show a different recipient before that item arrived.
+      if (!task.presented && !isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
     },
     step: (task, { name, subject }) => {
       if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${[name, subject].filter(Boolean).join(" ")}\n` });
@@ -288,7 +301,7 @@ export async function serve(location: Location) {
       const key = "r-" + task.origin;
       const silent = isSilentScheduled(task);
       (task.status === "已停止" || silent ? Promise.resolve()
-        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented))
+        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented, task.proposalVersion))
         .then(refused => {
           agent.deliver([task]);
           for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
@@ -632,7 +645,8 @@ export async function serve(location: Location) {
         const archived = memory.entries(day).map(archivedItem).filter(entry =>
           entry.task !== null ? !liveIds.has(entry.id) : !live.some(cur =>
             Math.abs(cur.at - entry.at) < 3000 &&
-            (cur.prompt === entry.prompt || cur.text === entry.text || (cur.text.length > 0 && entry.text.startsWith(cur.text.slice(0, 40))))
+            (cur.prompt === entry.prompt || cur.verbatim === entry.text || cur.text === entry.text ||
+              (cur.text.length > 0 && entry.text.startsWith((cur.verbatim ?? cur.text).slice(0, 40))))
           )
         );
         const daySet = new Set<string>(memory.days());
@@ -642,7 +656,7 @@ export async function serve(location: Location) {
         let merged = [...archived, ...live]
           .filter(cur => !day || (cur.at > 0 && dayOf(cur.at) === day))
           .filter(cur => topic === undefined ? true : (topic === "" ? cur.topic === null : cur.topic === topic))
-          .filter(cur => words.every(word => `${cur.prompt}\n${cur.text}`.toLowerCase().includes(word) ||
+          .filter(cur => words.every(word => `${cur.prompt}\n${cur.verbatim ?? cur.text}`.toLowerCase().includes(word) ||
             cur.files.some(file => file.name.toLowerCase().includes(word))))
           .sort((left, right) => left.at - right.at);
         const total = merged.length;
@@ -658,13 +672,22 @@ export async function serve(location: Location) {
         const at = Date.now();
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        const last = agent.list().findLast(task => (!topic || task.topic === topic) && !isHiddenFromApps(task));
+        const visible = agent.list().filter(task => (!topic || task.topic === topic) && !isHiddenFromApps(task));
+        const last = visible.at(-1);
         const proposal = presented(last);
         const notice = !topic && store.value.notices.at(-1);
         const candidate = last && last.at <= at && (!notice || notice.at < last.at) ? proposal : undefined;
+        let previous: OwnerReply["previous"] = last && after === "t" + last.id ? candidate : undefined;
+        // A newer item in the main feed can overtake a screen in another entrance.
+        // Keep the screen's actual anchor for explicit references to that draft.
+        // An archived anchor may no longer have a recorded presentation version.
+        if (!previous && after && /^(?:t\d+$|m-)/u.test(after)) {
+          const seen = visible.find(task => "t" + task.id === after);
+          if (!seen || seen.presented) previous = { text: seen?.result ?? "", version: seen?.proposalVersion, earlier: true };
+        }
         return { task: agent.send(text.trim(), app, saved, undefined, topic, kept, {
-          text: text.trim(), at, previous: last && after === "t" + last.id ? candidate : undefined,
-          legacy: after === undefined ? { preview: candidate } : undefined,
+          text: text.trim(), at, previous,
+          legacy: after === undefined ? { preview: candidate?.text } : undefined,
         }).id };
       },
       image: async name => ({ url: await images.url(name) }),

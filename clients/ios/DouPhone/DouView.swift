@@ -214,7 +214,7 @@ extension Item {
     /// What came of it: what the change did, else the notes it changed, else the first line of the reply.
     fileprivate var outcome: String {
         events.first
-            ?? (changes.isEmpty ? Markdown.plainSummary(text).firstLine ?? "" : "改了 " + changes.map(\.noteName).joined(separator: "、"))
+            ?? (changes.isEmpty ? (verbatim ?? Markdown.plainSummary(text)).firstLine ?? "" : "改了 " + changes.map(\.noteName).joined(separator: "、"))
     }
 
     fileprivate var icon: String {

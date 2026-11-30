@@ -7,15 +7,22 @@ import SwiftUI
 struct ReplyText: View {
     @Environment(\.douScale) private var scale
     let text: String
+    var verbatim = false
     /// Inside a bubble the text is set tighter and the bubble takes the text's own width, so a short reply stays short.
     var inBubble = false
 
     var body: some View {
-        MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale, tight: inBubble)
-            .font(.system(size: round((inBubble ? 14 : 15.5) * scale * 2) / 2))
-            .lineSpacing(round((inBubble ? 3 : 5.5) * scale * 2) / 2)
-            .textSelection(.enabled)
-            .frame(maxWidth: inBubble ? nil : .infinity, alignment: .leading)
+        Group {
+            if verbatim {
+                Text(verbatim: text)
+            } else {
+                MarkdownBlocksView(blocks: Markdown.parse(text), scale: scale, tight: inBubble)
+            }
+        }
+        .font(.system(size: round((inBubble ? 14 : 15.5) * scale * 2) / 2))
+        .lineSpacing(round((inBubble ? 3 : 5.5) * scale * 2) / 2)
+        .textSelection(.enabled)
+        .frame(maxWidth: inBubble ? nil : .infinity, alignment: .leading)
     }
 }
 

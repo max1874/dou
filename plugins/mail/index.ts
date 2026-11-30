@@ -274,9 +274,13 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       const status = decisionStatus(d);
       if (status) { call.present(status); return status; }
       if (d.state === "ready" && d.from && d.cc !== undefined) {
+        // The older apps could hide characters even in a recipient address. Present
+        // the saved contents again under a new version before accepting a send.
+        if (!d.literalPreview) return show(d as MailDraftResult, call);
         call.present(preview(d as MailDraftResult), () => {
           const current = drafts.find(d.account, d.draftId);
           if (current?.version !== d.version || current?.state !== "ready") throw new Error("草稿已变更，请查看最新内容。");
+          return d.version;
         });
         return d;
       }
@@ -348,7 +352,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
             return message;
           }
           const driver = resolveAccount(draft.account);
-          if (draft.state !== "ready" || !draft.from || draft.cc === undefined) return review(draft, driver, call);
+          if (!draft.literalPreview || draft.state !== "ready" || !draft.from || draft.cc === undefined) return review(draft, driver, call);
           call.signal.throwIfAborted();
           drafts.put({ ...draft, state: "sending" });
           call.recordSideEffect("从 " + driver.account.email + " 发送「" + draft.subject + "」");

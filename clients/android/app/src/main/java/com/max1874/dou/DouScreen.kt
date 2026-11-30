@@ -179,7 +179,7 @@ private fun Item.title(jobs: List<Schedule.Job>) =
 private fun TodayRow(item: Item, jobs: List<Schedule.Job>, open: () -> Unit) {
     val detail = item.events.firstOrNull()
         ?: item.changes.takeIf { it.isNotEmpty() }?.let { paths -> "改了 " + paths.joinToString("、") { it.noteName } }
-        ?: plainLine(item.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
+        ?: item.text.lineSequence().firstOrNull { it.isNotBlank() }?.let { if (item.verbatim) it else plainLine(it) }.orEmpty()
     val icon = when {
         item.changes.isNotEmpty() -> painterResource(R.drawable.ic_doc)
         item.events.isNotEmpty() -> painterResource(R.drawable.ic_schedule)
