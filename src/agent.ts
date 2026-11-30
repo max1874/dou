@@ -185,6 +185,13 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
   return entrance(task) === "schedule" && task.status === "已完成" && /^`?NO_ALERT`?\b/u.test(task.result.trim());
 }
 
+// Archive under the original message's Beijing day, including work that finishes after midnight.
+function saidTask(task: Task, reply = told(task)) {
+  return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
+    task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
+      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit } };
+}
+
 export class Agent {
   readonly #workspace: Workspace;
   readonly #harnesses: HarnessRegistry;
@@ -230,9 +237,13 @@ export class Agent {
     const history = store.value.history;
     for (const turn of history) turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
     if (memory.empty) {
-      const said = [...ended.map(task => ({ at: task.at, prompt: asked(task), reply: told(task) })),
-        ...history.filter(turn => turn.at && !ended.some(task => asked(task) === turn.prompt)).map(({ at, prompt, reply }) => ({ at: at!, prompt, reply }))];
-      for (const turn of said.filter(turn => turn.at).sort((a, b) => a.at - b.at)) memory.keep(turn);
+      for (const task of ended) if (task.at && !isSilentScheduled(task)) memory.keep(saidTask(task));
+      for (const turn of history) {
+        if (!turn.at || !turn.reply || turn.reply === moving) continue;
+        if (ended.some(task => task.id === turn.task || (task.at === turn.at && asked(task) === turn.prompt) ||
+            (task.background && turn.prompt === `（后台那件事结束了：${briefPrompt(task.prompt)}）` && turn.reply === told(task)))) continue;
+        memory.keep({ at: turn.at, prompt: turn.prompt, reply: turn.reply, topic: turn.topic });
+      }
     }
   }
 
@@ -306,14 +317,11 @@ export class Agent {
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
       return this.#join(current, asked({ prompt, quote }), origin, images, files);
     }
-    const bucket = this.#tasks.filter(task => (task.topic ?? "") === (cleanTopic ?? ""));
-    const ended = this.#tasks.findIndex(task => (task.topic ?? "") === (cleanTopic ?? "") && task.status !== "排队中" && task.status !== "进行中");
-    const evicted = bucket.length >= maxRecent && ended >= 0 && this.#tasks.splice(ended, 1)[0];
     const task: Task = { id: ++this.#store.value.nextID, at: Date.now(), prompt, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
       ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
-    if (evicted) this.#pruneImages();
+    this.#trimRecent(cleanTopic);
     this.#store.save();
     this.#events.changed(task);
     // Dou's own scheduled work never holds up what Max says.
@@ -382,7 +390,10 @@ export class Agent {
     if (!task) return false;
     const waiting = task.status === "排队中";
     task.status = "已停止";
-    if (waiting) task.delivered = true;
+    if (waiting) {
+      task.delivered = true;
+      this.#memory.keep(saidTask(task));
+    }
     this.#store.save();
     this.#events.changed(task);
     this.#running.get(id)?.controller.abort();
@@ -397,10 +408,12 @@ export class Agent {
     const task = this.#tasks.find(task => task.id === id);
     const revision = task?.revision;
     if (!task || !revision || task.status === "进行中" || task.status === "排队中") throw new Error("这件事没有能撤销的改动");
+    const previous = saidTask(task);
     task.revision = undefined;
     try {
       const done = await this.#workspace.revert(revision);
       task.commit = committed("已撤销，提交", done);
+      this.#memory.preserve(saidTask(task), previous);
     } catch (error) {
       task.revision = revision;
       throw error;
@@ -414,7 +427,21 @@ export class Agent {
   deliver(tasks: readonly Task[]) {
     if (!tasks.length) return;
     for (const task of tasks) task.delivered = true;
+    for (const topic of new Set(tasks.map(task => task.topic))) this.#trimRecent(topic);
     this.#store.save();
+  }
+
+  // An offline entrance still owns its pending delivery, however many newer messages have arrived.
+  #trimRecent(topic?: string) {
+    const older = this.#tasks.filter(task => task.topic === topic).slice(0, -maxRecent);
+    const evicted = new Set<Task>();
+    for (const task of older) {
+      if (this.#running.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
+      if (isSilentScheduled(task) || (task.delivered && this.#memory.preserve(saidTask(task)))) evicted.add(task);
+    }
+    if (!evicted.size) return;
+    this.#store.value.tasks = this.#tasks.filter(task => !evicted.has(task));
+    this.#pruneImages();
   }
 
   async resume() {
@@ -795,17 +822,16 @@ export class Agent {
     }
     if (task.status === "未完成" && turn) delete turn.images;
     const reply = told(task);
+    this.#memory.keep(saidTask(task, reply));
     const history = this.#store.value.history;
     if (turn && (!turn.reply || (turn.reply === moving && history.at(-1) === turn))) {
-      this.#answer(turn, reply);
+      turn.reply = reply;
+      turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
+      this.#trim(turn.topic ?? "");
     } else if (turn) {
-      // Interleaved turn: keep a compact pointer in the model's sliding window (full prompt is already in `turn`),
-      // and archive one clean full-prompt turn in long-term memory (since `moving` was never archived).
-      const at = Date.now();
-      this.#memory.keep({ at, prompt: turn.prompt, reply, ...task.topic ? { topic: task.topic } : {} });
-      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at, ...task.topic ? { topic: task.topic } : {} });
+      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic });
     } else {
-      this.#history({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
+      this.#pushHistory({ prompt: asked(task), reply, at: task.at, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
         ...task.files ? { files: task.files } : {} });
     }
   }
@@ -827,13 +853,6 @@ export class Agent {
   #markMoving(turn: Turn) {
     turn.reply = moving;
     turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(moving);
-    this.#trim(turn.topic ?? "");
-  }
-
-  #answer(turn: Turn, reply: string) {
-    turn.reply = reply;
-    turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
-    this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply, ...turn.topic ? { topic: turn.topic } : {} });
     this.#trim(turn.topic ?? "");
   }
 

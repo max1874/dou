@@ -94,17 +94,18 @@ const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["noti
   links: [], quote: null,
 });
 const archivedItem = (entry: Said & { id: string }) => {
-  // What Dou found on its own is shown as its scheduled messages are: a message it started.
-  const isScheduledNotice = entry.prompt.startsWith("（定时任务") || entry.prompt === selfCheck;
-  const isAppNotice = entry.prompt === "（在 app 里改了定时任务）";
-  const isScheduledTask = !isScheduledNotice && entry.prompt.startsWith("定时任务");
+  const task = entry.task;
+  // Notices and legacy transcripts carried only words. Tasks now carry their actual entrance and outcome.
+  const isScheduledNotice = !task && (entry.prompt.startsWith("（定时任务") || entry.prompt === selfCheck);
+  const isAppNotice = !task && entry.prompt === "（在 app 里改了定时任务）";
+  const isScheduledTask = !task && !isScheduledNotice && entry.prompt.startsWith("定时任务");
   const kind = isScheduledNotice || isAppNotice ? "notice" : "task";
   const entrance = isScheduledNotice || isScheduledTask ? "schedule" : isAppNotice ? "app" : (entry.entrance ?? "feishu");
   return {
-    id: entry.id, task: null, kind, at: entry.at, prompt: kind === "notice" ? "" : entry.prompt,
-    status: "已完成", text: entry.reply, entrance, topic: entry.topic ?? null,
-    steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [],
-    links: [], quote: null,
+    id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
+    status: task?.status ?? "已完成", text: task?.text ?? entry.reply, entrance, topic: entry.topic ?? null,
+    steps: [], citations: task?.citations ?? [], changes: task?.changes ?? [], commit: task?.commit ?? "", background: task?.background ?? false,
+    events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };
 
@@ -536,8 +537,9 @@ export async function serve(location: Location) {
           ...agent.list().filter(task => !isHiddenFromApps(task)).map(item),
           ...store.value.notices.map(noticeItem),
         ];
+        const liveIds = new Set(live.map(cur => cur.id));
         const archived = memory.entries(day).map(archivedItem).filter(entry =>
-          !live.some(cur =>
+          entry.task !== null ? !liveIds.has(entry.id) : !live.some(cur =>
             Math.abs(cur.at - entry.at) < 3000 &&
             (cur.prompt === entry.prompt || cur.text === entry.text || (cur.text.length > 0 && entry.text.startsWith(cur.text.slice(0, 40))))
           )
