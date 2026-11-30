@@ -175,6 +175,12 @@ public struct DouClient: Sendable {
         try await call("GET", "/v1/plugins/mail/accounts")
     }
 
+    func mailWatch(topic: String, before: String? = nil) async throws -> MailWatch {
+        var query = [URLQueryItem(name: "topic", value: topic)]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await call("GET", "/v1/plugins/mail/watch", query: query)
+    }
+
     /// Import only the two desktop client fields, and only into the Core on this Mac.
     public func importGmailClient(_ data: Data) async throws {
         guard !relayed, let host = account.address?.host,

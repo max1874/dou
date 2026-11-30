@@ -52,6 +52,12 @@ struct DouView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
+                NavigationLink {
+                    MailWatchView()
+                } label: {
+                    Label("新邮件提醒", systemImage: "envelope").font(.dou(15, .medium))
+                        .frame(minHeight: 44)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)

@@ -29,6 +29,8 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
 
     /** Oldest first, as the service sends them. */
     val items = mutableStateListOf<Item>()
+    var topics by mutableStateOf(emptyList<Topic>())
+        private set
 
     /** The scheduled jobs, read on connecting and kept current by the stream. */
     var schedule by mutableStateOf<Schedule?>(null)
@@ -85,6 +87,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         pause()
         account = null
         items.clear()
+        topics = emptyList()
         schedule = null
         connection = Connection.Connecting
     }
@@ -113,6 +116,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                             schedule = client.schedule()
                             items.clear()
                             items.addAll(snapshot.items)
+                            topics = snapshot.topics
                             older = null
                             exhausted = false
                             feishu = snapshot.feishu
@@ -159,8 +163,15 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                 if (index >= 0) items[index] = items[index].let { it.copy(text = it.text + event.text) }
             }
             is Event.Jobs -> schedule = event.schedule
+            is Event.Topics -> topics = event.topics
             is Event.Removed -> items.removeAll { it.id == event.id }
         }
+    }
+
+    suspend fun createTopic(name: String): Topic {
+        val topic = (client ?: throw DouError("还没连上 Dou。")).createTopic(name)
+        if (topics.none { it.id == topic.id }) topics = topics + topic
+        return topic
     }
 
     suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()) {

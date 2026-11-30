@@ -120,10 +120,35 @@ data class WebLink(val url: String, val title: String) {
     val site get() = runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
 }
 
-data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item>) {
+data class Topic(val id: String, val name: String) {
     companion object {
-        fun from(json: JSONObject) =
-            Snapshot(json.getBoolean("feishu"), json.getString("model"), json.getJSONArray("items").objects(Item::from))
+        fun from(json: JSONObject) = Topic(json.getString("id"), json.getString("name"))
+    }
+}
+
+data class MailAccount(val alias: String, val email: String, val authorized: Boolean)
+
+data class MailWatch(val subscriptions: List<Subscription>, val messages: List<Message>, val next: String?) {
+    data class Subscription(val account: String, val email: String, val active: Boolean, val status: String)
+    data class Message(val id: String, val from: String, val subject: String, val at: String)
+
+    companion object {
+        fun from(json: JSONObject) = MailWatch(
+            json.getJSONArray("subscriptions").objects {
+                Subscription(it.getString("account"), it.optString("email"), it.getBoolean("active"), it.optString("status"))
+            },
+            json.getJSONArray("messages").objects { Message(it.getString("id"), it.getString("from"), it.getString("subject"), it.getString("at")) },
+            json.optString("next").takeIf { it.isNotEmpty() },
+        )
+    }
+}
+
+data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item>, val topics: List<Topic>) {
+    companion object {
+        fun from(json: JSONObject) = Snapshot(
+            json.getBoolean("feishu"), json.getString("model"), json.getJSONArray("items").objects(Item::from),
+            json.optJSONArray("topics")?.objects(Topic::from).orEmpty(),
+        )
     }
 }
 
@@ -210,6 +235,8 @@ sealed interface Event {
     /** The scheduled jobs, whole, whenever they may have changed. */
     data class Jobs(val schedule: Schedule) : Event
 
+    data class Topics(val topics: List<Topic>) : Event
+
     /** An item that is gone, such as a silent check that found nothing to say. */
     data class Removed(val id: String) : Event
 }
@@ -220,6 +247,6 @@ class DouError(message: String, val unpaired: Boolean = false) : Exception(messa
 private inline fun <reified E : Enum<E>> named(name: String): E =
     enumValues<E>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw JSONException("unknown value $name")
 
-private fun <T> JSONArray.objects(transform: (JSONObject) -> T) = List(length()) { transform(getJSONObject(it)) }
+internal fun <T> JSONArray.objects(transform: (JSONObject) -> T) = List(length()) { transform(getJSONObject(it)) }
 
 private fun JSONArray.strings() = List(length()) { getString(it) }

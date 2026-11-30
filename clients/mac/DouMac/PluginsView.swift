@@ -41,6 +41,8 @@ struct PluginsView: View {
 }
 
 private struct PluginCard: View {
+    @Environment(Model.self) private var model
+    @State private var showingMailWatch = false
     let plugin: PluginInfo
     let mailAccounts: [MailAccountInfo]
 
@@ -112,7 +114,26 @@ private struct PluginCard: View {
             }
 
             if plugin.name == "mail" && plugin.status == "active" {
-                ConnectGmail().padding(.leading, 48)
+                VStack(alignment: .leading, spacing: 10) {
+                    Button("新邮件提醒…") { showingMailWatch = true }
+                        .buttonStyle(.coss(.secondary, size: .sm))
+                    ConnectGmail()
+                }
+                .padding(.leading, 48)
+                .sheet(isPresented: $showingMailWatch) {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("新邮件提醒").font(.title3.bold())
+                            Spacer()
+                            Button("完成") { showingMailWatch = false }.keyboardShortcut(.cancelAction)
+                        }
+                        .padding(20)
+                        Divider()
+                        MailWatchView()
+                    }
+                    .environment(model.conversation)
+                    .frame(width: 510, height: 580)
+                }
             }
         }
         .padding(16)

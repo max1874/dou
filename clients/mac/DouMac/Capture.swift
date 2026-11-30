@@ -120,6 +120,7 @@ private struct CaptureModifier: ViewModifier {
         // The conversation settles at its end and its pictures load before anything in it is clicked.
         if environment["DOU_CAPTURE_CLICK"] != nil { try? await Task.sleep(for: .seconds(1.5)) }
         for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
+            let window = window.attachedSheet ?? window
             if point.hasPrefix("text=") {
                 if let editor = window.firstResponder as? NSTextView {
                     editor.insertText(String(point.dropFirst(5)), replacementRange: editor.selectedRange())
@@ -162,7 +163,15 @@ private struct CaptureModifier: ViewModifier {
         }
         guard Capture.mode != "stay" else { return }
         window.alphaValue = 1
+        window.attachedSheet?.alphaValue = 1
         try? await Task.sleep(for: .milliseconds(100))
+        if let path = environment["DOU_CAPTURE_CONTENT"], let view = (window.attachedSheet ?? window).contentView {
+            view.displayIfNeeded()
+            if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
         print("ready \(window.windowNumber)")
         fflush(stdout)
         if let play = environment["DOU_CAPTURE_PLAY"] { await self.play(play, in: window) }

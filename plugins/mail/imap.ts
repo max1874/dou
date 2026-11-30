@@ -11,7 +11,7 @@ import {
   parseMimeMessage,
   wrapUntrustedEmail,
 } from "./sanitize.ts";
-import type { MailDetail, MailDraftResult, MailSummary } from "./gmail.ts";
+import type { InboxChanges, MailDetail, MailDraftResult, MailSummary } from "./gmail.ts";
 
 export type ImapAccountConfig = {
   alias: string;
@@ -66,15 +66,15 @@ class ImapClient {
     });
   }
 
-  static async connect(host: string, port: number, useTls: boolean, timeoutMs = 20_000): Promise<ImapClient> {
+  static async connect(host: string, port: number, useTls: boolean, signal?: AbortSignal): Promise<ImapClient> {
     if (!useTls && host !== "127.0.0.1" && host !== "localhost") {
       throw new Error("Plaintext IMAP is only permitted on localhost");
     }
     const socket = await new Promise<Socket>((resolve, reject) => {
-      const timer = setTimeout(() => { s.destroy(); reject(new Error(`IMAP connect timeout (${host}:${port})`)); }, timeoutMs);
+      const timer = setTimeout(() => { s.destroy(); reject(new Error(`IMAP connect timeout (${host}:${port})`)); }, 20_000);
       const s = useTls
-        ? tlsConnect({ host, port, servername: host }, () => { clearTimeout(timer); resolve(s); })
-        : tcpConnect({ host, port }, () => { clearTimeout(timer); resolve(s); });
+        ? tlsConnect({ host, port, servername: host, signal }, () => { clearTimeout(timer); resolve(s); })
+        : tcpConnect({ host, port, signal }, () => { clearTimeout(timer); resolve(s); });
       s.once("error", err => { clearTimeout(timer); reject(err); });
     });
     const client = new ImapClient(socket);
@@ -262,6 +262,35 @@ function parseSearchUids(lines: string[]): number[] {
   return uids;
 }
 
+async function examineInbox(client: ImapClient) {
+  const { lines } = await client.command("EXAMINE INBOX");
+  const response = lines.join("\n");
+  const validity = /\[UIDVALIDITY ([1-9]\d*)\]/iu.exec(response)?.[1];
+  const next = Number(/\[UIDNEXT (\d+)\]/iu.exec(response)?.[1]);
+  if (!validity || !Number.isSafeInteger(next) || next <= 0) throw new Error("IMAP 没有返回收件箱的 UIDVALIDITY 和 UIDNEXT。");
+  return { validity, next };
+}
+
+// IMAP4rev1 returns SEARCH; rev2 can return compact UID ranges in ESEARCH instead.
+function firstInboxUids(lines: string[], first: number, end: number) {
+  const search = lines.find(line => /^\* SEARCH(?:\s|$)/iu.test(line));
+  if (search) return parseSearchUids([search.toUpperCase()]).filter(uid => uid >= first && uid < end).sort((a, b) => a - b).slice(0, 21);
+  const esearch = lines.find(line => /^\* ESEARCH\b.*\bUID(?:\s|$)/iu.test(line));
+  if (!esearch) throw new Error("IMAP 没有返回收件箱的搜索结果。");
+  const all = /\bALL ([\d,:]+)/iu.exec(esearch)?.[1];
+  if (!all) return [];
+  const ranges = all.split(",").map(range => {
+    const [a, b = a] = range.split(":").map(Number);
+    return [Math.min(a!, b!), Math.max(a!, b!)] as const;
+  }).sort((a, b) => a[0] - b[0]);
+  const uids = new Set<number>();
+  for (const [a, b] of ranges) {
+    for (let uid = Math.max(first, a); uid <= b && uid < end && uids.size < 21; uid++) uids.add(uid);
+    if (uids.size === 21) break;
+  }
+  return [...uids];
+}
+
 export class ImapDriver {
   readonly account: ImapAccountConfig;
   readonly #secretFile: string;
@@ -294,12 +323,13 @@ export class ImapDriver {
     throw new Error(`IMAP account "${this.account.alias}" has no stored authorization password. Run: dou-plugin mail add-imap --alias ${this.account.alias}`);
   }
 
-  async #withImap<T>(fn: (client: ImapClient) => Promise<T>): Promise<T> {
+  async #withImap<T>(fn: (client: ImapClient) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const password = await this.#password();
     const client = await ImapClient.connect(
       this.account.host,
       this.account.port ?? 993,
       this.account.tls ?? true,
+      signal,
     );
     try {
       await client.command(`LOGIN ${imapQuote(this.account.username ?? this.account.email)} ${imapQuote(password)}`);
@@ -316,6 +346,40 @@ export class ImapDriver {
       const messages = existsLine ? Number(existsLine.split(" ")[1]) : 0;
       return { email: this.account.email, messages };
     });
+  }
+
+  async inboxCursor(signal = AbortSignal.timeout(60_000)): Promise<string> {
+    return this.#withImap(async client => {
+      const { validity, next } = await examineInbox(client);
+      return `${validity}:${next}`;
+    }, signal);
+  }
+
+  async inboxChanges(cursor: string, signal = AbortSignal.timeout(60_000)): Promise<InboxChanges> {
+    const position = /^([1-9]\d*):([1-9]\d*)$/u.exec(cursor);
+    if (!position) throw new Error("IMAP 的收件进度无法读取。");
+    const first = Number(position[2]);
+    return this.#withImap(async client => {
+      const { validity, next } = await examineInbox(client);
+      const checkpoint = `${validity}:${next}`;
+      if (position[1] !== validity) return { cursor: checkpoint, messages: [], more: false, reset: true };
+      if (first > next) throw new Error("IMAP 的收件进度早于上次记录。");
+      if (first === next) return { cursor, messages: [], more: false };
+      // Use a fixed upper bound: in IMAP a range ending in * can include the last OLD message.
+      const result = await client.command(`UID SEARCH UID ${first}:${next - 1}`);
+      const uids = firstInboxUids(result.lines, first, next);
+      const messages: InboxChanges["messages"] = [];
+      for (const uid of uids.slice(0, 20)) {
+        const fetched = await client.command(`UID FETCH ${uid} (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`);
+        const header = fetched.literals[0];
+        if (!header) continue; // Expunged after SEARCH.
+        if (!new RegExp(`\\bUID ${uid}\\b`, "iu").test(fetched.lines.join(" "))) throw new Error("IMAP 返回了不同的邮件。");
+        const { from, subject } = parseMimeMessage(header.toString("utf8") + "\r\n\r\n");
+        messages.push({ id: `${validity}:${uid}`, from, subject });
+      }
+      const more = uids.length > 20;
+      return { cursor: more ? `${validity}:${uids[19]! + 1}` : checkpoint, messages, more };
+    }, signal);
   }
 
   async #fetchSummaries(client: ImapClient, uids: number[]): Promise<MailSummary[]> {

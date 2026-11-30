@@ -6,6 +6,7 @@ import type { GmailAccountConfig, GmailOAuthClient, MailDraftResult, MailSummary
 import { ImapDriver } from "./imap.ts";
 import type { ImapAccountConfig } from "./imap.ts";
 import { Drafts, decisionStatus, preview, type SavedDraft } from "./drafts.ts";
+import { mountMailWatch } from "./watch.ts";
 
 export type MailAccountEntry = GmailAccountConfig | ImapAccountConfig;
 
@@ -123,6 +124,8 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       if (!drivers.size) throw new Error("no mail accounts configured yet");
       return [...drivers.values()];
     }
+
+    mountMailWatch(ctx, drivers, resolveAccount);
 
     ctx.action("accounts", {
       description: "List all configured email accounts and whether each is authorized",

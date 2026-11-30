@@ -40,8 +40,22 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     suspend fun snapshot() = Snapshot.from(transport.call("GET", "/v1/snapshot"))
 
     /** A page of the whole conversation, archived days included, oldest first: the [limit] items before [before], or the latest. */
-    suspend fun history(before: Long?, limit: Int) =
-        HistoryPage.from(transport.call("GET", "/v1/history?limit=$limit" + (before?.let { "&before=$it" } ?: "")))
+    suspend fun history(before: Long?, limit: Int, topic: String? = null) =
+        HistoryPage.from(transport.call("GET", "/v1/history?limit=$limit" + (before?.let { "&before=$it" } ?: "") +
+            (topic?.let { "&topic=" + URLEncoder.encode(it, "UTF-8") } ?: "")))
+
+    suspend fun createTopic(name: String): Topic {
+        val body = JSONObject().put("name", name).put("icon", "envelope").put("instructions", "")
+        return Topic.from(transport.call("POST", "/v1/topics", body).getJSONObject("topic"))
+    }
+
+    suspend fun mailAccounts() = transport.call("GET", "/v1/plugins/mail/accounts").getJSONArray("accounts").objects {
+        MailAccount(it.getString("alias"), it.getString("email"), it.getBoolean("authorized"))
+    }
+
+    suspend fun mailWatch(topic: String, before: String?) = MailWatch.from(transport.call("GET",
+        "/v1/plugins/mail/watch?topic=" + URLEncoder.encode(topic, "UTF-8") +
+            (before?.let { "&before=" + URLEncoder.encode(it, "UTF-8") } ?: "")))
 
     suspend fun schedule() = Schedule.from(transport.call("GET", "/v1/schedule"))
 
@@ -92,6 +106,7 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
             "item" -> Event.Changed(Item.from(data))
             "text" -> Event.Text(data.getInt("task"), data.getString("text"))
             "schedule" -> Event.Jobs(Schedule.from(data))
+            "topics" -> Event.Topics(data.getJSONArray("topics").objects(Topic::from))
             "remove" -> Event.Removed(data.getString("id"))
             else -> null
         }

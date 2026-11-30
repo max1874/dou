@@ -166,7 +166,10 @@ export async function serve(location: Location) {
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state, join(homedir(), ".cache/dou/inbox"));
   const memory = new Memory(location.state);
-  const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace);
+  const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
+    stateDir: location.state,
+    hasTopic: id => store.value.topics.some(topic => topic.id === id),
+  });
   plugins.register(mailPlugin);
   await plugins.start();
   const clients = new Set<Socket>();

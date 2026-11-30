@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
@@ -262,9 +263,8 @@ export class Agent {
   createTopic(input: { name: string; icon?: string; instructions?: string }): Topic {
     const name = input.name.trim();
     if (!name || name.length > 40) throw new Error("频道名称不能为空，也不能超过 40 个字");
-    const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "") || "topic";
-    let id = slugBase;
-    for (let n = 2; this.#store.value.topics.some(t => t.id === id); n++) id = `${slugBase}-${n}`;
+    // A new channel must never inherit the history or subscriptions of a deleted namesake.
+    const id = randomUUID();
     const icon = (input.icon?.trim() || "folder").slice(0, 64);
     const instructions = (input.instructions ?? "").trim().slice(0, 4000);
     const topic: Topic = { id, name, icon, instructions, createdAt: Date.now() };
@@ -654,7 +654,7 @@ export class Agent {
     this.#events.step(task, step);
     this.#events.changed(task);
     return this.#plugins.invoke(plugin, action, args, {
-      taskId: task.id, signal, ...mode === "confirmed" ? { confirmedReply: true as const } : {},
+      taskId: task.id, topic: task.topic, signal, ...mode === "confirmed" ? { confirmedReply: true as const } : {},
       present: (text, onPresent) => {
         (run.presentations ??= []).push({ text, onPresent });
       },

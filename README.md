@@ -43,6 +43,8 @@ To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's D
 
 To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you can import your own Google Desktop app JSON file and authorize the account in your browser. The same mailbox is then available through Dou's other entrances. [Connect your own Gmail account](docs/plugins.md#connect-your-own-gmail-account)
 
+For new-mail reminders, open **新邮件提醒** from the Mac mail plugin or Dou's profile on a phone. Choose a channel and tell Dou which connected mailbox to watch. New senders and subjects appear in that channel until you ask Dou to pause. [Channel mail reminders](docs/plugins.md#new-mail-in-a-channel)
+
 ## In the terminal
 
 Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now. Ctrl+D disconnects the terminal and leaves the work running.

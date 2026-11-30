@@ -1,5 +1,9 @@
 # Verification and regressions
 
+## Channel mail subscriptions
+
+Name a connected Gmail mailbox in one channel and an IMAP mailbox in another. Only messages that reach each inbox after the request should appear in its channel, once, with the provider's sender and subject. Close both clients, receive mail and restart the primary. Reopen the channels and compare their rows with the original messages. Pause one channel, receive mail in both, then resume it. The paused interval stays empty while the other channel continues. Check the main conversation, search and event stream for the private subjects. A provider error must leave its cursor available for retry. Deleting a channel or changing the account behind an alias must never redirect its old subscription.
+
 ## Before implementing a feature
 
 Name the user-visible behavior, the module that owns it, and what must become false if it breaks. Add or update a scenario below before changing a boundary or adding a capability. Use fixed inputs and an expected result taken from the spec or source, not from the implementation output. If an invariant is already covered, reuse its scenario.

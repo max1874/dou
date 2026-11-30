@@ -63,6 +63,14 @@ Active plugins appear in a concise system-prompt block listing each plugin's `do
 
 Before submission, the mail plugin reserves the approved version on disk. Gmail receives the approved MIME content along with its draft ID. SMTP uses the approved addresses and body and treats the server’s final acceptance of the message as its receipt. A missing receipt leaves the outcome uncertain across restarts. Repeating the confirmation reports what is known and makes no second submission. A definite rejection can be reviewed and approved anew. Drafts saved by older versions receive a complete preview before they can be sent. [Gmail draft sending](https://developers.google.com/workspace/gmail/api/guides/drafts#send_drafts)
 
+### New mail in a channel
+
+On the Mac open **插件 → 邮件 → 新邮件提醒**. On a phone open Dou's profile and choose **新邮件提醒**. Choose or create a channel, then tell Dou which connected mailbox to watch. For example, “留意 hello@example.com 的新邮件，有来信就在这里提醒我。” To pause every mailbox in that channel, say “先暂停这个频道的邮件提醒”. Name the address to pause just one. Starting it again begins with new arrivals from that moment.
+
+The primary Mac checks subscribed inboxes about once a minute, including while all clients are closed. The mail plugin stores each page of sender/subject pairs and its provider cursor in one transaction in the workspace's private state. A provider message can appear once per channel and mailbox. Gmail uses its change history. IMAP opens the inbox read-only and requests the two header fields with `BODY.PEEK`. An expired history cursor or a rebuilt inbox starts a fresh baseline and places a visible gap notice beside the subscription. [Gmail history](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list) · [IMAP4rev2](https://www.rfc-editor.org/rfc/rfc9051.html)
+
+The tool takes its channel from the originating Dou task. Paired clients read the channel's reminders through `GET /v1/plugins/mail/watch?topic=<id>`. Responses contain subscriptions and the latest 100 messages, with an optional `next` for earlier results via `before`. Only this endpoint exposes incoming mail reminders. Ordinary requests to Dou and their answers remain part of the shared conversation.
+
 ### Connect your own Gmail account
 
 Open **插件 → 邮件** on the Mac that runs Dou. If it already offers **连接 Gmail 账号…**, continue directly to Google sign-in.

@@ -20,6 +20,7 @@ export type ConfigSchema = {
 
 export type PluginActionContext = {
   taskId: number;
+  topic?: string;
   signal: AbortSignal;
   confirmedReply?: true;
   present(text: string, onPresent?: () => void): void;
@@ -52,6 +53,7 @@ export type PluginContext = {
   readonly name: string;
   readonly dataDir: string;
   readonly workspace: string;
+  readonly channels?: { stateDir: string; hasTopic(id: string): boolean };
   action(name: string, spec: PluginActionSpec): void;
   matchReply(match: ReplyMatcher): void;
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
@@ -199,14 +201,16 @@ export class PluginHost {
   readonly root: string;
   readonly configFile: string;
   readonly #workspace: string;
+  readonly #channels?: PluginContext["channels"];
   readonly #mounted = new Map<string, MountedPlugin>();
   #stored: StoredPluginsFile = { plugins: {} };
   #updating = Promise.resolve();
 
-  constructor(root: string, workspace: string) {
+  constructor(root: string, workspace: string, channels?: PluginContext["channels"]) {
     this.root = root;
     this.configFile = join(root, "plugins.json");
     this.#workspace = workspace;
+    this.#channels = channels;
   }
 
   register<T extends Record<string, unknown>>(plugin: DouPlugin<T>): void {
@@ -299,6 +303,7 @@ export class PluginHost {
         name,
         dataDir,
         workspace: this.#workspace,
+        channels: this.#channels,
         matchReply: match => { entry.matchReply = match; },
         action: (actionName, spec) => {
           if (!/^[a-z][a-z0-9-]{0,31}$/u.test(actionName)) throw new Error(`invalid plugin action name: ${actionName}`);

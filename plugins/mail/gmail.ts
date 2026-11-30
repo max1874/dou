@@ -36,6 +36,18 @@ export type MailSummary = {
   draft?: true;
 };
 
+export type InboxChanges = {
+  cursor: string;
+  messages: { id: string; from: string; subject: string }[];
+  more: boolean;
+  reset?: true;
+};
+
+class GmailApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
 export type MailDetail = MailSummary & {
   cc: string;
   replyTo: string;
@@ -265,13 +277,61 @@ export class GmailDriver {
         throw new Error(`Gmail 未确认发送结果（HTTP ${res.status}）。`);
       }
       const text = await res.text().catch(() => "");
-      throw new Error(`Gmail API ${method} ${path} failed (${res.status}): ${text.slice(0, 240)}`);
+      throw new GmailApiError(res.status, `Gmail API ${method} ${path} failed (${res.status}): ${text.slice(0, 240)}`);
     }
     return await res.json() as T;
   }
 
-  async profile(signal?: AbortSignal): Promise<{ emailAddress: string }> {
-    return this.#api<{ emailAddress: string }>("GET", "/profile", undefined, signal);
+  async profile(signal?: AbortSignal): Promise<{ emailAddress: string; historyId?: string }> {
+    return this.#api("GET", "/profile", undefined, signal);
+  }
+
+  async inboxCursor(signal?: AbortSignal): Promise<string> {
+    const profile = await this.profile(signal);
+    if (profile.emailAddress.toLowerCase() !== this.account.email.toLowerCase() || !/^\d+$/u.test(profile.historyId ?? "")) {
+      throw new Error("Gmail 没有返回这个邮箱的收件进度。");
+    }
+    return profile.historyId!;
+  }
+
+  async inboxChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
+    // Between pages, keep Google's page token and the last fully examined record.
+    // If the page token expires, that record is a durable place from which to continue.
+    const [start, checkpoint, token] = cursor.split(":");
+    if (!start || !/^\d+$/u.test(start) || (checkpoint !== undefined && !/^\d+$/u.test(checkpoint))) {
+      throw new Error("Gmail 的收件进度无法读取。");
+    }
+    const query = new URLSearchParams({ startHistoryId: start, historyTypes: "messageAdded", labelId: "INBOX", maxResults: "20" });
+    if (token) query.set("pageToken", decodeURIComponent(token));
+    type History = { id: string; messagesAdded?: { message: { id: string } }[] };
+    let page: { history?: History[]; nextPageToken?: string; historyId: string };
+    try {
+      page = await this.#api("GET", "/history?" + query, undefined, signal);
+    } catch (error) {
+      if (!(error instanceof GmailApiError)) throw error;
+      if (token && checkpoint && [400, 404].includes(error.status)) return this.inboxChanges(checkpoint, signal);
+      if (error.status !== 404) throw error;
+      return { cursor: await this.inboxCursor(signal), messages: [], more: false, reset: true };
+    }
+    const history = page.history ?? [];
+    const ids = new Set(history.flatMap(change => (change.messagesAdded ?? []).map(added => added.message.id)));
+    const messages: InboxChanges["messages"] = [];
+    for (const id of ids) {
+      // A message can be expunged or archived between its addition and this read.
+      const path = "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,labelIds,payload/headers";
+      let mail: GmailMessage;
+      try { mail = await this.#api("GET", path, undefined, signal); }
+      catch (error) { if (error instanceof GmailApiError && error.status === 404) continue; throw error; }
+      if (mail.id !== id) throw new Error("Gmail 返回了不同的邮件。");
+      if (mail.labelIds?.includes("INBOX") && !mail.labelIds.includes("DRAFT")) {
+        messages.push({ id, from: headerOf(mail, "From"), subject: headerOf(mail, "Subject") });
+      }
+    }
+    const end = page.nextPageToken ? history.at(-1)?.id ?? checkpoint ?? start : page.historyId;
+    if (typeof end !== "string" || !/^\d+$/u.test(end)) throw new Error("Gmail 没有返回下一次收件的进度。");
+    const next = page.nextPageToken ? [start, end, encodeURIComponent(page.nextPageToken)].join(":") : end;
+    if (page.nextPageToken && next === cursor) throw new Error("Gmail 的邮件分页没有继续。");
+    return { cursor: next, messages, more: Boolean(page.nextPageToken) };
   }
 
   async #listByQuery(q: string | undefined, limit: number, signal?: AbortSignal): Promise<MailSummary[]> {

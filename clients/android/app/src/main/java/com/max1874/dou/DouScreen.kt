@@ -52,6 +52,7 @@ fun DouScreen(
     back: () -> Unit,
     openJob: (Schedule.Job) -> Unit,
     showJobs: () -> Unit,
+    showMail: () -> Unit,
     showConnection: () -> Unit,
     reveal: (Item) -> Unit,
 ) {
@@ -92,6 +93,7 @@ fun DouScreen(
                 }
             }
             Box(Modifier.padding(top = 14.dp)) { Link("全部定时任务 ›", onClick = showJobs) }
+            Link("新邮件提醒 ›", onClick = showMail)
             Link("连接 ›", onClick = showConnection)
         }
     }
