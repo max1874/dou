@@ -3,11 +3,11 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type Memory, type SavedTurn } from "./memory.ts";
+import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type Memory, type Said, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
-import type { Store, Topic } from "./state.ts";
+import type { State, Store, Topic } from "./state.ts";
 import { StateError } from "./state.ts";
 import type { Trace } from "./trace.ts";
 import { isWorkspaceNotePath, roots, taskCommitSubject } from "./workspace.ts";
@@ -89,7 +89,7 @@ Earlier replies of yours in this conversation may be longer and more formatted t
 
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
-export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; files?: SavedFile[]; task?: number; running?: string; topic?: string };
+export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; files?: SavedFile[]; task?: number; running?: string; topic?: string; notice?: string; entrance?: Said["entrance"] };
 
 // The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
 // task's images.
@@ -218,7 +218,7 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 }
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
-function saidTask(task: Task, reply = told(task)) {
+export function saidTask(task: Task, reply = told(task)) {
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
       ...task.presented ? { presented: true } : {},
@@ -278,7 +278,7 @@ export class Agent {
         if (!turn.at || !turn.reply || turn.reply === moving) continue;
         if (ended.some(task => task.id === turn.task || (task.at === turn.at && asked(task) === turn.prompt) ||
             (task.background && turn.prompt === `（后台那件事结束了：${briefPrompt(task.prompt)}）` && turn.reply === told(task)))) continue;
-        memory.keep({ at: turn.at, prompt: turn.prompt, reply: turn.reply, topic: turn.topic });
+        memory.keep({ at: turn.at, prompt: turn.prompt, reply: turn.reply, topic: turn.topic, notice: turn.notice, entrance: turn.entrance });
       }
     } else {
       // Attachments must be discoverable through recall now. A retained commit is already
@@ -454,8 +454,8 @@ export class Agent {
     return true;
   }
 
-  record(prompt: string, reply: string) {
-    this.#history({ prompt, reply, at: Date.now() });
+  recordNotice(prompt: string, { key, at, text, entrance }: State["notices"][number]) {
+    this.#history({ at, prompt, reply: text, notice: key, entrance: entrance ?? "schedule" });
   }
 
   undo(id: number): Promise<SavedTurn> {
@@ -1081,7 +1081,7 @@ export class Agent {
   }
 
   #history(turn: Omit<Turn, "size">) {
-    if (turn.reply) this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply: turn.reply, ...turn.topic ? { topic: turn.topic } : {} });
+    if (turn.reply) this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply: turn.reply, topic: turn.topic, notice: turn.notice, entrance: turn.entrance });
     this.#pushHistory(turn);
   }
 

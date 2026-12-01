@@ -224,7 +224,7 @@ private struct TimeLine: View {
     var body: some View {
         let day = at.dayHeading
         let older = day.name != "今天" && day.name != "昨天"
-        let from = entrance == .feishu || entrance == .terminal ? " · " + entrance.label : ""
+        let from = entrance.place.map { " · " + $0 } ?? ""
         Text("\(day.name)\(older ? " " + day.detail : "") \(at.clock)\(from)")
             .douFont(12)
             .foregroundStyle(.sub)

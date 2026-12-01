@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, entrance, isSilentScheduled } from "./agent.ts";
+import { Agent, entrance, isSilentScheduled, saidTask } from "./agent.ts";
 import type { OwnerReply, Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -27,7 +27,7 @@ import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
 import { changeRevision, dayOf, displayCommit, matchesHistory, Memory } from "./memory.ts";
-import type { Said, SavedTurn } from "./memory.ts";
+import type { OriginReceipt, Said, SavedTurn } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
 
@@ -71,6 +71,7 @@ const app = "app";
 const maxNotices = 40;
 // What stands in the conversation for the user's message when Dou reports what it found wrong on its own.
 const selfCheck = "（Dou 自检）";
+const appScheduleEdit = "（在 app 里改了定时任务）";
 
 // The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
 // pages, as the apps show them: addresses carry hundreds of characters of tracking parameters and titles run long.
@@ -125,15 +126,13 @@ const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["noti
 });
 const archivedItem = (entry: Said & { id: string }) => {
   const task = entry.task;
-  // Notices and legacy transcripts carried only words. Tasks now carry their actual entrance and outcome.
-  const isScheduledNotice = !task && (entry.prompt.startsWith("（定时任务") || entry.prompt === selfCheck);
-  const isAppNotice = !task && entry.prompt === "（在 app 里改了定时任务）";
-  const isScheduledTask = !task && !isScheduledNotice && entry.prompt.startsWith("定时任务");
-  const kind = isScheduledNotice || isAppNotice ? "notice" : "task";
-  const entrance = isScheduledNotice || isScheduledTask ? "schedule" : isAppNotice ? "app" : (entry.entrance ?? "feishu");
+  const entrance = entry.entrance;
+  const kind = entry.notice ? "notice" : "task";
   return {
-    id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
-    status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented), entrance, topic: entry.topic ?? null,
+    id: entry.notice ?? entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
+    status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented),
+    // The original v1 clients require a four-value enum. Current releases show no place for app.
+    entrance: entrance ?? "app", ...(!entrance && { entranceKnown: false }), topic: entry.topic ?? null,
     steps: [], ...appCitations(task?.citations ?? entry.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
     events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
@@ -161,6 +160,28 @@ function span(ms: number) {
 
 // How late a scheduled job is sent, when it is late enough to say.
 const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${span(ms)}）`;
+
+const scheduledPrompt = (job: Job, due: number, now: number, test = false) =>
+  `定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : late(now - due)}）：${jobText(job, due)}`;
+
+// Old transcripts have no entrance. Only a separate notice or job run can identify them.
+function originReceipts(state: State, jobs: Job[]) {
+  const receipts: OriginReceipt[] = [];
+  for (const notice of state.notices) {
+    const origin = notice.entrance ?? "schedule";
+    receipts.push({ at: notice.at, origin: { notice: notice.key, entrance: origin }, matches: row => row.reply === notice.text &&
+      row.topic === notice.topic && (origin === "app" ? row.prompt === appScheduleEdit :
+        row.prompt === selfCheck || /^（定时任务(?:到点|试跑)：[^\n]+）$/u.test(row.prompt)) });
+  }
+  for (const job of jobsByKey(jobs).values()) {
+    if (job.action !== "做") continue;
+    for (const run of state.schedule[job.key]?.runs ?? []) {
+      const prompt = scheduledPrompt(job, run.due, run.at, run.test);
+      receipts.push({ at: run.at, origin: { entrance: "schedule" }, matches: row => !row.topic && row.prompt === prompt });
+    }
+  }
+  return receipts;
+}
 
 // The first line with a given key owns its timing and pause state.
 function jobsByKey(jobs: readonly Job[]) {
@@ -196,6 +217,8 @@ export async function serve(location: Location) {
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
   const store = openState(location.state, location.workspace);
+  const pastJobs = Object.values(store.value.schedule).some(record => record.runs?.length)
+    ? await workspace.schedule().then(s => s.jobs, () => []) : [];
   let feishu: Feishu | undefined;
   // A new reminder can fall due before the next tick. Record when Dou first sees it, and when its pause state changes.
   workspace.onScheduleObserved = jobs => {
@@ -290,6 +313,8 @@ export async function serve(location: Location) {
       void check();
     },
   }, fail, plugins);
+  try { memory.identifyOrigins(originReceipts(store.value, pastJobs)); }
+  catch (error) { console.error("Could not identify older conversation entrances:", error); }
 
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
@@ -351,17 +376,17 @@ export async function serve(location: Location) {
   };
   // A scheduled message is recorded for sending and kept for the apps' view of the conversation; a change made to the
   // schedule from an app is only kept.
-  const notify = (key: string, text: string, entrance?: "app") => {
+  const notify = (key: string, text: string, prompt?: string, entrance?: "app") => {
     const notice = { key, at: Date.now(), text, ...entrance ? { entrance } : {} };
     if (!entrance && !feishuOff) store.value.outbox.push({ key, text });
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
+    if (prompt) agent.recordNotice(prompt, notice);
     apps?.publish("item", noticeItem(notice));
   };
   // What Dou finds wrong on its own is said where its scheduled messages go, on Feishu and in the apps, and kept in the
   // conversation, so "what was that about" has its context. A message Feishu refused for good used to count as delivered.
   const tell = (key: string, text: string) => {
-    notify(key, text);
-    agent.record(selfCheck, text);
+    notify(key, text, selfCheck);
     flush();
   };
   // Dou checks on itself whenever it has nothing left to do. A file changed in the notes then is no task's work in progress:
@@ -401,17 +426,16 @@ export async function serve(location: Location) {
   // so a check repeated after a crash adds nothing.
   // A test run from an app goes out the same way, marked, at once.
   const fire = (job: Job, due: number, now: number, test = false) => {
-    const key = digest(job.key + due + (test ? "test" : "")), lateness = test ? "（试跑）" : late(now - due);
-    const body = jobText(job, due);
+    const key = digest(job.key + due + (test ? "test" : ""));
     ran(job, due, now, test);
     if (job.action === "做") {
       const origin = "s-" + key;
       if (!agent.list().some(task => task.origin === origin)) {
-        agent.send(`定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : lateness}）：${body}`, origin);
+        agent.send(scheduledPrompt(job, due, now, test), origin);
       }
     } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
-      notify("o-" + key, body + lateness);
-      agent.record(`（定时任务${test ? "试跑" : "到点"}：${job.when}）`, body + lateness);
+      const text = jobText(job, due) + (test ? "（试跑）" : late(now - due));
+      notify("o-" + key, text, `（定时任务${test ? "试跑" : "到点"}：${job.when}）`);
     }
   };
   const ran = (job: Job, due: number, now: number, test = false) => {
@@ -430,8 +454,7 @@ export async function serve(location: Location) {
     if (store.value.outbox.some(item => item.key === key)) return;
     const text = `Dou 停了 ${span(now - since)}，这期间到点的提醒：\n\n` +
       missed.sort((a, b) => a.due - b.due).map(({ job, due }) => `- ${when(due, now)} · ${jobText(job, due)}`).join("\n");
-    notify(key, text);
-    agent.record("（定时任务到点：停机期间）", text);
+    notify(key, text, "（定时任务到点：停机期间）");
   };
   // Once a minute, on the Dou that is on Feishu, after bringing in the notes: each job sends what fell due since it was last
   // checked. A job seen for the first time starts from now, and after a gap only its latest missed time is sent, marked late.
@@ -670,18 +693,14 @@ export async function serve(location: Location) {
         items: [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       history: ({ before, q, day, topic, limit = 40 }) => {
+        const tasks = agent.list().filter(task => !isHiddenFromApps(task));
         const live = [
-          ...agent.list().filter(task => !isHiddenFromApps(task)).map(item),
+          ...tasks.map(item),
           ...store.value.notices.map(noticeItem),
         ];
         const liveIds = new Set(live.map(cur => cur.id));
-        const archived = memory.entries(day).map(archivedItem).filter(entry =>
-          entry.task !== null ? !liveIds.has(entry.id) : !live.some(cur =>
-            Math.abs(cur.at - entry.at) < 3000 &&
-            (cur.prompt === entry.prompt || cur.verbatim === entry.text || cur.text === entry.text ||
-              (cur.text.length > 0 && entry.text.startsWith((cur.verbatim ?? cur.text).slice(0, 40))))
-          )
-        );
+        const retained = tasks.filter(task => task.at && ended(task)).map(task => saidTask(task));
+        const archived = memory.entries(day, retained).map(archivedItem).filter(entry => !liveIds.has(entry.id));
         const daySet = new Set<string>(memory.days());
         for (const cur of live) if (cur.at > 0) daySet.add(dayOf(cur.at));
         const days = [...daySet].sort().reverse();
@@ -744,8 +763,7 @@ export async function serve(location: Location) {
           flush();
         } else {
           const { events } = await workspace.changeJob(key, action);
-          for (const event of events) notify("a-" + digest(event + Date.now()), event, app);
-          if (events.length) agent.record("（在 app 里改了定时任务）", events.join("；"));
+          for (const event of events) notify("a-" + digest(event + Date.now()), event, appScheduleEdit, app);
           store.save();
         }
         publishSchedule();

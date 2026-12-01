@@ -47,7 +47,7 @@ data class Item(
     val files: List<SentFile> = emptyList(),
 ) {
     enum class Kind { TASK, NOTICE }
-    enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE }
+    enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE, UNKNOWN }
     enum class Status(val label: String) {
         QUEUED("排队中"), RUNNING("进行中"), DONE("已完成"), STOPPED("已停止"), UNFINISHED("未完成")
     }
@@ -77,7 +77,7 @@ data class Item(
             id = json.getString("id"),
             task = if (json.isNull("task")) null else json.getInt("task"),
             kind = named(json.getString("kind")),
-            entrance = named(json.getString("entrance")),
+            entrance = if (json.opt("entranceKnown") == false) Entrance.UNKNOWN else named(json.getString("entrance")),
             topic = if (json.isNull("topic")) null else json.optString("topic").ifEmpty { null },
             at = json.getLong("at"),
             prompt = json.getString("prompt"),

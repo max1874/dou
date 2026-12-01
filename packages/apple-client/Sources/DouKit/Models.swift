@@ -3,7 +3,18 @@ import Foundation
 /// One entry of Dou's conversation: a message Dou works on, or a scheduled message it sent (docs/apps.md).
 public struct Item: Codable, Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable { case task, notice }
-    public enum Entrance: String, Codable, Sendable { case app, feishu, terminal, schedule }
+    public enum Entrance: String, Codable, Sendable {
+        case app, feishu, terminal, schedule, unknown
+
+        /// A place named beside the time in the conversation.
+        public var place: String? {
+            switch self {
+            case .feishu: "飞书"
+            case .terminal: "终端"
+            case .app, .schedule, .unknown: nil
+            }
+        }
+    }
     public enum Status: String, Codable, Sendable {
         case queued = "排队中", running = "进行中", done = "已完成", stopped = "已停止", unfinished = "未完成"
     }
@@ -12,7 +23,9 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The task number, or nil for a notice.
     public var task: Int?
     public var kind: Kind
-    public var entrance: Entrance
+    private var wireEntrance: Entrance
+    private var entranceKnown: Bool?
+    public var entrance: Entrance { entranceKnown == false ? .unknown : wireEntrance }
     /// Persistent topic id (e.g. "mail"); nil means the main Dou thread.
     public var topic: String?
     public var at: Date
@@ -60,7 +73,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
+        case id, task, kind, entranceKnown, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
+        case wireEntrance = "entrance"
     }
 
     private enum ExcerptKeys: String, CodingKey { case sourceExcerpts }
@@ -70,7 +84,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         id = try c.decode(String.self, forKey: .id)
         task = try c.decodeIfPresent(Int.self, forKey: .task)
         kind = try c.decode(Kind.self, forKey: .kind)
-        entrance = try c.decode(Entrance.self, forKey: .entrance)
+        wireEntrance = try c.decode(Entrance.self, forKey: .wireEntrance)
+        entranceKnown = try c.decodeIfPresent(Bool.self, forKey: .entranceKnown)
         topic = try c.decodeIfPresent(String.self, forKey: .topic)
         at = try c.decode(Date.self, forKey: .at)
         prompt = try c.decode(String.self, forKey: .prompt)

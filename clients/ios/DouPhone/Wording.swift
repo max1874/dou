@@ -1,17 +1,6 @@
 import DouKit
 import Foundation
 
-extension Item.Entrance {
-    /// Where a message came from, when it was another place to talk to Dou: the time line above it says so.
-    var place: String? {
-        switch self {
-        case .app, .schedule: nil
-        case .feishu: "飞书"
-        case .terminal: "终端"
-        }
-    }
-}
-
 extension Schedule.Run {
     /// "11 月 5 日 08:00 · 已发送", with the lateness as the service words it.
     var label: String {

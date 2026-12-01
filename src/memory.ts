@@ -10,6 +10,8 @@ export type Said = {
   reply: string;
   topic?: string;
   entrance?: "app" | "feishu" | "terminal" | "schedule";
+  // The same notice key in recent and permanent history.
+  notice?: string;
   // A transcript predating structured tasks may still have independently verified source cards.
   citations?: { path: string; line: number; quote: string }[];
   // A uniquely matched transcript-only line in this day's file that this snapshot supersedes.
@@ -25,6 +27,8 @@ export type Said = {
     changes: string[]; commit: string; revision?: string; originals?: string; originalPaths?: string[]; noteWrites?: Record<string, string>;
   };
 };
+type ArchiveOrigin = Pick<Said, "entrance" | "notice">;
+export type OriginReceipt = { at: number; origin: ArchiveOrigin; matches: (row: Said) => boolean };
 export type SavedTurn = Said & { task: NonNullable<Said["task"]> };
 type RecoveredCards = Record<string, { hash: string; citations: NonNullable<Said["citations"]> }>;
 
@@ -64,6 +68,12 @@ const beijing = 8 * 3600_000;
 const movingStub = "（这件事转到后台接着做，做完再说）";
 export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
 const transcriptHash = (r: Said) => createHash("sha256").update(JSON.stringify([r.at, r.topic, r.prompt, r.reply])).digest("hex");
+
+function saveSupplement(file: string, value: object) {
+  const temporary = file + ".tmp";
+  writeFileSync(temporary, JSON.stringify(value), { mode: 0o600, flush: true });
+  renameSync(temporary, file);
+}
 
 // History searches only what was kept with the exchange. A later note edit cannot create a match.
 export function matchesHistory(words: readonly string[], prompt: string, reply: string,
@@ -149,6 +159,8 @@ export class Memory {
   readonly #directory: string;
   readonly #cardsFile: string;
   #cards?: RecoveredCards;
+  readonly #originsFile: string;
+  #origins?: Record<string, ArchiveOrigin & { hash: string }> = {};
   // Whether this state kept nothing yet, so what it already holds can be written down once.
   readonly empty: boolean;
 
@@ -157,6 +169,14 @@ export class Memory {
     this.empty = !existsSync(this.#directory);
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
     this.#cardsFile = join(this.#directory, "legacy-source-cards.json");
+    this.#originsFile = join(this.#directory, "legacy-entrances.json");
+    if (existsSync(this.#originsFile)) {
+      try { this.#origins = JSON.parse(readFileSync(this.#originsFile, "utf8")); }
+      catch (error) {
+        this.#origins = undefined;
+        console.error("Could not read older conversation entrances:", error);
+      }
+    }
     if (existsSync(this.#cardsFile)) {
       try { this.#cards = JSON.parse(readFileSync(this.#cardsFile, "utf8")); }
       catch (error) {
@@ -196,10 +216,31 @@ export class Memory {
         cards[row.id] = { hash: transcriptHash(row), citations: turns[0]!.citations };
       }
     }
-    const temp = this.#cardsFile + ".tmp";
-    writeFileSync(temp, JSON.stringify(cards), { mode: 0o600, flush: true });
-    renameSync(temp, this.#cardsFile);
+    saveSupplement(this.#cardsFile, cards);
     this.#cards = cards;
+  }
+
+  // Use surviving runtime receipts in both app history and recall. Never rewrite an old transcript.
+  identifyOrigins(receipts: OriginReceipt[]) {
+    if (!this.#origins || !receipts.length) return;
+    // The old scheduler sampled its clock again when archiving. A nearby identical
+    // exchange could be the real one, even if another happens to match the exact millisecond.
+    const days = new Set(receipts.flatMap(r => [dayOf(r.at - 3000), dayOf(r.at), dayOf(r.at + 3000)]));
+    const rows = [...days].flatMap(day => this.entries(day));
+    const origins = { ...this.#origins };
+    let changed = false;
+    for (const receipt of receipts) {
+      const matches = rows.filter(row => Math.abs(row.at - receipt.at) <= 3000 && receipt.matches(row));
+      if (matches.length !== 1) continue;
+      const row = matches[0]!;
+      if (row.at !== receipt.at || row.task || row.entrance || row.notice) continue;
+      if (receipts.some(other => other !== receipt && Math.abs(other.at - row.at) <= 3000 && other.matches(row))) continue;
+      origins[row.id] = { hash: transcriptHash(row), ...receipt.origin };
+      changed = true;
+    }
+    if (!changed) return;
+    saveSupplement(this.#originsFile, origins);
+    this.#origins = origins;
   }
 
   keep(said: Said) {
@@ -269,6 +310,11 @@ export class Memory {
       positions.set(id, slot);
       rows[slot] = { ...said, replaces: replaces ?? rows[slot]?.replaces, id };
       if (!said.task) {
+        const origin = this.#origins?.[id];
+        if (!said.entrance && !said.notice && origin && origin.hash === transcriptHash(said)) {
+          rows[slot]!.entrance = origin.entrance;
+          rows[slot]!.notice = origin.notice;
+        }
         const saved = this.#cards?.[id];
         if (saved && saved.hash === transcriptHash(said)) rows[slot]!.citations = saved.citations;
         const slots = transcripts.get(said.at);
@@ -328,7 +374,8 @@ export class Memory {
           user: excerpt(said.prompt, said.prompt.toLowerCase(), words),
           dou: excerpt(said.reply, said.reply.toLowerCase(), words),
           ...(files.length ? { files: files.slice(offset) } : {}),
-          ...(said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status } : {}),
+          entrance: said.entrance,
+          ...(said.task ? { task: said.task.id, status: said.task.status } : {}),
           ...(said.task || citations.length ? {
             citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task?.links ?? [],
           } : {}),
@@ -380,9 +427,9 @@ export class Memory {
 
   // Chronological archived turns across all days (or one specific YYYY-MM-DD day),
   // omitting transient background placeholders and silent NO_ALERT monitor stubs.
-  entries(day?: string): (Said & { id: string })[] {
+  entries(day?: string, retained: readonly SavedTurn[] = []): (Said & { id: string })[] {
     if (day && !/^\d{4}-\d\d-\d\d$/u.test(day)) return [];
-    return (day ? [day] : this.days().reverse()).flatMap(date => this.#day(date))
+    return (day ? [day] : this.days().reverse()).flatMap(date => this.#day(date, undefined, retained))
       .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !/^`?NO_ALERT`?\b/u.test(said.reply.trim())));
   }
 

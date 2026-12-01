@@ -12,7 +12,7 @@ val Item.Entrance.place: String?
     get() = when (this) {
         Item.Entrance.FEISHU -> "飞书"
         Item.Entrance.TERMINAL -> "终端"
-        Item.Entrance.APP, Item.Entrance.SCHEDULE -> null
+        Item.Entrance.APP, Item.Entrance.SCHEDULE, Item.Entrance.UNKNOWN -> null
     }
 
 private val verbs = mapOf(

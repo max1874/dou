@@ -182,8 +182,8 @@ private struct SearchResultRow: View {
         let source: String? = switch (item.kind, item.entrance) {
         case (.notice, .schedule): "定时提醒"
         case (.notice, _): nil
-        case (_, .app): nil
-        case (_, let entrance): entrance.label
+        case (.task, .schedule): "定时任务"
+        case (.task, let entrance): entrance.place
         }
         return ([item.at.clock, source] as [String?]).compactMap { $0 }.joined(separator: " · ")
     }

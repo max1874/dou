@@ -1,17 +1,6 @@
 import DouKit
 import Foundation
 
-extension Item.Entrance {
-    var label: String {
-        switch self {
-        case .app: "App"
-        case .feishu: "飞书"
-        case .terminal: "终端"
-        case .schedule: "定时任务"
-        }
-    }
-}
-
 extension Schedule.Run {
     /// "11 月 5 日 08:00 · 已发送", with how late it ran when that was more than a few minutes.
     var line: String {
