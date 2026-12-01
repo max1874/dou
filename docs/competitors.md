@@ -2,10 +2,11 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
-Four comparisons follow a request across the same 31 products. Each distinguishes what we observed from what its maker documents.
+Five comparisons follow the same 31 products from first use through four everyday requests. Each distinguishes what we observed from what its maker documents.
 
 | Request | What the comparison follows |
 | --- | --- |
+| [Start with the notes I already have](first-use-comparison.md) | How someone gets access, what happens to the original folder, where a cited answer leads, and what another device can continue. |
 | [Remember a correction](personal-memory-comparison.md) | Which fact is current, where the old statement came from, and how the owner can inspect or undo the change. |
 | [Finish something while I’m away](background-work-comparison.md) | The original task and its result across a client disconnect, an executor restart and a missing external receipt. |
 | [Show me the email before sending](action-approval-comparison.md) | The recipients and text the owner approved, a later edit or cancellation, and what the mailbox received when its acknowledgement was lost. |
