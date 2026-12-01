@@ -39,10 +39,4 @@ extension Date {
 
     /// "11 月 5 日 08:00".
     var spelled: String { "\(parts.month!) 月 \(parts.day!) 日 " + clock }
-
-    /// "12 月 5 日 周六 08:00".
-    var spelledWithWeekday: String {
-        let weekday = ["日", "一", "二", "三", "四", "五", "六"][parts.weekday! - 1]
-        return "\(parts.month!) 月 \(parts.day!) 日 周\(weekday) " + clock
-    }
 }

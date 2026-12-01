@@ -50,6 +50,8 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 
 ## Missed occurrences
 
+The timetable calculates the next date from the rule itself. A fifth weekday can be many years away. A leap-day anniversary skips years without February 29. Reminder details include the year when the next occurrence falls outside the current Beijing calendar year.
+
 On start, each job contributes only its latest missed occurrence. A recurring reminder missed for three days contributes one occurrence. A one-off date that passed while Dou was off also fires once. One late reminder carries a delay such as “（晚了 3 小时）”. Multiple late fixed reminders arrive together, with their due times in order. On-time reminders and scheduled work run separately.
 
 The clock records an occurrence alongside the task or outgoing reminder that represents it. A crash while preparing another job leaves unfinished reminders due. Pausing and resuming an existing job skips its paused interval, even when both changes happen between clock checks. A repeated resume of an active job leaves its original due time intact. A message already queued for delivery keeps its key through pauses, restarts and a later failure to read the schedule note.

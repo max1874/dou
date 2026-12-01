@@ -74,7 +74,7 @@ struct JobInspector: View {
                         Image(systemName: "clock").douFont(10).foregroundStyle(.sub)
                         Text(job.when).douFont(13, weight: .medium)
                     }
-                    Text(isPaused ? "已暂停，不会到" : job.next.map { "下次：" + $0.spelledWithWeekday } ?? "不会再到")
+                    Text(isPaused ? "已暂停，不会到" : job.next.map { "下次：" + $0.scheduledDateAndTime } ?? "不会再到")
                         .douFont(12)
                         .foregroundStyle(.sub)
                         .padding(.top, 2)

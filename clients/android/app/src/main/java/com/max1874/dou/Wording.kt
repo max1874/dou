@@ -161,5 +161,9 @@ fun Long.short(): String = zoned().let { if (it.toLocalDate() == LocalDate.now()
 
 fun Long.dayTime(): String = zoned().format(dayTime)
 
-fun Long.dayWeekdayTime(): String = zoned().format(dayWeekdayTime)
+fun Long.dayWeekdayTime(): String {
+    val next = Instant.ofEpochMilli(this).atZone(beijing)
+    val year = if (next.year == beijingToday().year) "" else "${next.year} 年 "
+    return year + next.format(dayWeekdayTime)
+}
 

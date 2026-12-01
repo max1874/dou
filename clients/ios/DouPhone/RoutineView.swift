@@ -73,7 +73,7 @@ struct RoutineView: View {
             }
             Field("什么时候") {
                 Text("\(Text(Image(systemName: "clock")).font(.dou(11))) \(job.when)")
-                if let next = job.paused ? "已暂停" : job.next.map({ "下次：\($0.dayWeekdayAndTime)" }) {
+                if let next = job.paused ? "已暂停" : job.next.map({ "下次：\($0.scheduledDateAndTime)" }) {
                     Text(next).font(.dou(12)).foregroundStyle(Color.sub).contentTransition(.opacity)
                 }
             }

@@ -25,6 +25,8 @@ const lunarYears: [string, number, string][] = [
   ["2058-01-24", 4, "1010101101100"], ["2059-02-12", 0, "101010101110"], ["2060-02-02", 0, "100100101110"],
 ];
 
+type OccurrenceDay = (serial: number, direction: 1 | -1) => number | undefined;
+
 type Day = { year: number; month: number; day: number; weekday: number; serial: number };
 
 export type Job = {
@@ -38,8 +40,7 @@ export type Job = {
   text: string;
   paused: boolean;
   minute: number;
-  matches: (day: Day) => boolean;
-  occurrences?: number[];
+  occurrenceDay: OccurrenceDay;
   render?: (day: Day) => string;
 };
 
@@ -50,7 +51,10 @@ export function jobText(job: Job, time: number): string {
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 
-const serialOf = (year: number, month: number, day: number) => Date.UTC(year, month - 1, day) / dayLength;
+function serialOf(year: number, month: number, day: number) {
+  const date = new Date(0);
+  return date.setUTCFullYear(year, month - 1, day) / dayLength;
+}
 
 function dayAt(midnight: number): Day {
   const date = new Date(midnight + offset);
@@ -61,20 +65,37 @@ function dayAt(midnight: number): Day {
 // The instant of Beijing midnight on the day that contains `time`.
 const midnightOf = (time: number) => Math.floor((time + offset) / dayLength) * dayLength - offset;
 
-function lunarOf(serial: number) {
-  let index = lunarYears.length - 1;
-  while (index >= 0 && serialOf(...lunarYears[index]![0].split("-").map(Number) as [number, number, number]) > serial) index--;
-  if (index < 0) return;
-  const [start, leap, lengths] = lunarYears[index]!;
-  let rest = serial - serialOf(...start.split("-").map(Number) as [number, number, number]);
-  for (let position = 0; position < lengths.length; position++) {
-    const length = lengths[position] === "1" ? 30 : 29;
-    if (rest < length) {
-      const month = leap && position >= leap ? position : position + 1;
-      return { month, leap: Boolean(leap) && position === leap, day: rest + 1, length };
+function dated(days: number[]): OccurrenceDay {
+  return (from, direction) => direction === 1 ? days.find(day => day >= from) : days.findLast(day => day <= from);
+}
+
+// Jump by calendar month (or year for an annual rule). A missing 29th or fifth weekday
+// leaves that month empty. Gregorian month shapes repeat over 400 years.
+function calendarDay(dateInMonth: (first: number) => number, month?: number, firstYear?: number): OccurrenceDay {
+  return (from, direction) => {
+    const date = new Date(from * dayLength);
+    const year = date.getUTCFullYear();
+    if (firstYear !== undefined && direction === -1 && year < firstYear) return;
+    let index = Math.max(year, firstYear ?? year) * 12 + (month === undefined ? date.getUTCMonth() : month - 1);
+    const step = month === undefined ? 1 : 12;
+    for (let months = 0; months < 400 * 12; months += step, index += direction * step) {
+      const y = Math.floor(index / 12), m = index - y * 12 + 1;
+      if (firstYear !== undefined && y < firstYear) return;
+      const first = serialOf(y, m, 1);
+      if (!Number.isFinite(first)) return;
+      const day = dateInMonth(first);
+      if (day < serialOf(y, m + 1, 1) && direction * (day - from) >= 0) return day;
     }
-    rest -= length;
-  }
+  };
+}
+
+function lunarDates(month: number, date: number) {
+  return lunarYears.map(([start, leap, lengths]) => {
+    const index = month - 1 + Number(leap > 0 && leap < month);
+    let serial = Date.parse(start) / dayLength;
+    for (let i = 0; i < index; i++) serial += 29 + Number(lengths[i]);
+    return serial + Math.min(date, 29 + Number(lengths[index])) - 1;
+  });
 }
 
 const weekdays = "日一二三四五六";
@@ -92,46 +113,45 @@ const chineseNumber = (text: string) => {
 const lunarMonths: Record<string, number> = { 正: 1, 冬: 11, 腊: 12 };
 
 function validDate(year: number, month: number, day: number) {
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(serialOf(year, month, day) * dayLength);
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-type RuleResult = { matches: (day: Day) => boolean; dates?: number[]; render?: (text: string, day: Day) => string };
+type RuleResult = { occurrenceDay: OccurrenceDay; render?: (text: string, day: Day) => string };
 
 // The day part of a job's time, without spaces. Returns how to recognise its days, or why it is not understood.
 function rule(when: string): RuleResult | string {
   let match: RegExpExecArray | null;
-  if (when === "每天") return { matches: () => true };
+  if (when === "每天") return { occurrenceDay: serial => serial };
   if ((match = /^每周([一二三四五六日天](?:[、,，][一二三四五六日天])*)$/u.exec(when))) {
-    const days = new Set(match[1]!.split(/[、,，]/u).map(weekday));
-    return { matches: day => days.has(day.weekday) };
+    const days = match[1]!.split(/[、,，]/u).map(weekday);
+    return { occurrenceDay: (from, direction) => {
+      const today = new Date(from * dayLength).getUTCDay();
+      const distance = days.reduce((nearest, day) => Math.min(nearest, (direction * (day - today) + 7) % 7), 7);
+      return from + direction * distance;
+    } };
   }
   if ((match = /^每月(\d{1,2})日$/u.exec(when))) {
     const date = Number(match[1]);
     if (date < 1 || date > 31) return "没有这一天";
-    return { matches: day => day.day === date };
+    return { occurrenceDay: calendarDay(first => first + date - 1) };
   }
   if ((match = /^每年(\d{1,2})月(\d{1,2})日$/u.exec(when))) {
     const [month, date] = [Number(match[1]), Number(match[2])];
     if (!validDate(2028, month, date)) return "没有这一天";
-    return { matches: day => day.month === month && day.day === date };
+    return { occurrenceDay: calendarDay(first => first + date - 1, month) };
   }
   if ((match = /^每年(\d{1,2})月第([1-5一二三四五])个周([一二三四五六日天])$/u.exec(when))) {
     const [month, nth, target] = [Number(match[1]), chineseNumber(match[2]!), weekday(match[3]!)];
     if (month < 1 || month > 12) return "没有这个月";
-    return { matches: day => day.month === month && day.weekday === target && Math.ceil(day.day / 7) === nth };
+    return { occurrenceDay: calendarDay(first => first + (target - new Date(first * dayLength).getUTCDay() + 7) % 7 + 7 * (nth - 1), month) };
   }
   if ((match = /^每年农历(正|冬|腊|十[一二]|[一二三四五六七八九十]|\d{1,2})月(初[一二三四五六七八九十]|十[一二三四五六七八九]?|二十|廿[一二三四五六七八九]|三十|\d{1,2})日?$/u.exec(when))) {
     const month = lunarMonths[match[1]!] ?? chineseNumber(match[1]!);
     const date = chineseNumber(match[2]!);
     if (!(month >= 1 && month <= 12) || !(date >= 1 && date <= 30)) return "没有这个农历日子";
     // A leap month repeats the month's name but is not that month; a 30th in a short month falls on its last day.
-    return {
-      matches: day => {
-        const lunar = lunarOf(day.serial);
-        return Boolean(lunar && !lunar.leap && lunar.month === month && lunar.day === Math.min(date, lunar.length));
-      },
-    };
+    return { occurrenceDay: dated(lunarDates(month, date)) };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})起每天(?:至(\d{4})-(\d{2})-(\d{2}))?$/u.exec(when))) {
     const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -144,7 +164,10 @@ function rule(when: string): RuleResult | string {
       end = serialOf(ey, em, ed);
       if (end < start) return "结束日期早于开始日期";
     }
-    return { matches: day => day.serial >= start && (end === undefined || day.serial <= end) };
+    return { occurrenceDay: (from, direction) => {
+      const day = direction === 1 ? Math.max(from, start) : Math.min(from, end ?? from);
+      return day >= start && (end === undefined || day <= end) ? day : undefined;
+    } };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})起每(\d+)天$/u.exec(when))) {
     const [year, month, date, step] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
@@ -152,7 +175,11 @@ function rule(when: string): RuleResult | string {
     if (step < 1) return "间隔天数必须大于 0";
     const start = serialOf(year, month, date);
     return {
-      matches: day => day.serial > start && (day.serial - start) % step === 0,
+      occurrenceDay: (from, direction) => {
+        const n = (from - start) / step;
+        const multiple = direction === 1 ? Math.max(1, Math.ceil(n)) : Math.floor(n);
+        return multiple >= 1 ? start + multiple * step : undefined;
+      },
       render: (text, day) => text.replace(/\{天数\}/gu, String(day.serial - start)),
     };
   }
@@ -160,7 +187,7 @@ function rule(when: string): RuleResult | string {
     const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
     if (!validDate(year, month, date)) return "没有这一天";
     return {
-      matches: day => day.year > year && day.month === month && day.day === date,
+      occurrenceDay: calendarDay(first => first + date - 1, month, year + 1),
       render: (text, day) => text.replace(/\{周年\}/gu, String(day.year - year)),
     };
   }
@@ -170,8 +197,7 @@ function rule(when: string): RuleResult | string {
     const target = serialOf(year, month, date);
     const dates = [...new Set((match[4] ?? "0").split(/[、,，]/u).map(days => target - Number(days)))].sort((a, b) => a - b);
     return {
-      dates,
-      matches: day => dates.includes(day.serial),
+      occurrenceDay: dated(dates),
       render: (text, day) => text.replace(/\{剩余天数\}/gu, String(target - day.serial)),
     };
   }
@@ -213,30 +239,30 @@ export function parseSchedule(text: string) {
       text: body!,
       paused: Boolean(paused),
       minute: hour * 60 + minute,
-      matches: parsedRule.matches,
-      ...(parsedRule.dates && { occurrences: parsedRule.dates.map(day => day * dayLength - offset + (hour * 60 + minute) * 60_000) }),
+      occurrenceDay: parsedRule.occurrenceDay,
       ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
     });
   }
   return { jobs, errors };
 }
 
-// The latest time due in (after, until]. Explicit calendar dates need no search horizon.
-export function latest(job: Job, after: number, until: number) {
-  if (job.occurrences) return job.occurrences.findLast(time => time > after && time <= until);
-  for (let midnight = midnightOf(until), count = 0; midnight + dayLength > after && count < 400; midnight -= dayLength, count++) {
-    const time = midnight + job.minute * 60_000;
-    if (time > after && time <= until && job.matches(dayAt(midnight))) return time;
-  }
+// Convert the exclusive next / inclusive previous instant to the first eligible Beijing date.
+function occurrence(job: Job, boundary: number, direction: 1 | -1) {
+  const clock = job.minute * 60_000 - offset;
+  const from = Math.floor((boundary - clock) / dayLength) + (direction === 1 ? 1 : 0);
+  const day = job.occurrenceDay(from, direction);
+  if (day === undefined) return;
+  const time = day * dayLength + clock;
+  return Number.isFinite(new Date(time).getTime()) ? time : undefined;
 }
 
-// The next time due strictly after the given instant.
+export function latest(job: Job, after: number, until: number) {
+  const time = occurrence(job, until, -1);
+  return time !== undefined && time > after ? time : undefined;
+}
+
 export function next(job: Job, after: number) {
-  if (job.occurrences) return job.occurrences.find(time => time > after);
-  for (let midnight = midnightOf(after), count = 0; count < 1100; midnight += dayLength, count++) {
-    const time = midnight + job.minute * 60_000;
-    if (time > after && job.matches(dayAt(midnight))) return time;
-  }
+  return occurrence(job, after, 1);
 }
 
 // A time as Max reads it: "12 月 5 日 周六 08:00", with the year when it is not this year.

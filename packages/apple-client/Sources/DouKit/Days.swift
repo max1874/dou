@@ -13,6 +13,16 @@ public extension Date {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// The next reminder, in the same time zone as its rule.
+    var scheduledDateAndTime: String {
+        let calendar = Self.beijing
+        let c = calendar.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: self)
+        let year = c.year == calendar.component(.year, from: .now) ? "" : "\(c.year!) 年 "
+        let weekday = ["日", "一", "二", "三", "四", "五", "六"][c.weekday! - 1]
+        let time = String(format: "%02d:%02d", c.hour!, c.minute!)
+        return "\(year)\(c.month!) 月 \(c.day!) 日 周\(weekday) \(time)"
+    }
+
     /// A Beijing day as the conversation heads it: 今天 or 昨天 with the date after it, an earlier day by its date with the
     /// weekday after it.
     var dayHeading: (name: String, detail: String) {
