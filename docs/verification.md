@@ -20,6 +20,10 @@ Queue the request behind another task. Then try both orders of two joined messag
 
 After a Gmail subscription has delivered mail normally, stop the primary, receive mail and expire its saved history ID. Leave two new messages in the inbox and archive a third. Reconnect and compare the channel with the provider. Both surviving arrivals should appear once, including any already read on another device. The previous arrival should still appear once. Check pause and resume across another expiry. An older saved history ID without a time boundary must keep its position on upgrade. If that ID has already expired, disclose the gap and keep tracking from the first known check.
 
+## Explicit dates and advance reminders
+
+In an isolated notebook, enter a one-time reminder six years ahead and a countdown with two advance dates. Read the next occurrence from the app timetable. Cross each countdown date separately and compare the rendered number of days with the receiving end. Restart after each delivery and count the copies. In a second run, keep the Core down until more than 400 days after the last deadline. Expect the most recent missed occurrence for each eligible job in one chronological summary, with the paused job omitted.
+
 ## Undoing an archived note change
 
 Undo a content edit to a group-readable note (`0640`) under umask `077`, both with a clean Git status and with a later handwritten line. Compare the restored text and the permission bits. Also make a note private (`0600`) after Dou commits and undo under umask `022`. Repeating the undo must preserve the owner's current permissions and leave a single revert commit.

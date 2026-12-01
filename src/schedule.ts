@@ -39,6 +39,7 @@ export type Job = {
   paused: boolean;
   minute: number;
   matches: (day: Day) => boolean;
+  occurrences?: number[];
   render?: (day: Day) => string;
 };
 
@@ -95,7 +96,7 @@ function validDate(year: number, month: number, day: number) {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-type RuleResult = { matches: (day: Day) => boolean; render?: (text: string, day: Day) => string };
+type RuleResult = { matches: (day: Day) => boolean; dates?: number[]; render?: (text: string, day: Day) => string };
 
 // The day part of a job's time, without spaces. Returns how to recognise its days, or why it is not understood.
 function rule(when: string): RuleResult | string {
@@ -167,9 +168,10 @@ function rule(when: string): RuleResult | string {
     const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
     if (!validDate(year, month, date)) return "没有这一天";
     const target = serialOf(year, month, date);
-    const before = new Set((match[4] ?? "0").split(/[、,，]/u).map(Number));
+    const dates = [...new Set((match[4] ?? "0").split(/[、,，]/u).map(days => target - Number(days)))].sort((a, b) => a - b);
     return {
-      matches: day => before.has(target - day.serial),
+      dates,
+      matches: day => dates.includes(day.serial),
       render: (text, day) => text.replace(/\{剩余天数\}/gu, String(target - day.serial)),
     };
   }
@@ -212,22 +214,25 @@ export function parseSchedule(text: string) {
       paused: Boolean(paused),
       minute: hour * 60 + minute,
       matches: parsedRule.matches,
+      ...(parsedRule.dates && { occurrences: parsedRule.dates.map(day => day * dayLength - offset + (hour * 60 + minute) * 60_000) }),
       ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
     });
   }
   return { jobs, errors };
 }
 
-// The latest time the job was due in (after, until], if any. Looks back at most a year.
+// The latest time due in (after, until]. Explicit calendar dates need no search horizon.
 export function latest(job: Job, after: number, until: number) {
+  if (job.occurrences) return job.occurrences.findLast(time => time > after && time <= until);
   for (let midnight = midnightOf(until), count = 0; midnight + dayLength > after && count < 400; midnight -= dayLength, count++) {
     const time = midnight + job.minute * 60_000;
     if (time > after && time <= until && job.matches(dayAt(midnight))) return time;
   }
 }
 
-// The next time the job is due after `after`, looking three years ahead.
+// The next time due strictly after the given instant.
 export function next(job: Job, after: number) {
+  if (job.occurrences) return job.occurrences.find(time => time > after);
   for (let midnight = midnightOf(after), count = 0; count < 1100; midnight += dayLength, count++) {
     const time = midnight + job.minute * 60_000;
     if (time > after && job.matches(dayAt(midnight))) return time;

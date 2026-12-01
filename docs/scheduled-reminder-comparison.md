@@ -4,6 +4,10 @@ Reviewed December 1, 2026 for the 31 products in the [personal-agent survey](com
 
 ## Observed outcomes
 
+On December 1, a real Feishu request for the coming Friday at 22:00 produced one change in the owner's schedule note. The paired Mac read the same request, reply and committed file, and showed one enabled reminder at the requested Beijing time. The deadline was still ahead. This establishes registration across entrances. Reception at the deadline remains open.
+
+An explicit date farther away exposed a different failure. From December 2026 the installed Core showed no next occurrence for June 25, 2032 or for an eight-day countdown to June 26, 2032. Its forward search stopped after 1,100 days. Restarting more than 400 days after the deadlines also skipped them. Dou now compares the scheduled instants directly for dates and their advance notices. In a signed release with an isolated clock, the countdown appeared first for June 18, delivered “8” and advanced to June 25. It delivered “1” on that date and had no further run. Reopening after each delivery left the receiver count unchanged. In a separate long-outage run the local receiver got one combined reminder containing the outstanding dated jobs, and the paused job stayed silent. Each job contributed its most recent missed occurrence.
+
 | Product and destination | What arrived after the scheduler returned |
 | --- | --- |
 | Dou, installed Mac release e71ba5e, app history and local Feishu receiver | Two missed reminders in one message, A before B. The paused reminder stayed silent. A second restart added nothing. With Feishu unconfigured, all four enabled reminders across both scenarios had zero runs and there were no reminders in history. |
