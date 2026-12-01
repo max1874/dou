@@ -75,8 +75,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Ordinary links keep their line. A citation also carries the wording saved with the answer. */
-data class NoteReference(val path: String, val line: Int? = null, val quote: String? = null) {
-    constructor(citation: Citation) : this(citation.path, citation.line, citation.quote)
+data class NoteReference(val path: String, val line: Int? = null, val quote: String? = null, val source: String? = null) {
+    constructor(citation: Citation) : this(citation.path, citation.line, citation.quote, citation.source)
 }
 
 /**

@@ -83,7 +83,12 @@ const linked = (task: Task, markdown = false) => {
 
 // Older apps identify source cards by path and line. Give them one card for each
 // line and let newer clients display every verified excerpt in its original order.
-function appCitations(excerpts: Task["citations"]) {
+function appCitations(saved: Task["citations"], at: number, revision?: string) {
+  const excerpts = saved.map(c => {
+    if (!c.source) return { ...c, source: revision ? ":" + revision : "t" + at };
+    if (revision && c.source.includes("::")) return { ...c, source: c.source.replace("::", ":" + revision + ":") };
+    return c;
+  });
   const citations = excerpts.filter((excerpt, i) =>
     excerpts.findIndex(other => other.path === excerpt.path && other.line === excerpt.line) === i);
   return citations.length === excerpts.length ? { citations } : { citations, sourceExcerpts: excerpts };
@@ -107,7 +112,7 @@ const item = (task: Task) => ({
   id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, status: task.status, ...appText(task.result, task.presented),
   entrance: entrance(task),
   topic: task.topic ?? null,
-  steps: task.steps, ...appCitations(task.citations), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
+  steps: task.steps, ...appCitations(task.citations, task.at, changeRevision(task)), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
   events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(changeRevision(task)), took: task.took ?? null, images: task.images ?? [],
   files: appFiles(task.files),
   links: task.links ?? [], quote: task.quote ?? null,
@@ -129,7 +134,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
     status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented), entrance, topic: entry.topic ?? null,
-    steps: [], ...appCitations(task?.citations ?? []), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
+    steps: [], ...appCitations(task?.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
     events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };
@@ -738,7 +743,7 @@ export async function serve(location: Location) {
         return { ok: true };
       },
       schedule: scheduleData,
-      note: path => workspace.note(path),
+      note: (path, source, quote, line) => workspace.note(path, source, quote, line),
       topics: {
         list: () => agent.topics(),
         create: input => {

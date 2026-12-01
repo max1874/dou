@@ -188,6 +188,7 @@ public struct Citation: Codable, Hashable, Identifiable, Sendable {
     public var path: String
     public var line: Int
     public var quote: String
+    public var source: String?
     public var id: String { "\(path):\(line):\(quote)" }
 }
 
@@ -334,6 +335,7 @@ public struct Schedule: Codable, Sendable {
 }
 
 public struct Note: Codable, Hashable, Sendable {
+    public var unavailable: String?
     public var path: String
     public var text: String
 }

@@ -20,7 +20,7 @@ export type Routes = {
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
-  note(path: string): Promise<unknown>;
+  note(path: string, source?: string, quote?: string, line?: number): Promise<unknown>;
   topics?: {
     list(): unknown;
     create(input: { name: string; icon?: string; instructions?: string }): unknown;
@@ -113,7 +113,8 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     });
     if (handled.found) return handled.data;
   }
-  if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "");
+  if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "",
+    searchParams.get("source") ?? undefined, searchParams.get("quote") ?? undefined, Number(searchParams.get("line")));
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
     if (!/^[0-9a-f]{32}\.jpg$/u.test(name)) throw new NotFound();

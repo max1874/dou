@@ -88,7 +88,7 @@ data class Item(
             verbatim = json.opt("verbatim") is String,
             steps = json.getJSONArray("steps").objects { Step(it.getString("name"), it.getString("subject")) },
             citations = (json.optJSONArray("sourceExcerpts") ?: json.getJSONArray("citations")).objects {
-                Citation(it.getString("path"), it.getInt("line"), it.getString("quote"))
+                Citation(it.getString("path"), it.getInt("line"), it.getString("quote"), it.optString("source").ifEmpty { null })
             },
             links = json.getJSONArray("links").objects { WebLink(it.getString("url"), it.getString("title")) },
             quote = json.optJSONObject("quote")?.let { Quote(it.getString("from") == "dou", it.getString("text"), it.getInt("images")) },
@@ -111,7 +111,7 @@ data class SentFile(val name: String, val size: Long)
 
 data class Step(val name: String, val subject: String)
 
-data class Citation(val path: String, val line: Int, val quote: String)
+data class Citation(val path: String, val line: Int, val quote: String, val source: String? = null)
 
 data class Quote(val fromDou: Boolean, val text: String, val images: Int) {
     /** One line above the message, the way Feishu shows a reply: "回复 Dou：…". */

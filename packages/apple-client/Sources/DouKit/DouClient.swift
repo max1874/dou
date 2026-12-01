@@ -115,8 +115,12 @@ public struct DouClient: Sendable {
 
     public func schedule() async throws -> Schedule { try await call("GET", "/v1/schedule") }
 
-    public func note(_ path: String) async throws -> Note {
-        try await call("GET", "/v1/note", query: [URLQueryItem(name: "path", value: path)])
+    public func note(_ path: String, source: String? = nil, quote: String? = nil, line: Int? = nil) async throws -> Note {
+        var query = [URLQueryItem(name: "path", value: path)]
+        if let source, let quote, let line {
+            query += [URLQueryItem(name: "source", value: source), URLQueryItem(name: "quote", value: quote), URLQueryItem(name: "line", value: String(line))]
+        }
+        return try await call("GET", "/v1/note", query: query)
     }
 
     /// One image attached to a message, decoded from its `data:` URL into JPEG bytes.

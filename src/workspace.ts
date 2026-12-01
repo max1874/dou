@@ -12,7 +12,7 @@ import type { Job } from "./schedule.ts";
 export const roots = ["AGENTS.md", "INDEX.md"] as const;
 const noteLimit = 4 << 20;
 
-export type Citation = { path: string; line: number; quote: string };
+export type Citation = { path: string; line: number; quote: string; source?: string };
 
 export function cited(citations: readonly Citation[]) {
   return citations.map(({ path, line, quote }) => `\n原文 ${path}:${line} 「${quote}」`).join("");
@@ -20,6 +20,11 @@ export function cited(citations: readonly Citation[]) {
 
 function sameFile(left: BigIntStats, right: BigIntStats) {
   return left.dev === right.dev && left.ino === right.ino;
+}
+
+// Birth time distinguishes a newly allocated file from an old file with a recycled inode.
+function fileIdentity(info: BigIntStats) {
+  return info.birthtimeNs > 0n ? createHash("sha256").update([info.dev, info.ino, info.birthtimeNs].join("/")).digest("hex") : "";
 }
 
 const isNote = (name: string) => [".md", ".txt"].includes(extname(name));
@@ -238,7 +243,7 @@ export class Workspace {
         size += bytesRead;
       }
       if (size > limit || size > opened.size) throw new Error("note changed while reading");
-      return { path: resolved, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size)) };
+      return { path: resolved, fileId: fileIdentity(opened), links: opened.nlink, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size)) };
     } finally {
       await file.close();
     }
@@ -299,17 +304,22 @@ export class Workspace {
     const matches = matchingLines(quote);
     if (!matches.length) throw new Error("the quote does not appear in this note; copy it exactly");
     if (matches.length > 1) throw new Error(`the quote appears on ${matches.length} lines; quote more of the line`);
-    const citation = { path: note.path, line: matches[0]!, quote };
+    const revision = await this.#git("rev-parse", "--verify", "HEAD").catch(() => "");
+    const recorded = revision && await this.#gitRaw("show", revision + ":" + note.path).catch(() => undefined);
+    // A task may cite its own edit before its final commit exists. Bind that later receipt to these bytes.
+    const anchor = recorded === note.text && revision ? revision : ":" + createHash("sha256").update(note.text).digest("hex");
+    const source = note.fileId + ":" + anchor;
+    const citation = { path: note.path, line: matches[0]!, quote, source };
     const current = citations.flatMap(prior => {
       if (prior.path !== note.path) return [prior];
       if (prior.quote === quote) return [citation];
       const found = matchingLines(prior.quote);
-      return found.length === 1 ? [{ ...prior, line: found[0]! }] : [];
+      return found.length === 1 ? [{ ...prior, source, line: found[0]! }] : [];
     });
     if (!current.includes(citation)) current.push(citation);
     if (current.length > 8) throw new Error("this answer already has 8 citations");
     citations.splice(0, citations.length, ...current);
-    return citation;
+    return { path: citation.path, line: citation.line, quote };
   }
 
   // A change the app asks for on one scheduled job, made by the program on that job's line and committed on its own.
@@ -332,8 +342,77 @@ export class Workspace {
   }
 
   // A whole note, for an app that shows a cited line in place.
-  note(path: string) {
-    return this.#read(path, noteLimit);
+  async note(path: string, source?: string, quote = "", line = 0) {
+    parts(path);
+    const read = (p: string) => this.#read(p, noteLimit);
+    if (source === undefined) {
+      const note = await read(path);
+      return { path: note.path, text: note.text };
+    }
+    const unresolved = (reason: string) => ({ path, text: "", unavailable: reason });
+    const uncertain = "无法确认现在的哪个文件是当时引用的笔记。";
+    const legacy = /^t(\d{1,14})$/.exec(source);
+    const fingerprint = /^([a-f0-9]{64}|):([a-f0-9]{4,64}|)(?::([a-f0-9]{64}))?$/.exec(source);
+    if ((!legacy && !fingerprint) || !quote || quote.length > 500 || !Number.isSafeInteger(line) || line < 1) return unresolved(uncertain);
+    const original = await read(path).catch(() => undefined);
+    const fileId = fingerprint?.[1];
+    if (fileId && original?.fileId === fileId) return { path: original.path, text: original.text };
+    if (fileId) {
+      // A rename or in-place edit preserves the open file's identity, even before a Git commit.
+      for await (const candidate of this.#walkNotes()) {
+        if (!isWorkspaceNotePath(candidate) || candidate === path) continue;
+        const info = await lstat(join(this.#root, candidate), { bigint: true }).catch(() => undefined);
+        if (!info?.isFile() || fileIdentity(info) !== fileId) continue;
+        const found = await read(candidate).catch(() => undefined);
+        if (found?.fileId !== fileId) continue;
+        if (found.links !== 1n) return unresolved("这篇笔记有多个文件路径，无法确定改名后的位置。");
+        return { path: found.path, text: found.text };
+      }
+    }
+
+    // Git supplies continuity across atomic saves and checkouts that replace the inode.
+    // A legacy timestamp is only a starting point: require the original words at that line.
+    try {
+      const tip = await this.#git("rev-parse", "HEAD");
+      const base = legacy ? await this.#git("rev-list", "--first-parent", "-1", "--before=" + new Date(Number(legacy[1])).toISOString(), tip)
+        : fingerprint?.[2];
+      if (!base) return unresolved(uncertain);
+      const before = await this.#gitRaw("show", base + ":" + path);
+      if (fingerprint?.[3] && createHash("sha256").update(before).digest("hex") !== fingerprint[3]) return unresolved(uncertain);
+      if (!before.split("\n")[line - 1]?.includes(quote) || !await this.#ancestor(base, tip)) return unresolved(uncertain);
+      const current = await this.#followNote(path, base, tip);
+      if (!current) return unresolved("笔记的移动记录不能唯一确定现在的位置。");
+      const note = await read(current);
+      if ((current !== path && note.links !== 1n) || note.text !== await this.#gitRaw("show", tip + ":" + current)) return unresolved(uncertain);
+      if (fileId && current === path && before === note.text) return unresolved(uncertain);
+      return { path: note.path, text: note.text };
+    } catch { return unresolved(uncertain); }
+  }
+
+  async #followNote(path: string, base: string, tip: string): Promise<string | undefined> {
+    const revisions = await this.#git("log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H", base + ".." + tip, "--", path);
+    for (const commit of revisions.split("\n").filter(Boolean)) {
+      const old = await this.#git("rev-parse", commit + "^1:" + path);
+      const changes = (await this.#gitRaw("diff-tree", "--no-commit-id", "-r", "--no-renames", "--raw", "--no-abbrev", "-z", commit + "^1", commit)).split("\0");
+      const additions: string[] = [];
+      let deleted = false;
+      for (let i = 0; i + 1 < changes.length; i += 2) {
+        const [, mode, , blob, status] = changes[i]!.split(" ");
+        const name = changes[i + 1]!;
+        if (name === path && status === "T") return;
+        if (name === path && status === "D") deleted = true;
+        if (status === "A" && mode?.startsWith("100") && blob === old && isWorkspaceNotePath(name)) additions.push(name);
+      }
+      if (!deleted && !additions.length) continue;
+      if (!deleted || additions.length !== 1) return;
+      // Git can pair one of several identical copies arbitrarily. Require a unique blob on both sides.
+      for (const tree of [commit + "^1", commit]) {
+        const entries = (await this.#gitRaw("ls-tree", "-rz", tree)).split("\0");
+        if (entries.filter(row => row.startsWith("100") && row.slice(0, row.indexOf("\t")).endsWith(" " + old)).length !== 1) return;
+      }
+      return this.#followNote(additions[0]!, commit, tip);
+    }
+    return path;
   }
 
   // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.

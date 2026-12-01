@@ -4,17 +4,20 @@ import SwiftUI
 public struct NoteReference: Hashable, Sendable {
     public let path: String
     public let line: Int?
+    let source: String?
     let quote: String?
 
     public init(path: String, line: Int? = nil) {
         self.path = path
         self.line = line
+        source = nil
         quote = nil
     }
 
     public init(_ citation: Citation) {
         path = citation.path
         line = citation.line
+        source = citation.source
         quote = citation.quote
     }
 
@@ -52,6 +55,7 @@ public struct NoteReader<Row: View>: View {
     private let conversation: Conversation
     private let row: (Int, String, Bool) -> Row
     @State private var reading: NoteReading?
+    @State private var movedPath: String?
 
     public init(_ reference: NoteReference, conversation: Conversation, @ViewBuilder row: @escaping (Int, String, Bool) -> Row) {
         self.reference = reference
@@ -82,6 +86,13 @@ public struct NoteReader<Row: View>: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let movedPath {
+                Text(verbatim: (online ? "现在的位置：" : "上次读取的位置：") + movedPath)
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.vertical, 6)
+            }
+        }
         #if os(iOS)
         .navigationSubtitle(subtitle)
         #endif
@@ -93,11 +104,13 @@ public struct NoteReader<Row: View>: View {
                 return
             }
             do {
-                let note = try await client.note(reference.path)
+                let note = try await client.note(reference.path, source: reference.source, quote: reference.quote, line: reference.line)
                 try Task.checkCancellation()
-                reading = reference.resolve(note.text)
+                movedPath = note.path == reference.path || note.unavailable != nil ? nil : note.path
+                reading = note.unavailable.map(NoteReading.unavailable) ?? reference.resolve(note.text)
             } catch {
                 if !Task.isCancelled {
+                    movedPath = nil
                     reading = .unavailable(reference.quote == nil ? error.localizedDescription : "暂时打不开这条笔记。")
                 }
             }

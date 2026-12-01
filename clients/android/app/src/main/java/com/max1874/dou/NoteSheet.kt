@@ -67,8 +67,9 @@ private fun NoteReference.resolve(text: String): NoteReading.Current {
 fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var lastRead by remember { mutableStateOf<NoteReading.Current?>(null) }
-    var reading by remember(client) { mutableStateOf<NoteReading?>(null) }
+    var movedPath by remember(reference) { mutableStateOf<String?>(null) }
+    var lastRead by remember(reference) { mutableStateOf<NoteReading.Current?>(null) }
+    var reading by remember(reference, client) { mutableStateOf<NoteReading?>(null) }
     val current = reading as? NoteReading.Current
     val error = (reading as? NoteReading.Unavailable)?.reason
     val shown = current ?: lastRead?.takeIf { error == null }
@@ -79,12 +80,22 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
     LaunchedEffect(reference, client) {
         client ?: return@LaunchedEffect
         try {
-            val loaded = reference.resolve(client.note(reference.path))
+            val note = client.note(reference)
+            if (note.has("unavailable")) {
+                movedPath = null
+                lastRead = null
+                reading = NoteReading.Unavailable(note.getString("unavailable"))
+                return@LaunchedEffect
+            }
+            movedPath = note.getString("path").takeIf { it != reference.path }
+            val loaded = reference.resolve(note.getString("text"))
             lastRead = loaded
             reading = loaded
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
+            movedPath = null
+            lastRead = null
             reading = NoteReading.Unavailable(if (reference.quote != null) "暂时打不开这条笔记。" else failure.reason())
         }
     }
@@ -119,6 +130,11 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             IconButton(onClick = { scope.launch { sheet.hide() }.invokeOnCompletion { dismiss() } }) {
                 Icon(Icons.Filled.Close, contentDescription = "关闭")
             }
+        }
+        movedPath?.let {
+            Text((if (client == null) "上次读取的位置：" else "现在的位置：") + it,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val missing = when {
             reference.quote != null || shown != null -> null

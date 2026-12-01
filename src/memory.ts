@@ -14,7 +14,7 @@ export type Said = {
   // what happened (stopped, changes committed, etc.). Older records contain only the transcript.
   task?: {
     id: number; status: string; prompt: string; text: string; background: boolean; presented?: boolean;
-    citations: { path: string; line: number; quote: string }[];
+    citations: { path: string; line: number; quote: string; source?: string }[];
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
@@ -237,7 +237,7 @@ export class Memory {
           dou: excerpt(said.reply, reply, words),
           ...(files.length ? { files: files.slice(offset) } : {}),
           ...said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status,
-            citations: said.task.citations, links: said.task.links ?? [] } : {},
+            citations: said.task.citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task.links ?? [] } : {},
         };
         let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
         if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };

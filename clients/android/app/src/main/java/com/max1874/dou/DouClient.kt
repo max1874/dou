@@ -60,8 +60,11 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     suspend fun schedule() = Schedule.from(transport.call("GET", "/v1/schedule"))
 
     /** A whole note, by its workspace-relative path. */
-    suspend fun note(path: String): String =
-        transport.call("GET", "/v1/note?path=" + URLEncoder.encode(path, "UTF-8")).getString("text")
+    suspend fun note(reference: NoteReference): JSONObject {
+        fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
+        val citation = reference.source?.let { "&source=" + encode(it) + "&line=" + reference.line + "&quote=" + encode(reference.quote.orEmpty()) }.orEmpty()
+        return transport.call("GET", "/v1/note?path=" + encode(reference.path) + citation)
+    }
 
     /** One image attached to a message, decoded from its `data:` URL into JPEG bytes. */
     suspend fun image(name: String): ByteArray {
