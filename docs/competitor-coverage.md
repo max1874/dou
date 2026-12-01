@@ -13,9 +13,27 @@ Reviewed December 1, 2026. The [first survey](competitors.md) followed 31 produc
 | Product and setup | Action and reading | What the run establishes |
 | --- | --- | --- |
 | PicoClaw 0.3.1, official macOS binary. An existing Git folder was configured as its workspace. | Three CLI processes used three distinct session keys. The first read `周六在北门凉亭。` in `Saturday.md`. The second read it and used `edit_file` to replace it with `周六在西门售票处。`. The third read the new sentence and the untouched following line. The default file tool identified the path and byte range. Git still had its one baseline commit and showed the correction as an unstaged edit. | PicoClaw wrote through to the original. A fresh session could recover the changed file. A local model substitute selected the specified file and echoed the real tool result. This run measures file identity, persistence and revision ownership. Choosing the source unaided, quoting an older conversation, built-in line citations, a second device and user-requested undo were outside the run. [Release](https://github.com/sipeed/picoclaw/releases/tag/v0.3.1) |
-| Moltis 20261023.01, official macOS binary and its OpenClaw memory importer. The destination already had an owner-written memory. | The first invocation imported two Markdown files. We changed the meeting place in both source files from “Alder Gate” to “Birch Gate” and ran the import again from a new process. It reported **0 imported, 0 updated, 2 skipped**. Both sources contained Birch Gate and both destination files still contained Alder Gate. | This import gives the owner a separate copy. Repeating it did not propagate those corrections. The run exercised the importer only. An answer from Moltis's search or chat was outside it. [Release](https://github.com/moltis-org/moltis/releases/tag/20261023.01) · [Existing entries and merge marker](https://github.com/moltis-org/moltis/blob/20261023.01/crates/openclaw-import/src/memory.rs#L135-L160) |
+| Moltis 20261023.01, official macOS binary and its OpenClaw memory importer. The destination already had an owner-written memory. | The first invocation imported two Markdown files. We changed the meeting place in both source files from “Alder Gate” to “Birch Gate” and ran the import again from a new process. It reported **0 imported, 0 updated, 2 skipped**. Both sources contained Birch Gate and both destination files still contained Alder Gate. | This import gives the owner a separate copy. Repeating it did not propagate those corrections. The keyword search experiment below follows these copies through subsequent edits. [Release](https://github.com/moltis-org/moltis/releases/tag/20261023.01) · [Existing entries and merge marker](https://github.com/moltis-org/moltis/blob/20261023.01/crates/openclaw-import/src/memory.rs#L135-L160) |
 
 For the same job in Dou, a running Core quoted the old wording from the original exchange and the corrected wording on line 3 of the note. Another run undid an earlier correction while preserving a later decision in the same file. Both used a substitute model. In a separate live app task, the model found two source lines without the owner supplying either filename or quotation. Whether the live model selects the right versions during a cross-entrance correction remains open. [Correction and undo observations](personal-memory-comparison.md#dou-in-use) · [Live source readings](competitors.md#did-the-live-model-find-the-original-line)
+
+### Which meeting place does search return after an external edit?
+
+Two synthetic notes, `MEMORY.md` and `memory/route.md`, both said the field team meets at Alder Gate. We changed the location to Birch Gate. At every stage we searched for **team**, which identifies the topic without supplying either answer.
+
+Moltis 20261023.01 imported the two OpenClaw notes. We let its Gateway finish its startup index after each change, then ran `moltis memory search team --limit 25 --json` with built-in keyword search and no model. Each hit's text matched its reported line range in the indexed file. The five paths represented four physical files on this Mac. Two were under `agents/main/`, and the root paths `MEMORY.md` and `memory.md` resolved to one file. [Memory configuration and indexed directories](https://docs.moltis.org/memory.html)
+
+| State at lookup | Results saying Alder Gate | Results saying Birch Gate |
+| --- | ---: | ---: |
+| First import | 5 | 0 |
+| Changed both OpenClaw originals and imported again (two skipped) | 5 | 0 |
+| Also changed the route in Moltis's data directory | 4 | 1 |
+| Also changed the root memory in that directory | 2 | 3 |
+| Also changed both files under `agents/main/` | 0 | 5 |
+
+This measures what the global CLI returned. Which passages a Moltis chat would select remains open.
+
+Dou `57a53c6` opened a workspace containing the two notes directly. A local model substitute called the workspace search tool with **team**, read each returned file and submitted its matching line for verification. The app API received two line-3 citations for Alder Gate. After an external edit to just the route, the terminal received one citation for each location, each attached to the file that said it. After the other original changed and the Core restarted, the app API received two Birch Gate citations. Reopening the first answer returned the saved Alder Gate quotation and the current Birch Gate text for each file. This measures retrieval and preservation of the evidence. Choosing between two genuinely conflicting notes requires a separate model-quality observation.
 
 ### Reopening a source after its file moves
 
