@@ -3,7 +3,7 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
+import { asked, changeReceipt, changeRevision, dayOf, displayCommit, inputParts, matchesRecordedReply, timedInputs, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
@@ -102,7 +102,8 @@ export function replyQuotes(message: Pictures) {
   return quotes;
 }
 
-const turnPictures = ({ images, quote, additions }: Pictures): Pictures => images?.length ? { images, quote, additions } : {};
+const turnInputs = ({ images, quote, additions }: Pictures): Pictures =>
+  images?.length || additions?.length ? { images, quote, additions } : {};
 
 // An old transcript can mention a quoted photo without identifying its slot. These words
 // can also be typed by the owner: they never establish which picture belonged to the parent.
@@ -111,12 +112,9 @@ export function unmarkedPhotoQuote(message: Pictures & { prompt: string }) {
     && /\n（这条回复的是(?:我|你（Dou）)之前发的，带 [1-9]\d* 张图/u.test(message.prompt));
 }
 
-// What the model reads as the user's message: the quoted message, then the user's own words.
-const asked = ({ prompt, quote }: Pick<Task, "prompt" | "quote">) => quote
-  ? `（这条回复的是${quote.from === "dou" ? "你（Dou）" : "我"}之前发的${quote.images ? `，带 ${quote.images} 张图` : ""}${quote.text ? `：「${quote.text}」` : ""}）\n${prompt}`
-  : prompt;
 // Turns saved before they kept their time have none.
-const sent = (at: number | undefined, text: string) => at ? `[${when(at)}] ${text}` : text;
+const sent = ({ at, prompt, additions, quote }: Pick<Turn, "at" | "prompt" | "additions" | "quote">, text = prompt) =>
+  at ? timedInputs(inputParts(text, at, additions, quote)) : text;
 // The files sent with a message follow its words in what the model reads; the conversation shows them apart.
 const filed = (files?: SavedFile[]) => files?.length ? "\n\n" + attachments(files) : "";
 // What became of a task, as Dou remembers it: the model's words, then what the program knows it changed. A rendered citation
@@ -238,11 +236,10 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 // Archive under the original message's Beijing day, including work that finishes after midnight.
 function saidTask(task: Task, reply = told(task)) {
   const inputs = task.additions;
-  const recordedInputs = inputs && (!inputs.length || inputs.some(input => input.imageOffset !== undefined));
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, words: task.words, text: task.result, background: task.background,
       ...(task.images?.length ? { images: task.images } : {}),
-      ...(recordedInputs && (task.images?.length || inputs.some(input => input.quote)) ? { additions: inputs } : {}),
+      ...(inputs?.length || (inputs && task.images?.length) ? { additions: inputs } : {}),
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
@@ -299,12 +296,13 @@ export class Agent {
     const history = store.value.history;
     for (const turn of history) {
       turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
-      if (!turn.images?.length || turn.additions || turn.quote) continue;
+      if (turn.additions) continue;
       const original = ended.find(task => task.id === turn.task);
-      if (original && entrance(original) === "feishu" && turn.images.length === original.images?.length &&
-          turn.images.every((name, i) => name === original.images?.[i])) {
-        Object.assign(turn, turnPictures(original), { entrance: "feishu" });
-      }
+      if (!original || !(original.additions?.length || turn.images?.length) ||
+          turn.at !== original.at || turn.prompt !== asked(original)) continue;
+      if (turn.images?.length && (turn.images.length !== original.images?.length ||
+          !turn.images.every((name, i) => name === original.images?.[i]))) continue;
+      Object.assign(turn, { additions: original.additions, quote: original.quote, entrance: entrance(original) });
     }
     if (memory.empty) {
       for (const task of ended) if (task.at && !isSilentScheduled(task)) memory.keep(saidTask(task));
@@ -318,7 +316,7 @@ export class Agent {
       // Attachments must be discoverable through recall now. A retained commit is already
       // available to undo and travels with the task when it leaves recent history.
       for (const task of ended) {
-        if (task.at && (task.files?.length || task.images?.length) && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
+        if (task.at && (task.files?.length || task.images?.length || task.additions?.length) && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
           memory.preserve(saidTask(task));
         }
       }
@@ -432,7 +430,7 @@ export class Agent {
         ? `回复${quote.from === "dou" ? " Dou" : "自己"}：${quote.images ? `[${quote.images} 张图] ` : ""}${quote.text}`.trimEnd() : "";
       task.words = [task.words ?? task.prompt, extra, message.words ?? message.prompt].filter(Boolean).join("\n");
     }
-    (task.additions ??= []).push({ at, offset: task.prompt.length + 1,
+    (task.additions ??= []).push({ at, offset: task.prompt.length + 1, fileOffset: task.files?.length ?? 0,
       ...entrance(task) === "feishu" ? { imageOffset: task.images?.length ?? 0, quote: message.quote } : {} });
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
@@ -441,7 +439,7 @@ export class Agent {
     const turn = this.#turn(task);
     if (turn) {
       turn.prompt = asked(task);
-      Object.assign(turn, turnPictures(task));
+      Object.assign(turn, turnInputs(task));
       if (task.files) turn.files = task.files;
       turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply);
     }
@@ -463,7 +461,7 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnPictures(task),
+    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
       ...task.files ? { files: task.files } : {} });
     this.#events.started(task);
     this.#launch(task);
@@ -908,11 +906,11 @@ export class Agent {
       `${topicGuide.trimStart()}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
       `answer about times from these, not from earlier replies.`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
-      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt) + filed(turn.files),
+      prompt: await this.#content((turn.running ?? "") + sent(turn) + filed(turn.files),
         turn, name => shown.get(name) === turn),
       reply: turn.reply,
     })));
-    const prompt = await this.#content(running + sent(task.at, asked(task)) + filed(task.files) + "\n\n" + replying, task);
+    const prompt = await this.#content(running + sent(task, asked(task)) + filed(task.files) + "\n\n" + replying, task);
 
     const { token, dispose } = this.#bridge.register(async (action, args) => {
       const bridgeStart = performance.now();
@@ -1116,7 +1114,8 @@ export class Agent {
     } else if (turn) {
       this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id });
     } else {
-      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" ? turnPictures(task) : {},
+      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
+        ...(task.status === "未完成" ? { images: undefined } : {}),
         ...task.files ? { files: task.files } : {} });
     }
   }

@@ -5,7 +5,38 @@ import { when } from "./schedule.ts";
 import type { ArchivedCitationTurn, Trace } from "./trace.ts";
 
 export type Quote = { from: "dou" | "user"; text: string; images: number };
-export type AddedInput = { at: number; offset: number; imageOffset?: number; quote?: Quote };
+export type AddedInput = { at: number; offset: number; imageOffset?: number; fileOffset?: number; quote?: Quote };
+
+export function asked({ prompt, quote }: { prompt: string; quote?: Quote }) {
+  if (!quote) return prompt;
+  const parent = quote.from === "dou" ? "你（Dou）" : "我";
+  const images = quote.images ? `，带 ${quote.images} 张图` : "";
+  return `（这条回复的是${parent}之前发的${images}${quote.text ? `：「${quote.text}」` : ""}）\n${prompt}`;
+}
+
+// Offsets belong to the task's raw prompt. Its first quote is prepended only for the transcript.
+export function inputParts(prompt: string, at: number, additions?: readonly AddedInput[], quote?: Quote) {
+  const whole = [{ at, text: prompt }];
+  if (!additions?.length) return whole;
+  const prefix = asked({ prompt: "", quote });
+  if (!prompt.startsWith(prefix)) return whole;
+  const parts: typeof whole = [];
+  let start = 0, time = at;
+  for (const input of additions) {
+    const next = prefix.length + input.offset;
+    if (!Number.isSafeInteger(input.offset) || input.offset < 1 || next <= start + 1 || next >= prompt.length ||
+        prompt[next - 1] !== "\n" || !Number.isSafeInteger(input.at) || !Number.isFinite(new Date(input.at + 8 * 3600_000).getTime())) return whole;
+    parts.push({ at: time, text: prompt.slice(start, next - 1) });
+    start = next;
+    time = input.at;
+  }
+  parts.push({ at: time, text: prompt.slice(start) });
+  return parts;
+}
+
+export function timedInputs(parts: readonly { at: number; text: string }[], now = Date.now()) {
+  return parts.map(({ at, text }) => `[${when(at, now)}] ${text}`).join("\n");
+}
 
 export type Said = {
   at: number;
@@ -121,8 +152,8 @@ export function matchesHistory(words: readonly string[], prompt: string, reply: 
 
 // Keep the original spelling and context on both sides of each hit. Distant words
 // in the same message get separate passages, adjacent words share one.
-function excerpt(text: string, lower: string, words: string[]) {
-  if (text.length <= maxTextChars) return text;
+function excerpt(text: string, lower: string, words: string[], limit = maxTextChars) {
+  if (text.length <= limit) return text;
   const phrase = words.join(" ");
   const together = phrase ? lower.indexOf(phrase) : -1;
   const hits = together >= 0 ? [[together, phrase.length]] : words.flatMap(word => {
@@ -147,9 +178,9 @@ function excerpt(text: string, lower: string, words: string[]) {
     return i > 0 && /[\uDC00-\uDFFF]/u.test(text.charAt(i)) ? i - 1 : i;
   };
   const hitChars = hits.reduce((n, [, length]) => n + length, 0);
-  const context = words.length ? Math.max(0, Math.min(448, Math.floor((maxTextChars - hitChars) / hits.length) - 2)) : maxTextChars;
+  const context = words.length ? Math.max(0, Math.min(448, Math.floor((limit - hitChars) / hits.length) - 2)) : limit;
   const parts: string[] = [];
-  let end = 0, remaining = maxTextChars;
+  let end = 0, remaining = limit;
   for (const [at, length] of hits) {
     const width = Math.min(remaining, length + context);
     const start = Math.max(0, Math.min(lower.length - width, at - Math.floor(context / 2)));
@@ -168,9 +199,66 @@ function excerpt(text: string, lower: string, words: string[]) {
   return parts.join("");
 }
 
+const inputsOf = (row: Said) => inputParts(row.prompt, row.at, row.task?.additions, row.task?.quote);
+
+// A quoted file's own timestamp belongs to its parent. Its position tells us which
+// new message carried it. Older joins may only narrow the file to a group of inputs.
+function filesByInput(row: Said, parts: ReturnType<typeof inputParts>) {
+  const files = row.task?.files ?? [];
+  if (parts.length === 1) return [files];
+  const grouped = parts.map(() => [] as typeof files);
+  if (!files.length) return grouped;
+  const edges = [{ input: 0, file: 0 }];
+  for (const [i, addition] of (row.task?.additions ?? []).entries()) {
+    const file = addition.fileOffset;
+    if (file === undefined) continue;
+    if (!Number.isSafeInteger(file) || file < edges.at(-1)!.file || file > files.length) {
+      edges.length = 1;
+      break;
+    }
+    edges.push({ input: i + 1, file });
+  }
+  edges.push({ input: parts.length, file: files.length });
+  for (let i = 1; i < edges.length; i++) {
+    const start = edges[i - 1]!, end = edges[i]!;
+    const candidates = parts.slice(start.input, end.input);
+    const sameDay = candidates.every(p => dayOf(p.at) === dayOf(candidates[0]!.at));
+    for (const file of files.slice(start.file, end.file)) {
+      const at = file.source?.at ?? row.at;
+      let index = 0;
+      if (candidates.length > 1 && !file.source?.quoted) {
+        index = candidates.findIndex(p => p.at === at);
+        if (index < 0) index = candidates.findIndex(p => dayOf(p.at) === dayOf(at));
+      } else if (!sameDay) continue;
+      if (index >= 0 || sameDay) grouped[start.input + Math.max(0, index)]!.push(file);
+    }
+  }
+  return grouped;
+}
+
+// Keep the time beside each passage even when the match is far into a long joined message.
+function recalledWords(parts: ReturnType<typeof inputParts>, words: string[]) {
+  if (parts.length === 1) return excerpt(parts[0]!.text, parts[0]!.text.toLowerCase(), words);
+  const full = timedInputs(parts, 0);
+  if (full.length <= maxTextChars) return full;
+  const headings = timedInputs(parts.map(p => ({ at: p.at, text: "" })), 0);
+  const limit = Math.floor((maxTextChars - headings.length) / parts.length) - 2;
+  if (limit < 1) return excerpt(full, full.toLowerCase(), words);
+  return timedInputs(parts.map(p => ({ at: p.at, text: excerpt(p.text, p.text.toLowerCase(), words, limit) })), 0);
+}
+
+type DigestRow = Pick<Said, "at" | "prompt" | "reply"> & { task?: number; fileCount?: number };
+
+function digestInputs(row: Said, day: string): DigestRow[] {
+  const parts = inputsOf(row);
+  const files = filesByInput(row, parts);
+  return parts.flatMap((part, i) => dayOf(part.at) !== day ? [] : [{ at: part.at, prompt: part.text,
+    reply: i === parts.length - 1 ? row.reply : "", task: row.task?.id, fileCount: files[i]!.length }]);
+}
+
 // A single exchange can exceed the shell's output limit. Cut it only between
 // Unicode characters and keep each fragment attributed to its original speaker.
-function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
+function digestFragment({ at, prompt, reply, task, fileCount }: DigestRow, offset: number) {
   const length = prompt.length + reply.length;
   if (offset && offset >= length) throw new Error("digest cursor is past the end of the turn; read the day again");
   const time = when(at, 0);
@@ -180,7 +268,7 @@ function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
     if (end !== prompt.length && unit >= 0xdc00 && unit <= 0xdfff) end--;
     const turn = { time, user: prompt.slice(offset, end),
       dou: reply.slice(Math.max(0, offset - prompt.length), Math.max(0, end - prompt.length)),
-      ...(!offset && task?.files?.length ? { task: task.id, fileCount: task.files.length } : {}),
+      ...(!offset && fileCount ? { task, fileCount } : {}),
       ...(offset ? { continued: true } : {}) };
     const bytes = Buffer.byteLength(JSON.stringify(turn)) + 1;
     if (bytes <= memoryPageBytes) return { turn, bytes, next: end < length ? end : undefined };
@@ -194,6 +282,7 @@ function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
 export class Memory {
   readonly #directory: string;
   #imageNames?: Set<string>;
+  #inputDays?: Map<string, Set<string>>;
   readonly #cardsFile: string;
   #cards?: RecoveredCards;
   readonly #originsFile: string;
@@ -286,6 +375,7 @@ export class Memory {
       appendFileSync(join(this.#directory, dayOf(said.at) + ".jsonl"), prior + JSON.stringify(said) + "\n", { mode: 0o600 });
       for (const row of [previous, said]) {
         for (const name of row?.task?.images ?? []) this.#imageNames?.add(name);
+        if (row && this.#inputDays) this.#indexInputs(this.#inputDays, row);
       }
       return true;
     } catch (error) {
@@ -353,6 +443,33 @@ export class Memory {
     return existsSync(file) ? readFileSync(file, "utf8") : "";
   }
 
+  #indexInputs(index: Map<string, Set<string>>, row: Said) {
+    if (!row.task?.additions?.length) return;
+    const stored = dayOf(row.at);
+    for (const part of inputsOf(row)) {
+      const spoken = dayOf(part.at);
+      if (spoken === stored) continue;
+      if (!index.has(spoken)) index.set(spoken, new Set());
+      index.get(spoken)!.add(stored);
+    }
+  }
+
+  // Only joined inputs can point outside their original day file. Index those files once;
+  // keep() adds later writes, including newly recovered input boundaries.
+  #sources(day: string) {
+    if (!this.#inputDays) {
+      const index = new Map<string, Set<string>>();
+      for (const stored of this.days()) {
+        for (const line of this.#dayText(stored).split("\n")) {
+          if (!line.includes('"additions"')) continue;
+          try { this.#indexInputs(index, JSON.parse(line)); } catch { /* Same unreadable line as #day. */ }
+        }
+      }
+      this.#inputDays = index;
+    }
+    return [day, ...[...this.#inputDays.get(day) ?? []].sort()];
+  }
+
   // Task IDs survive eviction and restart. If recovery appended a newer outcome for the same
   // task, every reader gets it once. Old lines keep their existing IDs.
   #day(day: string, text = this.#dayText(day), retained: readonly SavedTurn[] = []) {
@@ -405,34 +522,42 @@ export class Memory {
     let last = "";
     for (const date of day ? [day] : this.days()) {
       if (before && date > before[1]) continue;
-      const rows = this.#day(date, undefined, retained).reverse();
+      const sources = day ? this.#sources(day) : [date];
+      const rows = sources.flatMap(source => this.#day(source, undefined, retained)).flatMap(row => {
+        const all = inputsOf(row);
+        const parts = day ? all.filter(p => dayOf(p.at) === day) : all;
+        if (!parts.length) return [];
+        const files = parts.length === all.length ? row.task?.files ?? []
+          : filesByInput(row, all).flatMap((group, i) => dayOf(all[i]!.at) === day ? group : []);
+        return [{ row, parts, files, at: parts[0]!.at, outcome: parts.includes(all.at(-1)!) }];
+      }).sort((a, b) => a.at - b.at).reverse();
       let start = 0;
       if (before && date === before[1]) {
-        const index = rows.findIndex(row => row.id === before[2] || row.replaces === before[2]);
+        const index = rows.findIndex(({ row }) => row.id === before[2] || row.replaces === before[2]);
         if (index < 0) throw new Error("recall cursor no longer exists; repeat the search");
         start = before[3] ? index : index + 1;
       }
-      for (const said of rows.slice(start)) {
-        const attachments = said.task?.files ?? [];
+      for (const { row: said, at, parts, files: attachments, outcome } of rows.slice(start)) {
         const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
         if (filesOn && !files.length) continue;
-        const citations = said.task?.citations ?? said.citations ?? [];
-        if (!matchesHistory(words, said.prompt, said.reply, files, citations)) continue;
+        const citations = outcome ? said.task?.citations ?? said.citations ?? [] : [];
+        const reply = outcome ? said.reply : "";
+        if (!matchesHistory(words, parts.map(p => p.text).join("\n"), reply, files, citations)) continue;
         if (found.length === maxRecalled) return { turns: found, more: true, next: last };
         const position = `${date}/${said.id}`;
-        const offset = before && before[3] && date === before[1] && said.id === before[2] ? Number(before[3]) : 0;
+        const offset = before && before[3] && date === before[1] && (said.id === before[2] || said.replaces === before[2]) ? Number(before[3]) : 0;
         if (offset && offset >= files.length) throw new Error("invalid recall attachment offset");
-        const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(said.at))) / 86_400_000);
+        const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(at))) / 86_400_000);
         const turn = {
-          time: when(said.at, 0),
+          time: when(at, 0),
           ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
-          user: excerpt(said.prompt, said.prompt.toLowerCase(), words),
-          dou: excerpt(said.reply, said.reply.toLowerCase(), words),
+          user: recalledWords(parts, words),
+          dou: excerpt(reply, reply.toLowerCase(), words),
           ...(files.length ? { files: files.slice(offset) } : {}),
           entrance: said.entrance,
           ...(said.task ? { task: said.task.id, status: said.task.status } : {}),
           ...(said.task || citations.length ? {
-            citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task?.links ?? [],
+            citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: outcome ? said.task?.links ?? [] : [],
           } : {}),
         };
         let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
@@ -488,19 +613,33 @@ export class Memory {
       .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !/^`?NO_ALERT`?\b/u.test(said.reply.trim())));
   }
 
-  // Pin the end of the append-only day file. Later turns and undo receipts can
-  // change a turn's position or text between pages, even after midnight.
+  // Pin every contributing day file. A late message or undo can change both the
+  // input ordering and a reply between pages. Old cursors finish their original whole-turn view.
   digest(rawDay?: unknown, after?: unknown) {
-    const cursor = typeof after === "string" && /^(\d{4}-\d\d-\d\d)\/(\d+)\/(\d+)\/(\d+)$/u.exec(after);
+    const cursor = typeof after === "string" && /^(\d{4}-\d\d-\d\d)\/(\d+|v\d+(?:,\d{4}-\d\d-\d\d:\d+)*)\/(\d+)\/(\d+)$/u.exec(after);
     if (after !== undefined && !cursor) throw new Error("invalid digest cursor");
     if (rawDay !== undefined && typeof rawDay !== "string") throw new Error("invalid day: expected YYYY-MM-DD");
     const day = rawDay?.trim() || (cursor ? cursor[1]! : dayOf(Date.now()));
     if (!/^\d{4}-\d\d-\d\d$/u.test(day)) throw new Error("invalid day: expected YYYY-MM-DD");
     if (cursor && cursor[1] !== day) throw new Error("digest cursor belongs to a different day");
-    const text = this.#dayText(day);
-    const through = cursor ? Number(cursor[2]) : text.length;
-    if (through > text.length) throw new Error("digest archive changed; read the day again");
-    const rows = this.#day(day, text.slice(0, through));
+    const legacy = Boolean(cursor && !cursor[2]!.startsWith("v"));
+    const sources = cursor
+      ? cursor[2]!.replace(/^v/u, "").split(",").map((entry, i) => {
+        const [source, length] = i ? entry.split(":") : [day, entry];
+        return { source: source!, through: Number(length) };
+      })
+      : this.#sources(day).map(source => ({ source, through: undefined }));
+    const pinned: string[] = [];
+    const rows = sources.flatMap(({ source, through }, i) => {
+      const text = this.#dayText(source);
+      const end = through ?? text.length;
+      if (end > text.length) throw new Error("digest archive changed; read the day again");
+      pinned.push(i ? source + ":" + end : String(end));
+      const archived = this.#day(source, text.slice(0, end));
+      return legacy ? archived.map(row => ({ at: row.at, prompt: row.prompt, reply: row.reply,
+        task: row.task?.id, fileCount: row.task?.files?.length })) : archived.flatMap(row => digestInputs(row, day));
+    }).sort((a, b) => a.at - b.at);
+    const snapshot = (legacy ? "" : "v") + pinned.join(",");
     const first = cursor ? Number(cursor[3]) : 0;
     if (cursor && first >= rows.length) throw new Error("digest cursor no longer exists; read the day again");
     let offset = cursor ? Number(cursor[4]) : 0;
@@ -509,7 +648,7 @@ export class Memory {
     let bytes = 0;
     for (let i = first; i < rows.length; i++) {
       const fragment = digestFragment(rows[i]!, offset);
-      const position = `${day}/${through}/${i}/`;
+      const position = `${day}/${snapshot}/${i}/`;
       if (bytes + fragment.bytes > memoryPageBytes) return page(position + offset);
       turns.push(fragment.turn);
       bytes += fragment.bytes;
