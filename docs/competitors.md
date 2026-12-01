@@ -59,6 +59,23 @@ This comparison starts with a job someone can give the product: tell it a person
 | Speak up at the right time | A reminder arrives at its due time, survives disconnection, and stops when withdrawn. For a condition such as incoming mail, only the agreed event causes a notification. | In two isolated mail channels Dou showed all six expected arrivals in each, once, including mail received while the Core was offline. Pausing a channel stopped it, including a header read already in flight. The main feed and its event stream contained none of those subjects. Other proactive interruptions remain a separate product decision. [Mail subscriptions](plugins.md#new-mail-in-a-channel) |
 | Start using a personal agent | On a new primary Mac a user can adopt their own notes, pair a second device, ask a sourced question and see a recorded correction. The secondary device must use that same primary. | In an isolated first launch, the Mac app adopted an existing notes folder. Its terminal quoted line 3. A separately paired Mac client changed the meeting point, producing one commit, and the terminal quoted the new line. Both clients ran on one physical Mac with a local model substitute. A second person's installation and a paid provider interaction remain open. [Productization](productization.md) |
 
+### Did the live model find the original line?
+
+On December 1 we reviewed the primary Mac's existing execution traces for November 19 through December 1. Across 192 traced task IDs we could recover 65 distinct verified references from 35 tasks, using the older citation tool, the later command-line tool and retained structured answers. Repeated receipts for the same path, line and quote within a task count once. Jobs without a reference include many other kinds of request, so these numbers cannot measure how often an answer that needed a source got one.
+
+In 21 tasks, 40 quoted passages were absent from the model's initial input and appeared in a recorded read of the same note **before** the citation call. One completed app task had its original request, final model reply and two source cards preserved under the same task ID. The request supplied neither filename nor quotation. Both reads preceded the citation calls, both excerpts matched the recorded lines in the task's own Git commit, and both still matched the working notes. This is field evidence for retrieval and source retention. It leaves the separate question of choosing between yesterday's decision and today's correction open.
+
+Opening all 65 references against the December 1 notes gave a different answer from verifying them at the time:
+
+| Where the quoted words could be found on December 1 | References |
+| --- | ---: |
+| At the recorded path and line | 53 |
+| In the same file, on a different line | 3 |
+| File present, exact wording absent | 8 |
+| Path no longer readable | 1 |
+
+Of the 12 that had moved or disappeared, nine had an exact path, line and quotation in a reachable Git version. Three had no such match in the same-path file revisions examined. Across the full set, the task's own commit was identifiable for 23 references, and all 23 matched there. A commit chosen by timestamp can miss an uncommitted edit. A later matching revision can establish the text existed, but cannot establish that it was the version the model saw. Only two of the 65 references were still attached to a structured task in the retained state or archive. Older tool receipts can establish that the program accepted a citation, even when the saved conversation cannot establish which source card the owner saw. This review issued no new model requests and made no changes to the notebook.
+
 ### Finding a decision first spoken in a voice message
 
 The Mandarin recording says “周六我们在北侧凉亭集合。等一下，我说错了。最后确定的集合地点是西侧取票处。” A later question asks where to meet. The old and new places must remain distinguishable. A link back to the written transcript and a link that plays the speaker’s words are two separately observable results.
