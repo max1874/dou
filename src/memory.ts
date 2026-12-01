@@ -23,6 +23,22 @@ export type Said = {
 };
 export type SavedTurn = Said & { task: NonNullable<Said["task"]> };
 
+export const changeReceipt = (paths: string[], commit: string) => `（改动了 ${paths.join("、")}，${commit}）`;
+
+function sameTranscript(row: Said, saved: Said) {
+  if (row.task || row.at !== saved.at || row.topic !== saved.topic || row.prompt !== saved.prompt) return false;
+  return matchesRecordedReply(row.reply, saved);
+}
+
+export function matchesRecordedReply(reply: string, saved: Said) {
+  if (reply === saved.reply) return true;
+  const task = saved.task;
+  if (task?.status !== "已完成" || !task.changes.length) return false;
+  // The old renderer omitted only the commit receipt on a completed task. Keep its action suffix.
+  const prefix = task.text + "\n" + changeReceipt(task.changes, task.commit);
+  return saved.reply.startsWith(prefix) && reply === task.text + saved.reply.slice(prefix.length);
+}
+
 // Older structured task snapshots kept the program's commit receipt and its short SHA.
 // Only the workspace can resolve that reference and verify the commit belongs to this task.
 export function changeRevision(task: Pick<SavedTurn["task"], "revision" | "changes" | "commit" | "status">) {
@@ -157,8 +173,7 @@ export class Memory {
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
         return this.keep(said);
       }
-      const legacy = rows.filter(row => !row.task && row.at === previous.at && row.topic === previous.topic &&
-        row.prompt === previous.prompt && row.reply === previous.reply);
+      const legacy = rows.filter(row => sameTranscript(row, previous));
       return this.keep(legacy.length === 1 ? { ...said, replaces: legacy[0]!.id } : said);
     } catch (error) {
       console.error("Dou could not preserve the task's archive:", error);
@@ -185,25 +200,40 @@ export class Memory {
 
   // Task IDs survive eviction and restart. If recovery appended a newer outcome for the same
   // task, every reader gets it once. Old lines keep their existing IDs.
-  #day(day: string, text = this.#dayText(day)) {
+  #day(day: string, text = this.#dayText(day), retained: readonly SavedTurn[] = []) {
     const rows: (Said & { id: string })[] = [];
     const positions = new Map<string, number>();
+    const transcripts = new Map<number, number[]>();
+    const include = (said: Said, id: string, retainedOnly = false) => {
+      const existing = positions.get(id);
+      if (retainedOnly && existing !== undefined) return;
+      let replaces = said.replaces;
+      if (existing === undefined && !replaces && said.task && (retainedOnly || said.task.changes.length)) {
+        const matches = transcripts.get(said.at)?.filter(slot => sameTranscript(rows[slot]!, said));
+        if (matches?.length === 1) replaces = rows[matches[0]!]!.id;
+      }
+      if (retainedOnly && !replaces) return;
+      const slot = existing ?? (replaces ? positions.get(replaces) : undefined) ?? rows.length;
+      positions.set(id, slot);
+      rows[slot] = { ...said, replaces: replaces ?? rows[slot]?.replaces, id };
+      if (!said.task) {
+        const slots = transcripts.get(said.at);
+        if (slots) slots.push(slot);
+        else transcripts.set(said.at, [slot]);
+      }
+    };
     const lines = text.split("\n").filter(Boolean);
     for (const [index, line] of lines.entries()) {
       try {
         const said: Said = JSON.parse(line);
-        const id = said.task ? "t" + said.task.id : `m-${day}-${index}`;
-        // Keep the transcript's original position when a task snapshot replaces
-        // it, including when two turns have the same millisecond.
-        const slot = positions.get(id) ?? (said.replaces ? positions.get(said.replaces) : undefined) ?? rows.length;
-        positions.set(id, slot);
-        rows[slot] = { ...said, replaces: said.replaces ?? rows[slot]?.replaces, id };
+        include(said, said.task ? "t" + said.task.id : `m-${day}-${index}`);
       } catch { /* Ignore an unreadable line without losing the rest of the day. */ }
     }
+    for (const turn of retained) if (dayOf(turn.at) === day) include(turn, "t" + turn.task.id, true);
     return rows.sort((a, b) => a.at - b.at);
   }
 
-  recall(args: { words?: unknown; day?: unknown; before?: unknown; filesOn?: unknown }) {
+  recall(args: { words?: unknown; day?: unknown; before?: unknown; filesOn?: unknown }, retained: readonly SavedTurn[] = []) {
     const words = typeof args.words === "string" ? [...new Set(args.words.toLowerCase().split(/\s+/u).filter(Boolean))] : [];
     const day = typeof args.day === "string" ? args.day.trim() : "";
     const filesOn = args.filesOn;
@@ -220,7 +250,7 @@ export class Memory {
     let last = "";
     for (const date of day ? [day] : this.days()) {
       if (before && date > before[1]) continue;
-      const rows = this.#day(date).reverse();
+      const rows = this.#day(date, undefined, retained).reverse();
       let start = 0;
       if (before && date === before[1]) {
         const index = rows.findIndex(row => row.id === before[2] || row.replaces === before[2]);

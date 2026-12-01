@@ -34,6 +34,8 @@ In an isolated notebook, enter a one-time reminder six years ahead and a countdo
 
 ## Undoing an archived note change
 
+Have a pre-receipt Core (`1e2d0a2`) write a note. Upgrade the same notebook and ask from the terminal which file changed. Compare the reply with the original file and commit. After 42 more messages and a restart, search for the original request and undo it. Expect one search result, the same commit in recall and one revert. Also open an archive where `b106910` already appended a duplicate, and one with two indistinguishable original transcripts. The former must show one exchange. Both ambiguous transcripts must retain their own identities. Verify that opening each archive leaves its bytes intact.
+
 Undo a content edit to a group-readable note (`0640`) under umask `077`, both with a clean Git status and with a later handwritten line. Compare the restored text and the permission bits. Also make a note private (`0600`) after Dou commits and undo under umask `022`. Repeating the undo must preserve the owner's current permissions and leave a single revert commit.
 
 For note titles, use two distinct names near the filesystem's actual component limit that can be created directly in the workspace. Give Dou a new fact to store under one name and correct a line in the other. Compare both original names, file contents, the edited file's mode and the two commit receipts. After a restart, another entrance must quote the corrected line. Undo the correction and check the earlier line. For a short title, leave an unrelated hidden file using the former staging name beside it and verify its bytes survive the write.

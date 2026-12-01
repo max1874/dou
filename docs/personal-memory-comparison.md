@@ -16,6 +16,12 @@ For 22 references across 15 later tasks, the excerpt was absent from the initial
 
 Sixteen of the 24 excerpts were added in a Git change that also removed a nonempty line. That can happen when appending to an existing paragraph as well as when correcting a decision. The retained records did not identify both entrances for these pairs. Whether a later answer independently chooses the current decision or the original words after a cross-entrance correction is still an open field question.
 
+A separate read of 31 writing tasks found six where at least eight consecutive letters or digits from the original request appeared in newly added note text. All six requests could still be recalled, and all six notes retained that wording. None yielded a verified later citation of the same words under the read-before-cite criterion above.
+
+### Finding an older note change from the original exchange
+
+A notebook created with `1e2d0a2` kept the answer “记好了。” and the file and commit in separate records. On `b106910`, asking from the terminal retrieved only the answer. After 42 other messages and a restart, Mac search showed that one exchange twice. In the revised Core, recall returned the original file and commit both before and after eviction. Mac search showed one answer with the file and Undo, including in the notebook where the previous release had already produced two rows. Undo removed the created file in one revert commit. These runs used a local model substitute. On the primary Mac, a read-only comparison recovered the original file and commit for all five retained note changes whose archived transcripts lacked a task ID.
+
 ### Finding an answer by words that appeared only in its source
 
 A Mac search of the paired primary's 196 history items could reopen both saved citations. Each contained a six-letter or six-character passage absent from its question, reply and attachment names. Searching for each passage returned its original answer in zero of the two cases on `57a53c6`. Only the counts were retained.

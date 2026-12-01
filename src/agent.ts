@@ -3,7 +3,7 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { changeRevision, dayOf, displayCommit, type Memory, type SavedTurn } from "./memory.ts";
+import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type Memory, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
@@ -106,7 +106,7 @@ const filed = (files?: SavedFile[]) => files?.length ? "\n\n" + attachments(file
 // What became of a task, as Dou remembers it: the model's words, then what the program knows it changed. A rendered citation
 // line there would teach the model to write its own; where a note was recorded is the program's to say, not the reply's.
 function told(task: Task) {
-  const changed = task.changes.length ? `（改动了 ${task.changes.join("、")}，${task.commit}）` : "";
+  const changed = task.changes.length ? changeReceipt(task.changes, task.commit) : "";
   const action = did(task);
   return (task.status === "已完成" ? task.result + (changed && "\n" + changed)
     : task.status === "已停止" ? `（用户中断了这件事。${task.result ? "中断前说到：" + task.result : ""}）${changed}`
@@ -487,7 +487,7 @@ export class Agent {
       });
       const commit = displayCommit(committed("已撤销，提交", done));
       const task = { ...entry.task, revision: undefined, commit };
-      const record = (receipt: string) => `（改动了 ${task.changes.join("、")}，${receipt}）`;
+      const record = (receipt: string) => changeReceipt(task.changes, receipt);
       const offset = entry.reply.lastIndexOf(record(entry.task.commit));
       const reply = offset < 0 ? entry.reply + "\n" + record(commit) :
         entry.reply.slice(0, offset) + record(commit) + entry.reply.slice(offset + record(entry.task.commit).length);
@@ -496,9 +496,9 @@ export class Agent {
       if (live) { live.commit = commit; delete live.revision; }
       const history = this.#store.value.history;
       const backgroundPrompt = `（后台那件事结束了：${briefPrompt(task.prompt)}）`;
-      const oldTurns = history.filter(t => t.task === undefined && t.topic === entry.topic && t.reply === entry.reply &&
+      const oldTurns = history.filter(t => t.task === undefined && t.topic === entry.topic && matchesRecordedReply(t.reply, entry) &&
         ((t.at === entry.at && t.prompt === entry.prompt) || (task.background && t.prompt === backgroundPrompt)));
-      const turn = history.find(t => t.task === id && t.reply === entry.reply) ?? (oldTurns.length === 1 ? oldTurns[0] : undefined);
+      const turn = history.find(t => t.task === id && matchesRecordedReply(t.reply, entry)) ?? (oldTurns.length === 1 ? oldTurns[0] : undefined);
       if (turn) { turn.reply = reply; turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply); }
     }
     const at = pending[id];
@@ -878,7 +878,8 @@ export class Agent {
           task.steps.push(step);
           this.#events.step(task, step);
           this.#events.changed(task);
-          result = this.#memory.recall(args);
+          const retained = this.#tasks.filter(t => t.at && t.status === "已完成" && (t.changes.length || t.citations?.length));
+          result = this.#memory.recall(args, retained.map(t => saidTask(t)));
         } else if (action === "digest") {
           const page = this.#memory.digest(args.day, args.after);
           const step: Step = { name: "recall", subject: `digest ${page.day}` };
