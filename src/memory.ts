@@ -30,14 +30,10 @@ export type Said = {
 type ArchiveOrigin = Pick<Said, "entrance" | "notice">;
 export type OriginReceipt = { at: number; origin: ArchiveOrigin; matches: (row: Said) => boolean };
 export type SavedTurn = Said & { task: NonNullable<Said["task"]> };
+type ArchiveRow = Said & { id: string };
 type RecoveredCards = Record<string, { hash: string; citations: NonNullable<Said["citations"]> }>;
 
 export const changeReceipt = (paths: string[], commit: string) => `（改动了 ${paths.join("、")}，${commit}）`;
-
-function sameTranscript(row: Said, saved: Said) {
-  if (row.task || row.at !== saved.at || row.topic !== saved.topic || row.prompt !== saved.prompt) return false;
-  return matchesRecordedReply(row.reply, saved);
-}
 
 export function matchesRecordedReply(reply: string, saved: Said) {
   if (reply === saved.reply) return true;
@@ -46,6 +42,42 @@ export function matchesRecordedReply(reply: string, saved: Said) {
   // The old renderer omitted only the commit receipt on a completed task. Keep its action suffix.
   const prefix = task.text + "\n" + changeReceipt(task.changes, task.commit);
   return saved.reply.startsWith(prefix) && reply === task.text + saved.reply.slice(prefix.length);
+}
+
+// Some early writers omitted the topic. Count both sides across topics before using a
+// missing topic as a wildcard. Repeated snapshots of one task still prove only one identity.
+function transcriptLinks(records: ArchiveRow[], retained: ArchiveRow[]) {
+  const links = new Map<string, string>();
+  const claimed = new Set<string>();
+  const groups = new Map<number, { lines: ArchiveRow[]; tasks: ArchiveRow[] }>();
+  for (const line of records) {
+    if (line.task && line.replaces) {
+      links.set(line.id, line.replaces);
+      claimed.add(line.replaces);
+    }
+    if (line.task || line.notice) continue;
+    let group = groups.get(line.at);
+    if (!group) groups.set(line.at, group = { lines: [], tasks: [] });
+    group.lines.push(line);
+  }
+  for (const record of [...records, ...retained]) {
+    if (record.task) groups.get(record.at)?.tasks.push(record);
+  }
+  for (const { lines, tasks } of groups.values()) {
+    if (!tasks.length) continue;
+    const candidates = lines.map(line => ({
+      line, matches: tasks.filter(t => (line.topic === undefined || line.topic === t.topic) &&
+        (!line.entrance || !t.entrance || line.entrance === t.entrance) &&
+        t.prompt === line.prompt && matchesRecordedReply(line.reply, t)),
+    }));
+    for (const { line, matches } of candidates) {
+      const task = matches[0];
+      if (!task || links.has(task.id) || claimed.has(line.id) || matches.some(t => t.id !== task.id) ||
+          candidates.some(c => c.line !== line && c.matches.some(t => t.id === task.id))) continue;
+      links.set(task.id, line.id);
+    }
+  }
+  return links;
 }
 
 // Older structured task snapshots kept the program's commit receipt and its short SHA.
@@ -243,9 +275,10 @@ export class Memory {
     this.#origins = origins;
   }
 
-  keep(said: Said) {
+  keep(said: Said, previous?: Said) {
     try {
-      appendFileSync(join(this.#directory, dayOf(said.at) + ".jsonl"), JSON.stringify(said) + "\n", { mode: 0o600 });
+      const prior = previous ? JSON.stringify(previous) + "\n" : "";
+      appendFileSync(join(this.#directory, dayOf(said.at) + ".jsonl"), prior + JSON.stringify(said) + "\n", { mode: 0o600 });
       return true;
     } catch (error) {
       console.error("Dou could not keep what was said:", error);
@@ -254,9 +287,9 @@ export class Memory {
   }
 
   // The task in state is the last source for its evidence on eviction, and for a changed commit
-  // on undo. Amend only that day's file. A legacy transcript has no task number: replace it only
-  // when its original time, topic and full exchange identify one line.
-  preserve(said: SavedTurn, previous: Said = said) {
+  // on undo. Keep its original receipt if undo changes a task before its first structured
+  // snapshot. Readers can then check its identity against every other task on that day.
+  preserve(said: SavedTurn, previous: SavedTurn = said) {
     try {
       const rows = this.#day(dayOf(said.at));
       const stored = rows.find(row => row.task?.id === said.task.id)?.task;
@@ -264,10 +297,11 @@ export class Memory {
         if (stored.status === said.task.status && stored.commit === said.task.commit && stored.revision === said.task.revision &&
             stored.presented === said.task.presented &&
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
-        return this.keep(said);
+        // The prior line already holds any explicit replacement. A link derived by a
+        // reader may become ambiguous as other retained tasks enter the archive.
+        return this.keep({ ...said, replaces: undefined });
       }
-      const legacy = rows.filter(row => sameTranscript(row, previous));
-      return this.keep(legacy.length === 1 ? { ...said, replaces: legacy[0]!.id } : said);
+      return this.keep(said, previous !== said ? previous : undefined);
     } catch (error) {
       console.error("Dou could not preserve the task's archive:", error);
       return false;
@@ -294,43 +328,36 @@ export class Memory {
   // Task IDs survive eviction and restart. If recovery appended a newer outcome for the same
   // task, every reader gets it once. Old lines keep their existing IDs.
   #day(day: string, text = this.#dayText(day), retained: readonly SavedTurn[] = []) {
-    const rows: (Said & { id: string })[] = [];
-    const positions = new Map<string, number>();
-    const transcripts = new Map<number, number[]>();
-    const include = (said: Said, id: string, retainedOnly = false) => {
-      const existing = positions.get(id);
-      if (retainedOnly && existing !== undefined) return;
-      let replaces = said.replaces;
-      if (existing === undefined && !replaces && said.task && (retainedOnly || said.task.changes.length)) {
-        const matches = transcripts.get(said.at)?.filter(slot => sameTranscript(rows[slot]!, said));
-        if (matches?.length === 1) replaces = rows[matches[0]!]!.id;
-      }
-      if (retainedOnly && !replaces) return;
-      const slot = existing ?? (replaces ? positions.get(replaces) : undefined) ?? rows.length;
-      positions.set(id, slot);
-      rows[slot] = { ...said, replaces: replaces ?? rows[slot]?.replaces, id };
-      if (!said.task) {
-        const origin = this.#origins?.[id];
-        if (!said.entrance && !said.notice && origin && origin.hash === transcriptHash(said)) {
-          rows[slot]!.entrance = origin.entrance;
-          rows[slot]!.notice = origin.notice;
-        }
-        const saved = this.#cards?.[id];
-        if (saved && saved.hash === transcriptHash(said)) rows[slot]!.citations = saved.citations;
-        const slots = transcripts.get(said.at);
-        if (slots) slots.push(slot);
-        else transcripts.set(said.at, [slot]);
-      }
-    };
+    const records: ArchiveRow[] = [];
     const lines = text.split("\n").filter(Boolean);
     for (const [index, line] of lines.entries()) {
       try {
         const said: Said = JSON.parse(line);
-        include(said, said.task ? "t" + said.task.id : `m-${day}-${index}`);
+        const id = said.task ? "t" + said.task.id : `m-${day}-${index}`;
+        const origin = !said.task && this.#origins?.[id];
+        if (!said.entrance && !said.notice && origin && origin.hash === transcriptHash(said)) {
+          said.entrance = origin.entrance;
+          said.notice = origin.notice;
+        }
+        const saved = !said.task && this.#cards?.[id];
+        if (saved && saved.hash === transcriptHash(said)) said.citations = saved.citations;
+        records.push({ ...said, id });
       } catch { /* Ignore an unreadable line without losing the rest of the day. */ }
     }
-    for (const turn of retained) if (dayOf(turn.at) === day) include(turn, "t" + turn.task.id, true);
-    return rows.sort((a, b) => a.at - b.at);
+    const live = retained.filter(t => dayOf(t.at) === day).map(t => ({ ...t, id: "t" + t.task.id }));
+    const links = transcriptLinks(records, live);
+    const latest = new Map<string, ArchiveRow>(live.map(t => [t.id, t]));
+    for (const row of records) if (row.task) latest.set(row.id, row);
+    const replacement = new Map([...links].map(([id, original]) => [original, id]));
+    const rows = new Map<string, ArchiveRow>();
+    for (const record of records) {
+      const id = replacement.get(record.id) ?? record.id;
+      if (rows.has(id)) continue;
+      const row = latest.get(id) ?? record;
+      const replaces = links.get(id);
+      rows.set(id, replaces ? { ...row, replaces } : row);
+    }
+    return [...rows.values()].sort((a, b) => a.at - b.at);
   }
 
   recall(args: { words?: unknown; day?: unknown; before?: unknown; filesOn?: unknown }, retained: readonly SavedTurn[] = []) {

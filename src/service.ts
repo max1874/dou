@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, entrance, isSilentScheduled, saidTask } from "./agent.ts";
+import { Agent, entrance, finishedTurns, isSilentScheduled } from "./agent.ts";
 import type { OwnerReply, Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -699,8 +699,7 @@ export async function serve(location: Location) {
           ...store.value.notices.map(noticeItem),
         ];
         const liveIds = new Set(live.map(cur => cur.id));
-        const retained = tasks.filter(task => task.at && ended(task)).map(task => saidTask(task));
-        const archived = memory.entries(day, retained).map(archivedItem).filter(entry => !liveIds.has(entry.id));
+        const archived = memory.entries(day, finishedTurns(tasks)).map(archivedItem).filter(entry => !liveIds.has(entry.id));
         const daySet = new Set<string>(memory.days());
         for (const cur of live) if (cur.at > 0) daySet.add(dayOf(cur.at));
         const days = [...daySet].sort().reverse();

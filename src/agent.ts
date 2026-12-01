@@ -218,7 +218,7 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 }
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
-export function saidTask(task: Task, reply = told(task)) {
+function saidTask(task: Task, reply = told(task)) {
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
       ...task.presented ? { presented: true } : {},
@@ -226,6 +226,10 @@ export function saidTask(task: Task, reply = told(task)) {
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
       originals: task.originals, originalPaths: task.originalPaths, noteWrites: task.noteWrites } };
 }
+
+export const finishedTurns = (tasks: readonly Task[]) => tasks
+  .filter(t => t.at && t.status !== "进行中" && t.status !== "排队中" && !isSilentScheduled(t))
+  .map(t => saidTask(t));
 
 export class Agent {
   readonly #workspace: Workspace;
@@ -878,8 +882,7 @@ export class Agent {
           task.steps.push(step);
           this.#events.step(task, step);
           this.#events.changed(task);
-          const retained = this.#tasks.filter(t => t.at && t.status === "已完成" && (t.changes.length || t.citations?.length));
-          result = this.#memory.recall(args, retained.map(t => saidTask(t)));
+          result = this.#memory.recall(args, finishedTurns(this.#tasks));
         } else if (action === "digest") {
           const page = this.#memory.digest(args.day, args.after);
           const step: Step = { name: "recall", subject: `digest ${page.day}` };
