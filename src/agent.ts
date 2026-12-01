@@ -875,7 +875,8 @@ export class Agent {
       `${topicGuide.trimStart()}\nNow: ${when(Date.now(), 0)} (Beijing time). A user message starts with the time it was sent, in brackets; ` +
       `answer about times from these, not from earlier replies.`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
-      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt) + filed(turn.files), (turn.images ?? []).filter(name => shown.get(name) === turn)),
+      prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt) + filed(turn.files),
+        turn.images ?? [], name => shown.get(name) === turn),
       reply: turn.reply,
     })));
     const prompt = await this.#content(running + sent(task.at, asked(task)) + filed(task.files) + "\n\n" + replying, task.images ?? []);
@@ -1118,10 +1119,25 @@ export class Agent {
     this.#store.save();
   }
 
-  async #content(text: string, images: string[]): Promise<string | Part[]> {
+  async #content(text: string, images: string[], include?: (name: string) => boolean): Promise<string | Part[]> {
     if (!images.length) return text;
-    const urls = await Promise.all(images.map(name => this.#images.url(name).catch(() => "")));
-    return [{ type: "text", text }, ...urls.filter(Boolean).map(url => ({ type: "image_url" as const, image_url: { url } }))];
+    if (include && !images.some(include)) return `${text}\n（原消息的 ${images.length} 张图本轮均未附上）`;
+    const slots = await Promise.all(images.map(async (name, index) => {
+      if (include) {
+        if (!include(name)) return { note: "本轮未附上" };
+        const first = images.indexOf(name);
+        if (first !== index) return { note: `与第 ${first + 1} 张是同一张` };
+      }
+      try { return { url: await this.#images.url(name) }; }
+      catch { return { note: "无法读取" }; }
+    }));
+    const needsPositions = slots.some(slot => slot.note);
+    const parts: Part[] = [{ type: "text", text }];
+    for (const [index, slot] of slots.entries()) {
+      if (needsPositions) parts.push({ type: "text", text: `（原消息第 ${index + 1} 张图${slot.note ?? "如下"}）` });
+      if (slot.url) parts.push({ type: "image_url", image_url: { url: slot.url } });
+    }
+    return parts;
   }
 
   #pruneImages() {

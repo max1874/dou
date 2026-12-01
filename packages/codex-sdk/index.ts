@@ -53,6 +53,7 @@ function buildEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 
 function collectPrompt(request: HarnessRequest, imageDir: string): { text: string; imageFiles: string[] } {
   const imageFiles: string[] = [];
+  let imageNumber = 0;
   const materialize = (content: string | Part[], attachCurrent: boolean) => {
     if (typeof content === "string") return content;
     const out: string[] = [];
@@ -63,7 +64,7 @@ function collectPrompt(request: HarnessRequest, imageDir: string): { text: strin
         const match = /^data:image\/([a-z0-9+.-]+);base64,(.+)$/iu.exec(part.image_url.url);
         if (match) {
           const ext = match[1] === "jpeg" ? "jpg" : match[1]!;
-          const file = join(imageDir, `image-${imageFiles.length + 1}.${ext}`);
+          const file = join(imageDir, `image-${++imageNumber}.${ext}`);
           writeFileSync(file, Buffer.from(match[2]!, "base64"));
           if (attachCurrent) imageFiles.push(file);
           out.push(`[Attached image: ${file}]`);
