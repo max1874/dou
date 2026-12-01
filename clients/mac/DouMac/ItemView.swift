@@ -164,12 +164,14 @@ private struct Prompt: View {
     }
 }
 
-private struct MessageImages: View {
+struct MessageImages: View {
     let names: [String]
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            ForEach(names, id: \.self) { MessageImageThumbnail(name: $0) }
+            ForEach(names.indices, id: \.self) { index in
+                MessageImageThumbnail(name: names[index]).id(names[index])
+            }
         }
     }
 }

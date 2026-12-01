@@ -128,6 +128,8 @@ export type Task = {
   prompt: string;
   // Offsets into prompt preserve the individual messages when several inputs become one task.
   additions?: { at: number; offset: number }[];
+  // The words to display when the model's prompt contains an attachment stand-in.
+  words?: string;
   // The images sent with the message, by their names in the image store.
   images?: string[];
   // The files sent with it, kept in the inbox, where the model reads them.
@@ -220,7 +222,8 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 // Archive under the original message's Beijing day, including work that finishes after midnight.
 function saidTask(task: Task, reply = told(task)) {
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
-    task: { id: task.id, status: task.status, prompt: task.prompt, text: task.result, background: task.background,
+    task: { id: task.id, status: task.status, prompt: task.prompt, words: task.words, text: task.result, background: task.background,
+      ...(task.images?.length ? { images: task.images } : {}),
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
@@ -288,11 +291,12 @@ export class Agent {
       // Attachments must be discoverable through recall now. A retained commit is already
       // available to undo and travels with the task when it leaves recent history.
       for (const task of ended) {
-        if (task.at && task.files?.length && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
+        if (task.at && (task.files?.length || task.images?.length) && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
           memory.preserve(saidTask(task));
         }
       }
     }
+    this.#pruneImages();
   }
 
   get #tasks() { return this.#store.value.tasks; }
@@ -345,7 +349,11 @@ export class Agent {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
     const sentFiles = files.filter(file => !file.source?.quoted).length;
     const sentOnly = [images.length && `${images.length} 张图`, sentFiles && `${sentFiles} 个文件`].filter(Boolean).join("和 ");
-    prompt = prompt.trim() || (sentOnly && `（发了 ${sentOnly}）`);
+    const caption = prompt.trim();
+    const standIn = sentOnly && `（发了 ${sentOnly}）`;
+    prompt = caption || standIn;
+    // An explicitly typed “（发了 1 张图）” is still a caption, even on a photo.
+    const words = standIn && prompt === standIn ? caption : undefined;
     if (!prompt) throw new Error("这条消息是空的");
     if (Buffer.byteLength(prompt) > maxPromptBytes) throw new Error("这段话太长了，分几次发吧");
     if (images.length > maxImages) throw new Error(`一次最多发 ${maxImages} 张图`);
@@ -370,9 +378,9 @@ export class Agent {
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
       const joinedFiles = files.length && dayOf(at) !== dayOf(current.at)
         ? files.map(file => file.source ? file : { ...file, source: { at } }) : files;
-      return this.#join(current, asked({ prompt, quote }), origin, images, joinedFiles, at);
+      return this.#join(current, { prompt, words, quote }, origin, images, joinedFiles, at);
     }
-    const task: Task = { id: ++this.#store.value.nextID, at, prompt, status: "排队中", background: false, delivered: false,
+    const task: Task = { id: ++this.#store.value.nextID, at, prompt, words, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
       ...pluginReply ? { pluginReply } : {},
       ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
@@ -386,8 +394,13 @@ export class Agent {
     return task;
   }
 
-  #join(task: Task, prompt: string, origin: string | undefined, images: string[], files: SavedFile[], at: number) {
+  #join(task: Task, message: Pick<Task, "prompt" | "words" | "quote">, origin: string | undefined, images: string[], files: SavedFile[], at: number) {
+    const prompt = asked(message);
     (task.additions ??= []).push({ at, offset: task.prompt.length + 1 });
+    if (task.words !== undefined || message.words !== undefined) {
+      const words = message.words === undefined ? prompt : asked({ prompt: message.words, quote: message.quote }).trimEnd();
+      task.words = [task.words ?? task.prompt, words].filter(Boolean).join("\n");
+    }
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
     if (files.length) task.files = [...task.files ?? [], ...files];
@@ -1112,7 +1125,8 @@ export class Agent {
   }
 
   #pruneImages() {
-    const keep = new Set([...this.#tasks, ...this.#store.value.history].flatMap(entry => entry.images ?? []));
-    void this.#images.prune(keep).catch(error => console.error("Dou could not clear old images:", errorMessage(error)));
+    void this.#images.prune(name => this.#memory.hasImage(name) ||
+      this.#tasks.some(t => t.images?.includes(name)) || this.#store.value.history.some(t => t.images?.includes(name)))
+      .catch(error => console.error("Dou could not clear old images:", errorMessage(error)));
   }
 }

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { rmSync, statSync, utimesSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -78,6 +79,7 @@ const settling = 10 * 60_000;
 export class Images {
   readonly #dir: string;
   readonly #inboxDir: string;
+  #lastPrune = -Infinity;
 
   constructor(state: string, inboxDir?: string) {
     this.#dir = join(state, "images");
@@ -92,7 +94,7 @@ export class Images {
     const file = join(this.#dir, name);
     // Saved again: touched, so a prune running now leaves it.
     const now = new Date();
-    if (await utimes(file, now, now).then(() => true, () => false)) return name;
+    try { utimesSync(file, now, now); return name; } catch { /* New upload. */ }
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     const scratch = join(this.#dir, `.${randomBytes(6).toString("hex")}`);
     try {
@@ -121,14 +123,20 @@ export class Images {
   }
 
   // Deletes the images nothing refers to any more.
-  async prune(keep: Set<string>) {
+  async prune(keep: (name: string) => boolean) {
+    // The directory now spans every year. Evicting a task need not rescan it on every message.
+    const now = Date.now();
+    if (now >= this.#lastPrune && now - this.#lastPrune < settling) return;
+    this.#lastPrune = now;
     // Scratch files a crash left behind (named with a leading dot) go too, once they are old.
-    const names = (await readdir(this.#dir).catch(() => [])).filter(name => !keep.has(name));
-    await Promise.all(names.map(async name => {
+    for (const name of await readdir(this.#dir).catch(() => [])) {
+      if (keep(name)) continue;
       const file = join(this.#dir, name);
-      const saved = (await stat(file).catch(() => undefined))?.mtimeMs ?? Date.now();
-      if (Date.now() - saved > settling) await rm(file, { force: true });
-    }));
+      // No await between checking its age and unlinking: a repeat upload can touch an
+      // old file and immediately claim that same name for a new message.
+      const saved = statSync(file, { throwIfNoEntry: false });
+      if (saved && Date.now() - saved.mtimeMs > settling) rmSync(file, { force: true });
+    }
   }
 
   // Saves a received file outside private state/workspace so the agent can inspect it, and extracts readable text for common formats.

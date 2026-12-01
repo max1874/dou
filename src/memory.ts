@@ -19,8 +19,9 @@ export type Said = {
   // The task's own words and evidence for the apps. The transcript above also tells the model
   // what happened (stopped, changes committed, etc.). Older records contain only the transcript.
   task?: {
-    id: number; status: string; prompt: string; text: string; background: boolean; presented?: boolean;
+    id: number; status: string; prompt: string; words?: string; text: string; background: boolean; presented?: boolean;
     citations: { path: string; line: number; quote: string; source?: string }[];
+    images?: string[];
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: { from: "dou" | "user"; text: string; images: number };
@@ -189,6 +190,7 @@ function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
 // Dou is someone Max talks to, not a chat). A turn that cannot be kept is reported to the host log and does not stop the agent.
 export class Memory {
   readonly #directory: string;
+  #imageNames?: Set<string>;
   readonly #cardsFile: string;
   #cards?: RecoveredCards;
   readonly #originsFile: string;
@@ -279,11 +281,31 @@ export class Memory {
     try {
       const prior = previous ? JSON.stringify(previous) + "\n" : "";
       appendFileSync(join(this.#directory, dayOf(said.at) + ".jsonl"), prior + JSON.stringify(said) + "\n", { mode: 0o600 });
+      for (const row of [previous, said]) {
+        for (const name of row?.task?.images ?? []) this.#imageNames?.add(name);
+      }
       return true;
     } catch (error) {
       console.error("Dou could not keep what was said:", error);
       return false;
     }
+  }
+
+  // One scan after a restart; subsequent appends update the same set. If a day cannot
+  // be read, let the caller skip deletion instead of losing a photograph.
+  hasImage(name: string) {
+    if (!this.#imageNames) {
+      const names = new Set<string>();
+      for (const day of this.days()) {
+        for (const line of this.#dayText(day).split("\n")) {
+          if (!line.includes('"images"')) continue;
+          const row: Said = JSON.parse(line);
+          for (const image of row.task?.images ?? []) names.add(image);
+        }
+      }
+      this.#imageNames = names;
+    }
+    return this.#imageNames.has(name);
   }
 
   // The task in state is the last source for its evidence on eviction, and for a changed commit
@@ -295,7 +317,9 @@ export class Memory {
       const stored = rows.find(row => row.task?.id === said.task.id)?.task;
       if (stored) {
         if (stored.status === said.task.status && stored.commit === said.task.commit && stored.revision === said.task.revision &&
-            stored.presented === said.task.presented &&
+            stored.presented === said.task.presented && (said.task.words === undefined || stored.words === said.task.words) &&
+            (!said.task.images?.length || (stored.images?.length === said.task.images.length &&
+              said.task.images.every((image, index) => stored.images?.[index] === image))) &&
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;
         // The prior line already holds any explicit replacement. A link derived by a
         // reader may become ambiguous as other retained tasks enter the archive.

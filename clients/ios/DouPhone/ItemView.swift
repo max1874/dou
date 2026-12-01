@@ -185,8 +185,8 @@ private struct MessageImages: View {
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            ForEach(names, id: \.self) { name in
-                MessageImageThumbnail(name: name)
+            ForEach(names.indices, id: \.self) { index in
+                MessageImageThumbnail(name: names[index]).id(names[index])
             }
         }
     }

@@ -124,6 +124,12 @@ In Dou's Feishu adapter, a late delivery kept the date on the original message. 
 
 ChatGPT documents searching eligible saved files by name, downloading them and adding them to another chat from Library or Space. Claude documents sharing files across a project's chats by adding them to project knowledge. Neither service was exercised with the two same-name files above. [ChatGPT file library](https://help.openai.com/en/articles/20001052-using-library-to-manage-files-in-chatgpt) · [Claude project knowledge](https://support.claude.com/en/articles/9519177-how-can-i-create-and-manage-projects)
 
+### Reopening a photo from its original message
+
+Dou and nanobot v0.4.2 received the same PNG showing a ferry sign marked WEST 7. After 43 intervening messages and a restart, Dou's prior release had lost the photo from app history. The updated Core returned the same normalized JPEG the model originally received. Photos still attached to a task on upgrade kept their positions, including two uses of the same upload.
+
+After 45 intervening turns, a simulated date change and a Gateway restart, nanobot's WebUI downloaded the original PNG byte for byte. On a follow-up in the same session, a local model substitute received the image again and OCR read WEST7. From a separate CLI session the history tools returned the original caption and a link to the exchange. [nanobot image persistence](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/session/image_attachments.py#L24-L58)
+
 ### Retrieving a detail from a long conversation
 
 Dou, Hermes and OpenClaw received the same question and 3,689-character reply on November 30. QwenPaw and nanobot received them on December 1. The question was “What did the coordinators ultimately choose?” To reproduce the reply, repeat “The meeting continued with a routine discussion of stationery.” followed by a space 58 times, then append a newline and “The copper shuttle is at gate C17.” The search words were `copper shuttle`. Dou's follow-up asked where it departs, leaving out the gate number.

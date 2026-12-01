@@ -45,6 +45,7 @@ data class Item(
     val images: List<String> = emptyList(),
     /** The files sent with the message. */
     val files: List<SentFile> = emptyList(),
+    private val sentWords: String? = null,
 ) {
     enum class Kind { TASK, NOTICE }
     enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE, UNKNOWN }
@@ -55,11 +56,14 @@ data class Item(
     /** Images attached directly to this message (excluding images carried by a quoted Feishu message). */
     val ownImages: List<String> get() = images.drop((quote?.images ?: 0).coerceAtMost(images.size))
 
-    /**
-     * What Max said, without the service's stand-in for a message of only pictures or files ("（发了 2 张图和 1 个文件）"),
-     * which the bubble shows as themselves.
-     */
-    val words get() = prompt.replace(standIn, "").trim()
+    /** On older records, hide the attachment count only when the surviving attachments account for the whole prompt. */
+    val words = sentWords ?: if (images.isEmpty() && files.isEmpty()) prompt else {
+        val attachments = buildList {
+            if (images.isNotEmpty()) add("${images.size} 张图")
+            if (files.isNotEmpty()) add("${files.size} 个文件")
+        }.joinToString("和 ")
+        if (prompt == "（发了 $attachments）") "" else prompt
+    }
 
     /** A scheduled task's instruction, without its "定时任务到点了（…）：" wrapper. */
     val scheduleInstruction get() = if (entrance == Entrance.SCHEDULE) prompt.substringAfter('：').trim() else prompt
@@ -101,9 +105,8 @@ data class Item(
             took = if (json.isNull("took")) null else json.getDouble("took"),
             images = json.optJSONArray("images")?.strings() ?: emptyList(),
             files = json.optJSONArray("files")?.objects { SentFile(it.getString("name"), it.getLong("size")) } ?: emptyList(),
+            sentWords = json.opt("words") as? String,
         )
-
-        private val standIn = Regex("（发了 \\d+ (?:张图|个文件)(?:和 \\d+ 个文件)?）\\n?")
     }
 }
 

@@ -31,6 +31,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var at: Date
     /// What was asked; empty for a notice.
     public var prompt: String
+    private var caption: String?
     public var status: Status
     /// The reply so far, or the reason it did not finish.
     public var text: String
@@ -60,10 +61,11 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The files sent with the message.
     public var files: [SentFile] = []
 
-    /// What Max said, without the service's stand-in for a message of only pictures or files ("（发了 2 张图和 1 个文件）"),
-    /// which the bubble shows as themselves.
+    /// Older messages may have only a count. Keep it unless the attachments account for the entire prompt.
     public var words: String {
-        prompt.replacing(/（发了 \d+ (?:张图|个文件)(?:和 \d+ 个文件)?）\n?/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let caption { return caption }
+        let counts = [images.isEmpty ? nil : "\(images.count) 张图", files.isEmpty ? nil : "\(files.count) 个文件"].compactMap { $0 }
+        return !counts.isEmpty && prompt == "（发了 \(counts.joined(separator: "和 "))）" ? "" : prompt
     }
 
     /// Images attached directly to this message (excluding images carried by a quoted Feishu message).
@@ -75,6 +77,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, task, kind, entranceKnown, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
         case wireEntrance = "entrance"
+        case caption = "words"
     }
 
     private enum ExcerptKeys: String, CodingKey { case sourceExcerpts }
@@ -89,6 +92,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         topic = try c.decodeIfPresent(String.self, forKey: .topic)
         at = try c.decode(Date.self, forKey: .at)
         prompt = try c.decode(String.self, forKey: .prompt)
+        caption = try c.decodeIfPresent(String.self, forKey: .caption)
         status = try c.decode(Status.self, forKey: .status)
         verbatim = try c.decodeIfPresent(String.self, forKey: .verbatim)
         text = try verbatim ?? c.decode(String.self, forKey: .text)

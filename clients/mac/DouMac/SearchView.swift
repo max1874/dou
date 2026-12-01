@@ -176,7 +176,6 @@ private struct SearchResultRow: View {
     @State private var expanded = false
 
     private var isLongReply: Bool { item.text.count > 260 }
-    private var prompt: String { item.files.isEmpty ? item.prompt : item.words }
 
     private var meta: String {
         let source: String? = switch (item.kind, item.entrance) {
@@ -195,12 +194,14 @@ private struct SearchResultRow: View {
                 .foregroundStyle(.faint)
                 .monospacedDigit()
 
-            if item.kind == .task, item.entrance != .schedule, !prompt.isEmpty {
-                Text(prompt)
+            if let quote = item.quote { Text(quote.line).douFont(12).foregroundStyle(.sub) }
+            if item.kind == .task, item.entrance != .schedule, !item.words.isEmpty {
+                Text(item.words)
                     .douFont(15, weight: .medium)
                     .lineSpacing(3.5)
                     .textSelection(.enabled)
             }
+            if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
             if !item.files.isEmpty { SentFiles(files: item.files) }
 
             if !item.text.isEmpty {
