@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { when } from "./schedule.ts";
 import type { ArchivedCitationTurn, Trace } from "./trace.ts";
 
+export type Quote = { from: "dou" | "user"; text: string; images: number };
+export type AddedInput = { at: number; offset: number; imageOffset?: number; quote?: Quote };
+
 export type Said = {
   at: number;
   prompt: string;
@@ -24,7 +27,7 @@ export type Said = {
     images?: string[];
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
-    quote?: { from: "dou" | "user"; text: string; images: number };
+    quote?: Quote; additions?: AddedInput[];
     changes: string[]; commit: string; revision?: string; originals?: string; originalPaths?: string[]; noteWrites?: Record<string, string>;
   };
 };
@@ -318,6 +321,7 @@ export class Memory {
       if (stored) {
         if (stored.status === said.task.status && stored.commit === said.task.commit && stored.revision === said.task.revision &&
             stored.presented === said.task.presented && (said.task.words === undefined || stored.words === said.task.words) &&
+            (!said.task.additions || JSON.stringify(stored.additions) === JSON.stringify(said.task.additions)) &&
             (!said.task.images?.length || (stored.images?.length === said.task.images.length &&
               said.task.images.every((image, index) => stored.images?.[index] === image))) &&
             (!said.task.files?.length || stored.files?.length === said.task.files.length)) return true;

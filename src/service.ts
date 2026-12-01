@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, entrance, finishedTurns, isSilentScheduled } from "./agent.ts";
+import { Agent, entrance, finishedTurns, isSilentScheduled, replyQuotes, unmarkedPhotoQuote } from "./agent.ts";
 import type { OwnerReply, Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -99,6 +99,18 @@ function appCitations(saved: Task["citations"], at: number, revision?: string) {
 const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
   .map(({ name, size }) => ({ name, size }));
 
+function appPictures(message: Pick<Task, "images" | "quote" | "additions" | "prompt" | "words"> | undefined, fromFeishu: boolean) {
+  const images = message?.images ?? [];
+  const caption = fromFeishu && message && unmarkedPhotoQuote(message)
+    ? { words: [message.words ?? message.prompt, "（这条旧记录没有逐张标明照片来源。）"].filter(Boolean).join("\n") } : {};
+  const quotes = message?.additions?.some(input => input.quote) ? replyQuotes(message) : [];
+  const [first] = quotes;
+  if (!first) return { images, quote: message?.quote ?? null, ...caption };
+  // Released clients skip the leading pictures of the displayed quote to show the owner's thumbnails.
+  const own = images.filter((_, i) => !quotes.some(({ start, quote }) => start <= i && i < start + quote.images));
+  return { quote: first.quote, images: [...images.slice(first.start, first.start + first.quote.images), ...own], ...caption };
+}
+
 // Older apps always render text as Markdown. A fence longer than any in the
 // proposal keeps even a literal code sample inside the preview on those apps.
 function appText(text: string, presented?: boolean): { text: string; verbatim?: string } {
@@ -114,9 +126,9 @@ const item = (task: Task) => ({
   entrance: entrance(task),
   topic: task.topic ?? null,
   steps: task.steps, ...appCitations(task.citations, task.at, changeRevision(task)), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
-  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(changeRevision(task)), took: task.took ?? null, images: task.images ?? [],
+  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(changeRevision(task)), took: task.took ?? null, ...appPictures(task, entrance(task) === "feishu"),
   files: appFiles(task.files),
-  links: task.links ?? [], quote: task.quote ?? null,
+  links: task.links ?? [],
   retryable: retryable(task),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
@@ -134,7 +146,7 @@ const archivedItem = (entry: Said & { id: string }) => {
     // The original v1 clients require a four-value enum. Current releases show no place for app.
     entrance: entrance ?? "app", ...(!entrance && { entranceKnown: false }), topic: entry.topic ?? null,
     steps: [], ...appCitations(task?.citations ?? entry.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
-    events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: task?.images ?? [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
+    events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, ...appPictures(task, entrance === "feishu"), files: appFiles(task?.files), links: task?.links ?? [],
   };
 };
 

@@ -3,7 +3,7 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type Memory, type Said, type SavedTurn } from "./memory.ts";
+import { changeReceipt, changeRevision, dayOf, displayCommit, matchesRecordedReply, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
@@ -13,7 +13,7 @@ import type { Trace } from "./trace.ts";
 import { isWorkspaceNotePath, roots, taskCommitSubject } from "./workspace.ts";
 import type { Citation, Workspace } from "./workspace.ts";
 
-export type { Step };
+export type { Quote, Step };
 
 const maxBackground = 2;
 const maxRecent = 40;
@@ -89,11 +89,27 @@ Earlier replies of yours in this conversation may be longer and more formatted t
 
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
-export type Turn = { prompt: string; reply: string; size: number; at?: number; images?: string[]; files?: SavedFile[]; task?: number; running?: string; topic?: string; notice?: string; entrance?: Said["entrance"] };
+export type Turn = { prompt: string; reply: string; size: number; at?: number; files?: SavedFile[]; task?: number; running?: string; topic?: string; notice?: string; entrance?: Said["entrance"] } & Pictures;
 
-// The message a task's message replies to (on Feishu): who sent it, its text, and how many images it had, which lead the
-// task's images.
-export type Quote = { from: "dou" | "user"; text: string; images: number };
+type Pictures = { images?: string[]; quote?: Quote; additions?: AddedInput[] };
+
+// Each Feishu input puts its parent's pictures before its own, even when several inputs form one task.
+export function replyQuotes(message: Pictures) {
+  const quotes = message.quote ? [{ quote: message.quote, start: 0, part: 1 }] : [];
+  message.additions?.forEach((input, i) => {
+    if (input.quote && input.imageOffset !== undefined) quotes.push({ quote: input.quote, start: input.imageOffset, part: i + 2 });
+  });
+  return quotes;
+}
+
+const turnPictures = ({ images, quote, additions }: Pictures): Pictures => images?.length ? { images, quote, additions } : {};
+
+// An old transcript can mention a quoted photo without identifying its slot. These words
+// can also be typed by the owner: they never establish which picture belonged to the parent.
+export function unmarkedPhotoQuote(message: Pictures & { prompt: string }) {
+  return Boolean(message.images?.length && (!message.additions || message.additions.some(input => input.imageOffset === undefined))
+    && /\n（这条回复的是(?:我|你（Dou）)之前发的，带 [1-9]\d* 张图/u.test(message.prompt));
+}
 
 // What the model reads as the user's message: the quoted message, then the user's own words.
 const asked = ({ prompt, quote }: Pick<Task, "prompt" | "quote">) => quote
@@ -127,7 +143,7 @@ export type Task = {
   at: number;
   prompt: string;
   // Offsets into prompt preserve the individual messages when several inputs become one task.
-  additions?: { at: number; offset: number }[];
+  additions?: AddedInput[];
   // The words to display when the model's prompt contains an attachment stand-in.
   words?: string;
   // The images sent with the message, by their names in the image store.
@@ -221,9 +237,12 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
 function saidTask(task: Task, reply = told(task)) {
+  const inputs = task.additions;
+  const recordedInputs = inputs && (!inputs.length || inputs.some(input => input.imageOffset !== undefined));
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, words: task.words, text: task.result, background: task.background,
       ...(task.images?.length ? { images: task.images } : {}),
+      ...(recordedInputs && (task.images?.length || inputs.some(input => input.quote)) ? { additions: inputs } : {}),
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
@@ -278,7 +297,15 @@ export class Agent {
     this.#plugins = plugins;
     const ended = this.#tasks.filter(task => task.status !== "排队中" && task.status !== "进行中");
     const history = store.value.history;
-    for (const turn of history) turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
+    for (const turn of history) {
+      turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
+      if (!turn.images?.length || turn.additions || turn.quote) continue;
+      const original = ended.find(task => task.id === turn.task);
+      if (original && entrance(original) === "feishu" && turn.images.length === original.images?.length &&
+          turn.images.every((name, i) => name === original.images?.[i])) {
+        Object.assign(turn, turnPictures(original), { entrance: "feishu" });
+      }
+    }
     if (memory.empty) {
       for (const task of ended) if (task.at && !isSilentScheduled(task)) memory.keep(saidTask(task));
       for (const turn of history) {
@@ -348,9 +375,10 @@ export class Agent {
     ownerReply?: OwnerReply, at = Date.now()) {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
     const sentFiles = files.filter(file => !file.source?.quoted).length;
-    const sentOnly = [images.length && `${images.length} 张图`, sentFiles && `${sentFiles} 个文件`].filter(Boolean).join("和 ");
+    const sentImages = images.length - (quote?.images ?? 0);
+    const sentOnly = [sentImages && `${sentImages} 张图`, sentFiles && `${sentFiles} 个文件`].filter(Boolean).join("和 ");
     const caption = prompt.trim();
-    const standIn = sentOnly && `（发了 ${sentOnly}）`;
+    const standIn = sentOnly ? `（发了 ${sentOnly}）` : quote ? "（回复了这条消息）" : "";
     prompt = caption || standIn;
     // An explicitly typed “（发了 1 张图）” is still a caption, even on a photo.
     const words = standIn && prompt === standIn ? caption : undefined;
@@ -383,7 +411,8 @@ export class Agent {
     const task: Task = { id: ++this.#store.value.nextID, at, prompt, words, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
       ...pluginReply ? { pluginReply } : {},
-      ...origin ? { origin } : {}, ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
+      ...origin ? { origin } : {}, ...entrance({ origin }) === "feishu" ? { additions: [] } : {},
+      ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     this.#trimRecent(cleanTopic);
     this.#store.save();
@@ -396,11 +425,15 @@ export class Agent {
 
   #join(task: Task, message: Pick<Task, "prompt" | "words" | "quote">, origin: string | undefined, images: string[], files: SavedFile[], at: number) {
     const prompt = asked(message);
-    (task.additions ??= []).push({ at, offset: task.prompt.length + 1 });
-    if (task.words !== undefined || message.words !== undefined) {
-      const words = message.words === undefined ? prompt : asked({ prompt: message.words, quote: message.quote }).trimEnd();
-      task.words = [task.words ?? task.prompt, words].filter(Boolean).join("\n");
+    if (message.quote || task.words !== undefined || message.words !== undefined) {
+      // The apps have one reply line. Keep subsequent quotes beside the words that referred to them.
+      const quote = message.quote;
+      const extra = quote && replyQuotes(task).length
+        ? `回复${quote.from === "dou" ? " Dou" : "自己"}：${quote.images ? `[${quote.images} 张图] ` : ""}${quote.text}`.trimEnd() : "";
+      task.words = [task.words ?? task.prompt, extra, message.words ?? message.prompt].filter(Boolean).join("\n");
     }
+    (task.additions ??= []).push({ at, offset: task.prompt.length + 1,
+      ...entrance(task) === "feishu" ? { imageOffset: task.images?.length ?? 0, quote: message.quote } : {} });
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
     if (files.length) task.files = [...task.files ?? [], ...files];
@@ -408,7 +441,7 @@ export class Agent {
     const turn = this.#turn(task);
     if (turn) {
       turn.prompt = asked(task);
-      if (task.images) turn.images = task.images;
+      Object.assign(turn, turnPictures(task));
       if (task.files) turn.files = task.files;
       turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply);
     }
@@ -430,7 +463,7 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.images?.length ? { images: task.images } : {},
+    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnPictures(task),
       ...task.files ? { files: task.files } : {} });
     this.#events.started(task);
     this.#launch(task);
@@ -876,10 +909,10 @@ export class Agent {
       `answer about times from these, not from earlier replies.`;
     const history: HarnessTurn[] = await Promise.all(historyTurns.map(async turn => ({
       prompt: await this.#content((turn.running ?? "") + sent(turn.at, turn.prompt) + filed(turn.files),
-        turn.images ?? [], name => shown.get(name) === turn),
+        turn, name => shown.get(name) === turn),
       reply: turn.reply,
     })));
-    const prompt = await this.#content(running + sent(task.at, asked(task)) + filed(task.files) + "\n\n" + replying, task.images ?? []);
+    const prompt = await this.#content(running + sent(task.at, asked(task)) + filed(task.files) + "\n\n" + replying, task);
 
     const { token, dispose } = this.#bridge.register(async (action, args) => {
       const bridgeStart = performance.now();
@@ -1083,7 +1116,7 @@ export class Agent {
     } else if (turn) {
       this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id });
     } else {
-      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" && task.images?.length ? { images: task.images } : {},
+      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...task.status !== "未完成" ? turnPictures(task) : {},
         ...task.files ? { files: task.files } : {} });
     }
   }
@@ -1119,9 +1152,12 @@ export class Agent {
     this.#store.save();
   }
 
-  async #content(text: string, images: string[], include?: (name: string) => boolean): Promise<string | Part[]> {
+  async #content(text: string, message: Pictures & { prompt: string; origin?: string; entrance?: Said["entrance"] }, include?: (name: string) => boolean): Promise<string | Part[]> {
+    const images = message.images ?? [];
     if (!images.length) return text;
-    if (include && !images.some(include)) return `${text}\n（原消息的 ${images.length} 张图本轮均未附上）`;
+    const quotes = replyQuotes(message).filter(({ quote }) => quote.images > 0);
+    const uncertain = (message.entrance === "feishu" || entrance(message) === "feishu") && unmarkedPhotoQuote(message);
+    if (!quotes.length && !uncertain && include && !images.some(include)) return `${text}\n（原消息的 ${images.length} 张图本轮均未附上）`;
     const slots = await Promise.all(images.map(async (name, index) => {
       if (include) {
         if (!include(name)) return { note: "本轮未附上" };
@@ -1134,7 +1170,12 @@ export class Agent {
     const needsPositions = slots.some(slot => slot.note);
     const parts: Part[] = [{ type: "text", text }];
     for (const [index, slot] of slots.entries()) {
-      if (needsPositions) parts.push({ type: "text", text: `（原消息第 ${index + 1} 张图${slot.note ?? "如下"}）` });
+      if (needsPositions || quotes.length || uncertain) {
+        const parent = quotes.find(({ quote, start }) => start <= index && index < start + quote.images);
+        const source = parent ? `第 ${parent.part} 条输入引用的${parent.quote.from === "dou" ? "Dou" : "用户"}消息`
+          : uncertain || message.additions?.some(input => input.imageOffset === undefined) ? "来源未记录" : "本次新发";
+        parts.push({ type: "text", text: `（原消息第 ${index + 1} 张图${quotes.length || uncertain ? "，" + source + "，" : ""}${slot.note ?? "如下"}）` });
+      }
       if (slot.url) parts.push({ type: "image_url", image_url: { url: slot.url } });
     }
     return parts;
