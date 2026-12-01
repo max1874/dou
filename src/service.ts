@@ -326,18 +326,26 @@ export async function serve(location: Location) {
 
   // Scheduled messages, recorded before they are sent, go out until Feishu has taken each one.
   const flushing = new Set<string>();
+  let delivery = Promise.resolve();
   const flush = () => {
+    const destination = feishu;
+    if (!destination || closing) return;
     for (const item of store.value.outbox) {
-      if (!feishu || flushing.has(item.key)) continue;
+      if (flushing.has(item.key)) continue;
       flushing.add(item.key);
-      feishu.send(item.text, item.key)
-        .then(refused => {
-          store.value.outbox = store.value.outbox.filter(other => other.key !== item.key);
-          store.save();
-          if (refused && !item.key.startsWith("x-")) tell("x-" + item.key, `有一条消息飞书没有收下（${refused}）：${item.text.slice(0, 60)}`);
-        }, error => console.error("Dou could not send a scheduled message yet:", errorMessage(error)))
-        .catch(fail)
-        .finally(() => flushing.delete(item.key));
+      delivery = delivery.then(async () => {
+        if (closing) return;
+        let refused: string | undefined;
+        try {
+          refused = await destination.send(item.text, item.key);
+        } catch (error) {
+          console.error("Dou could not send a scheduled message yet:", errorMessage(error));
+          return;
+        }
+        store.value.outbox = store.value.outbox.filter(other => other.key !== item.key);
+        store.save();
+        if (refused && !item.key.startsWith("x-")) tell("x-" + item.key, `有一条消息飞书没有收下（${refused}）：${item.text.slice(0, 60)}`);
+      }).catch(fail).finally(() => flushing.delete(item.key));
     }
   };
   // A scheduled message is recorded for sending and kept for the apps' view of the conversation; a change made to the
@@ -438,7 +446,7 @@ export async function serve(location: Location) {
       const now = Date.now();
       const records = store.value.schedule;
       const current = jobsByKey(jobs);
-      let fired = false;
+      const ready: { job: Job; due: number }[] = [];
       const missed: { job: Job; due: number }[] = [];
       let since = now;
       for (const job of current.values()) {
@@ -448,26 +456,27 @@ export async function serve(location: Location) {
           record.checked = now;
           continue;
         }
-        fired = true;
         if (job.action === "发" && late(now - due)) {
           missed.push({ job, due });
-          // Another job can save the whole state before the summary is queued. Leave this one due until then.
           since = Math.min(since, record.checked);
-          continue;
+        } else {
+          ready.push({ job, due });
         }
+      }
+      try {
+        if (missed.length === 1) ready.push(missed[0]!);
+        else if (missed.length) sendMissed(missed, now, since);
+      } catch (error) {
+        if (error instanceof StateError) throw error;
+        console.error("Dou could not send the missed reminders:", errorMessage(error));
+      }
+      for (const { job, due } of ready.sort((a, b) => a.due - b.due)) {
         try {
           fire(job, due, now);
         } catch (error) {
           if (error instanceof StateError) throw error;
           console.error("Dou could not run a scheduled job:", errorMessage(error));
         }
-      }
-      try {
-        if (missed.length === 1) fire(missed[0]!.job, missed[0]!.due, now);
-        else if (missed.length) sendMissed(missed, now, since);
-      } catch (error) {
-        if (error instanceof StateError) throw error;
-        console.error("Dou could not send the missed reminders:", errorMessage(error));
       }
       for (const key of Object.keys(records)) if (!current.has(key)) delete records[key];
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
@@ -479,7 +488,7 @@ export async function serve(location: Location) {
       store.save();
       // The apps hear of jobs that fired and of the note edited by hand.
       const shape = JSON.stringify([jobs.map(job => [job.key, job.paused, job.line]), errors]);
-      if (fired || shape !== seen) publishSchedule();
+      if (ready.length || missed.length || shape !== seen) publishSchedule();
       seen = shape;
     } catch (error) {
       if (error instanceof StateError) return fail(error);
