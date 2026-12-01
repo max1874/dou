@@ -48,6 +48,8 @@ Also ask Dou to keep a change and add an unrelated line after the tool returns. 
 
 Ask an ordinary question while an independent editor saves a previously clean note before the model answers. The task should have zero changed files, zero new commits and no undo action. Repeat with a sourced answer and reopen it from history. Then have Dou write a different note while the editor saves its own. Undo must revert only Dou’s file. An explicitly requested `keep` should still commit the selected editor change, and a file actually written by a shell command should still be reconciled.
 
+Search for a distinctive phrase found only in an answer’s saved quotation. Repeat after an editor changes the source and the answer leaves the recent task list. App history and terminal recall should find the original answer and quotation. A phrase introduced only by the later edit should miss. Repeat with the second of two excerpts on the same line.
+
 ## Before implementing a feature
 
 Name the user-visible behavior, the module that owns it, and what must become false if it breaks. Add or update a scenario below before changing a boundary or adding a capability. Use fixed inputs and an expected result taken from the spec or source, not from the implementation output. If an invariant is already covered, reuse its scenario.

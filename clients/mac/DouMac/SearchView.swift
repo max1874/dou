@@ -46,7 +46,7 @@ struct SearchView: View {
     @ViewBuilder private var results: some View {
         Group {
             if query.isEmpty {
-                Text("输入说过的话，或发给 Dou 的文件名")
+                Text("点开搜索结果里的出处，可以重看当时引用的原文。")
                     .douFont(13)
                     .foregroundStyle(.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -147,7 +147,7 @@ private struct SearchBox: View {
         @Bindable var model = model
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").douFont(13).foregroundStyle(.sub)
-            TextField("", text: $model.search, prompt: Text("搜索消息或文件名").foregroundStyle(.faint))
+            TextField("", text: $model.search, prompt: Text("搜索消息、出处原文或附件名").foregroundStyle(.faint))
                 .textFieldStyle(.plain)
                 .douFont(14)
                 .focused($focused)

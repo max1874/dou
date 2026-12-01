@@ -22,6 +22,8 @@ A Mac search of the paired primary's 196 history items could reopen both saved c
 
 In an isolated Dou workspace, the source said “周六在渡口北侧的蓝色长椅碰面。” and the answer paraphrased it as “周六在渡口见。” Searching the original question found the answer and its visible source card. Searching “蓝色长椅” missed it in both recent and archived history, including after a restart. The terminal’s recall tool also missed it. Opening the answer by its question still showed the original quotation beside the revised lighthouse location.
 
+Max chose to include the original quotation in both history search and Dou’s recall. In the revised Release, searching “蓝色长椅” found the same answer after 41 intervening messages and a Core restart. The terminal returned the original sentence. Searching for “红色灯塔”, which appeared only in the revised note, gave no match for that old answer. A second excerpt on the same line remained searchable. A separate turn with 128 attached files kept the matching quote through recall pagination.
+
 For comparison, a nanobot v0.4.2 CLI read the same source and returned the same paraphrase. After the note changed, two fresh sessions used its native history search. The visible reply matched, and the phrase that appeared only in the file tool result returned zero sessions. The Dou run additionally had a visible verified source card. Both runs used local model substitutes. [nanobot session search](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/agent/tools/sessions.py#L76-L136)
 
 ## The closest comparisons

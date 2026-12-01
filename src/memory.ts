@@ -43,6 +43,14 @@ const beijing = 8 * 3600_000;
 const movingStub = "（这件事转到后台接着做，做完再说）";
 export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
 
+// History searches only what was kept with the exchange. A later note edit cannot create a match.
+export function matchesHistory(words: readonly string[], prompt: string, reply: string,
+  files: readonly { name: string }[], citations: readonly { quote: string }[]) {
+  if (!words.length) return true;
+  const text = [prompt, reply, ...files.map(f => f.name), ...citations.map(c => c.quote)].join("\n").toLowerCase();
+  return words.every(word => text.includes(word));
+}
+
 // Keep the original spelling and context on both sides of each hit. Distant words
 // in the same message get separate passages, adjacent words share one.
 function excerpt(text: string, lower: string, words: string[]) {
@@ -220,11 +228,10 @@ export class Memory {
         start = before[3] ? index : index + 1;
       }
       for (const said of rows.slice(start)) {
-        const prompt = said.prompt.toLowerCase(), reply = said.reply.toLowerCase();
         const attachments = said.task?.files ?? [];
         const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
         if (filesOn && !files.length) continue;
-        if (!words.every(word => prompt.includes(word) || reply.includes(word) || files.some(file => file.name.toLowerCase().includes(word)))) continue;
+        if (!matchesHistory(words, said.prompt, said.reply, files, said.task?.citations ?? [])) continue;
         if (found.length === maxRecalled) return { turns: found, more: true, next: last };
         const position = `${date}/${said.id}`;
         const offset = before && before[3] && date === before[1] && said.id === before[2] ? Number(before[3]) : 0;
@@ -233,8 +240,8 @@ export class Memory {
         const turn = {
           time: when(said.at, 0),
           ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
-          user: excerpt(said.prompt, prompt, words),
-          dou: excerpt(said.reply, reply, words),
+          user: excerpt(said.prompt, said.prompt.toLowerCase(), words),
+          dou: excerpt(said.reply, said.reply.toLowerCase(), words),
           ...(files.length ? { files: files.slice(offset) } : {}),
           ...said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status,
             citations: said.task.citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task.links ?? [] } : {},
@@ -254,9 +261,12 @@ export class Memory {
             size += cost;
             return true;
           };
-          const nextFile = remaining?.findIndex(file => !fits(file)) ?? -1;
+          // Advance the file cursor and keep matching evidence before filling the rest of this page.
+          if (remaining?.length && !fits(remaining[0])) throw new Error("recall attachment exceeds the page size");
+          const matched = new Set(citations.filter(c => words.some(w => c.quote.toLowerCase().includes(w))).filter(fits));
+          const nextFile = remaining?.findIndex((file, i) => i > 0 && !fits(file)) ?? -1;
           if (remaining) turn.files = nextFile < 0 ? remaining : remaining.slice(0, nextFile);
-          turn.citations = citations.filter(fits);
+          turn.citations = citations.filter(c => matched.has(c) || fits(c));
           turn.links = links.filter(fits);
           Object.assign(turn, { omittedCitations: citations.length - turn.citations.length, omittedLinks: links.length - turn.links.length });
           if (nextFile >= 0) {

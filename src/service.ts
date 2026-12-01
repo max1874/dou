@@ -26,7 +26,7 @@ import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
-import { changeRevision, dayOf, displayCommit, Memory } from "./memory.ts";
+import { changeRevision, dayOf, displayCommit, matchesHistory, Memory } from "./memory.ts";
 import type { Said, SavedTurn } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
@@ -679,8 +679,8 @@ export async function serve(location: Location) {
         let merged = [...archived, ...live]
           .filter(cur => !day || (cur.at > 0 && dayOf(cur.at) === day))
           .filter(cur => topic === undefined ? true : (topic === "" ? cur.topic === null : cur.topic === topic))
-          .filter(cur => words.every(word => `${cur.prompt}\n${cur.verbatim ?? cur.text}`.toLowerCase().includes(word) ||
-            cur.files.some(file => file.name.toLowerCase().includes(word))))
+          .filter(cur => matchesHistory(words, cur.prompt, cur.verbatim ?? cur.text, cur.files,
+            "sourceExcerpts" in cur ? cur.sourceExcerpts ?? cur.citations : cur.citations))
           .sort((left, right) => left.at - right.at);
         const total = merged.length;
         // The page ends at the same moment as the earliest item the app has, so another item from that millisecond is not
