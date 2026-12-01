@@ -736,9 +736,9 @@ export class Workspace {
     throw new Error(undoConflict);
   }
 
-  // A dirty note needs two different results: the inverse in Git, and that inverse
-  // merged with the owner's unsaved-to-Git changes on disk. Keep both through a restart.
-  async #undoWithLocalChanges(ref: string, pending: string, head: string, target: string, tree: string, title: string) {
+  // Git's inverse and the working file can differ in both content and permissions,
+  // even when git status is clean. Preserve the owner's working file across retries.
+  async #applyUndo(ref: string, pending: string, head: string, target: string, tree: string, title: string) {
     const temp = await mkdtemp(join(tmpdir(), "dou-undo-"));
     const index = join(temp, "index");
     const indexed = (args: string[], input?: string) => this.#runGit(args, input, index);
@@ -883,15 +883,7 @@ export class Workspace {
       const target = privateChange ?? current;
       const tree = await this.#mergedTree(target, head, await this.#parent(target)).catch(() => "");
       if (!tree || tree === await this.#git("rev-parse", head + "^{tree}")) throw new Error(undoConflict);
-      if (plan || await this.#git("status", "--porcelain", "--untracked-files=all", "--", ...new Set([...paths, ...task.originalPaths ?? []]))) {
-        await this.#undoWithLocalChanges(planRef, plan, head, target, tree, title);
-      } else try {
-        await this.#git("-c", "revert.reference=false", "revert", "--no-edit", target);
-      } catch {
-        const pending = await this.#git("rev-parse", "--verify", "REVERT_HEAD").catch(() => "");
-        if (pending === target && head === await this.#git("rev-parse", "HEAD")) await this.#git("revert", "--abort");
-        throw new Error(undoConflict);
-      }
+      await this.#applyUndo(planRef, plan, head, target, tree, title);
       const written = await receipt();
       if (!written) throw new Error("未能核实这次撤销的提交，请检查笔记历史");
       return this.#committed(written);

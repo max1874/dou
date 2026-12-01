@@ -22,6 +22,8 @@ After a Gmail subscription has delivered mail normally, stop the primary, receiv
 
 ## Undoing an archived note change
 
+Undo a content edit to a group-readable note (`0640`) under umask `077`, both with a clean Git status and with a later handwritten line. Compare the restored text and the permission bits. Also make a note private (`0600`) after Dou commits and undo under umask `022`. Repeating the undo must preserve the owner's current permissions and leave a single revert commit.
+
 For note titles, use two distinct names near the filesystem's actual component limit that can be created directly in the workspace. Give Dou a new fact to store under one name and correct a line in the other. Compare both original names, file contents, the edited file's mode and the two commit receipts. After a restart, another entrance must quote the corrected line. Undo the correction and check the earlier line. For a short title, leave an unrelated hidden file using the former staging name beside it and verify its bytes survive the write.
 
 For note undo, change a meeting point and later record an independent decision on another line in the same note. After 43 ordinary exchanges and a primary restart, open the original change in history, undo it, and ask for the meeting point from the terminal. Compare the citation with the restored line and check the independent decision survived. Retry the request from another client and interrupt the Core after Git commits the revert. The note, its revert commit, the original message and the later undo receipt must agree after recovery. A later edit to the same line must survive a refused undo. Exercise older archives with only the task's saved short commit reference and preserve unrelated staged work.
