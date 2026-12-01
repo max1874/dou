@@ -114,13 +114,16 @@ async function resolveInside(rootReal: string, rawPath: string, mustExist: boole
   return { full: candidate, rel };
 }
 
-async function* walkFiles(rootReal: string, dir = ""): AsyncGenerator<string> {
+async function* walkFiles(rootReal: string, dir = "", scope?: string[]): AsyncGenerator<string> {
   const entries = await readdir(join(rootReal, dir), { withFileTypes: true });
-  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (skipDir(entry.name)) continue;
+  const name = scope?.[0];
+  const rest = scope && scope.length > 1 ? scope.slice(1) : undefined;
+  if (name === undefined) entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+  for (const entry of entries) {
+    if ((name !== undefined && entry.name !== name) || skipDir(entry.name)) continue;
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) yield* walkFiles(rootReal, rel);
-    else if (entry.isFile() && searchableExt.has(extname(entry.name).toLowerCase())) yield rel;
+    if (entry.isDirectory()) yield* walkFiles(rootReal, rel, rest);
+    else if (!rest && entry.isFile() && searchableExt.has(extname(entry.name).toLowerCase())) yield rel;
   }
 }
 
@@ -286,8 +289,7 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     if (!phrase) throw new Error("give a phrase to search for");
     const allMatches: string[] = [];
     let hitScanCap = false;
-    outer: for await (const rel of walkFiles(rootReal)) {
-      if (under && rel !== under && !rel.startsWith(under + "/")) continue;
+    outer: for await (const rel of walkFiles(rootReal, "", under ? under.split("/") : undefined)) {
       const text = await readFile(join(rootReal, rel), "utf8").catch(() => "");
       for (const [index, line] of text.split("\n").entries()) {
         if (!line.toLowerCase().includes(phrase)) continue;

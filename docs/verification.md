@@ -10,6 +10,12 @@ Repeat with a background mail draft. While the foreground is asking an unrelated
 
 Interrupt the Core after an isolated outside receiver records an action but before it returns a receipt. Preserve the original task, report the uncertainty and verify the receiver still has one entry after reopening and attempting a retry. Repeat when the task also edited a note. The user must be able to identify the note and understand why the outside action was not repeated. An ordinary successful run should show the receiver’s actual receipt.
 
+## Searching a selected folder
+
+Put distinct meeting points in identically named notes under two folders. Ask from the terminal to search only one folder for a phrase, then ask for another phrase in one specific file. Compare the completed answer, the cited line and the note opened through the app. Deny directory listing in an unrelated sibling, repeat the question, then restore the sibling's permissions. The requested source should remain available. Count directory listings separately from timing the search.
+
+For a stable readable tree, scoped traversal returns the same ordered file sequence as filtering the whole traversal by exact path or by a directory prefix followed by a slash. At each level only the directory entry equal to the next path component can contain a match. A file with components remaining cannot match. With no components remaining, the walker uses its existing sorted traversal and visibility rules. Induction over the components gives the same files in the same order, so the unchanged line matcher and result limits give the same output. The [regression](../test/scoped-grep.test.mjs) generates scopes from a fixture and separately guards which directories the tool lists.
+
 ## Reconnecting a notebook
 
 Ask through the terminal for a line in a real note and open the answer on an already paired Mac. Move the selected folder away, then put a different folder with the same filenames at the old path. Try a new question and a write from the paired client. Neither should reach the replacement. Return the original directory while the primary window stays open. Its existing connection should recover with the same task and original source.
