@@ -58,13 +58,16 @@ async function requireNewFile(full: string) {
   if (existing) throw new Error("this file already exists; read it and change it with edit");
 }
 
-async function saveFile(full: string, content: string, existingMode?: number) {
+async function saveFile(full: string, content: string, original?: { bytes: Buffer; mode: number }) {
   const staging = await mkdtemp(join(resolve(full, ".."), ".dou-"));
   const temp = join(staging, "note");
   try {
-    await writeFile(temp, content, { mode: existingMode ?? 0o644 });
-    if (existingMode !== undefined) {
-      await chmod(temp, existingMode);
+    await writeFile(temp, content, { mode: original ? original.mode & 0o777 : 0o644 });
+    if (original) {
+      await chmod(temp, original.mode & 0o777);
+      if ((await lstat(full)).mode !== original.mode || !original.bytes.equals(await readFile(full))) {
+        throw new Error("保存前这篇笔记又有变化，请重新读取后再改。");
+      }
       await rename(temp, full);
     } else {
       await link(temp, full).catch(async (error: NodeJS.ErrnoException) => {
@@ -319,10 +322,11 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
       throw new Error(`${rel} is protected and cannot be changed here; tell the user what you would change`);
     }
     await requireNewFile(full);
-    await ctx.beforeFileWrite?.(rel);
+    const saved = await ctx.beforeFileWrite?.(rel, undefined, { content: args.content });
     ctx.onBeforeWrite?.("write", rel);
     await mkdir(resolve(full, ".."), { recursive: true });
     await saveFile(full, args.content);
+    if (saved) saved();
     const finalRel = relative(rootReal, await realpath(full));
     ctx.readPaths.add(finalRel);
     return { path: finalRel, created: true };
@@ -351,12 +355,11 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     }
     const updated = body.replace(args.old_text, () => args.new_text as string);
     const info = await lstat(full);
-    if (ctx.beforeFileWrite) {
-      await ctx.beforeFileWrite(rel, { text: body, mode: info.mode });
-      if (!bytes.equals(await readFile(full))) throw new Error("the note changed before editing; read it again");
-    }
+    const saved = await ctx.beforeFileWrite?.(rel, { text: body, mode: info.mode },
+      { content: updated, edit: { from: args.old_text, to: args.new_text } });
     ctx.onBeforeWrite?.("edit", rel);
-    await saveFile(full, updated, info.mode & 0o777);
+    await saveFile(full, updated, { bytes, mode: info.mode });
+    if (saved) saved();
     return { path: rel, created: false };
   }
 

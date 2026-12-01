@@ -105,7 +105,9 @@ export type SdkCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; calls: unknown[]; links: Link[] }) => void;
   onTool?: (event: { step: number; name: string; arguments: string; ms: number; result?: string; error?: string }) => void;
-  beforeFileWrite?: (path: string, original?: { text: string; mode: number }) => Promise<void>;
+  /** Prepare the exact edit. Call the returned acknowledgement only after the file has been saved. */
+  beforeFileWrite?: (path: string, original: { text: string; mode: number } | undefined,
+    change: { content: string; edit?: { from: string; to: string } }) => Promise<void | (() => void)>;
   onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };

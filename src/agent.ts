@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
-import type { Harness, HarnessTurn, Link, Part, Step } from "./harness.ts";
+import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import { changeRevision, dayOf, displayCommit, type Memory, type SavedTurn } from "./memory.ts";
 import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
@@ -160,6 +160,8 @@ export type Task = {
   // The original note contents stay in local Git objects. Only their lookup key travels with the task.
   originals?: string;
   originalPaths?: string[];
+  // Git entries for successful SDK writes or changes explicitly kept. An empty entry is an unconfirmed first write.
+  noteWrites?: Record<string, string>;
   // External side effects (e.g. mutating CLI commands) recorded before execution so restarts never replay them blindly.
   effects?: string[];
   commit: string;
@@ -220,7 +222,7 @@ function saidTask(task: Task, reply = told(task)) {
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
-      originals: task.originals, originalPaths: task.originalPaths } };
+      originals: task.originals, originalPaths: task.originalPaths, noteWrites: task.noteWrites } };
 }
 
 export class Agent {
@@ -473,7 +475,9 @@ export class Agent {
       if (!revision) throw new Error("这件事没有能撤销的改动");
       pending[id] ??= Date.now();
       this.#store.save();
-      const legacy = entry.task.originals ? undefined : this.#trace.legacyEdits(id);
+      const writes = entry.task.noteWrites;
+      const legacy = writes && entry.task.changes.every(path => Object.hasOwn(writes, path) && writes[path])
+        ? undefined : this.#trace.legacyEdits(id);
       const done = await this.#workspace.revert(revision, entry.task, legacy).catch(error => {
         delete pending[id];
         this.#store.save();
@@ -693,6 +697,13 @@ export class Agent {
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
   async #end(task: Task, baselineDirty?: ReadonlySet<string>, beforeSchedule?: readonly Job[]) {
+    if (!baselineDirty) {
+      const unconfirmed = task.changes.filter(path => task.noteWrites?.[path] === "");
+      if (unconfirmed.length) {
+        task.events.push(`写入中断，未能核实 ${unconfirmed.join("、")} 的最后版本，请检查原文。`);
+        if (unconfirmed.length === task.changes.length) task.commit = "未提交：写入时中断";
+      }
+    }
     if (baselineDirty && beforeSchedule) {
       const excluded = new Set(baselineDirty);
       for (const [id, running] of this.#running) {
@@ -714,7 +725,7 @@ export class Agent {
       }
     }
     if (task.changes.length && !task.commit) {
-      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task.originals, task.originalPaths).then(done => {
+      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task).then(done => {
         if (!done) return "没有改动需要提交";
         task.originalPaths = done.originalPaths;
         task.revision = done.revision;
@@ -770,33 +781,40 @@ export class Agent {
     turnState.beforeSchedule = (await this.#workspace.schedule()).jobs;
 
     const originalKey = task.originals ?? randomUUID();
-    const written = new Set<string>();
     const refused = new Map<string, string>();
-    const beforeFileWrite = async (path: string, original?: { text: string; mode: number }) => {
+    const sdkWrites = new Set<string>();
+    const beforeFileWrite: NonNullable<HarnessCallbacks["beforeFileWrite"]> = async (path, original, change) => {
       signal.throwIfAborted();
-      if (!isWorkspaceNotePath(path) || written.has(path)) return;
+      if (!isWorkspaceNotePath(path)) return;
+      const writes = task.noteWrites ??= {};
+      writes[path] ??= "";
       try {
         for (const other of this.#running.values()) {
           if (other !== run && other.writing?.has(path)) throw new Error("另一件事正在改这篇笔记，请等它完成再改。");
         }
         (run.writing ??= new Set()).add(path);
-        const saved = await this.#workspace.beforeNoteWrite(originalKey, path, original);
+        const previous = writes[path] || undefined;
+        const prepared = await this.#workspace.beforeNoteWrite(originalKey, path, original, change, previous, !!previous && !sdkWrites.has(path));
         signal.throwIfAborted();
+        if (!prepared) { delete writes[path]; return; }
         task.originals = originalKey;
-        if (saved && !task.originalPaths?.includes(path)) (task.originalPaths ??= []).push(path);
-        if (!saved && task.originalPaths?.includes(path)) task.originalPaths = task.originalPaths.filter(p => p !== path);
+        return () => {
+          sdkWrites.add(path);
+          writes[path] = prepared.postimage;
+          if (prepared.saved && !task.originalPaths?.includes(path)) (task.originalPaths ??= []).push(path);
+          this.#store.save();
+        };
       } catch (error) {
-        run.writing?.delete(path);
+        if (!writes[path]) run.writing?.delete(path);
         refused.set(path, errorMessage(error));
         throw error;
       }
     };
     const recordNoteWrite = (path: string) => {
-      written.add(path);
       refused.delete(path);
       if (!task.changes.includes(path)) task.changes.push(path);
     };
-    const onlyRefused = () => refused.size > 0 && !task.changes.length && !task.effects?.length && !run.presentations;
+    const onlyRefused = () => refused.size > 0 && !task.changes.some(p => task.noteWrites?.[p] !== "") && !task.effects?.length && !run.presentations;
 
     const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
     const running = others.length ? "（Still running in the background, as data: " +
@@ -867,8 +885,11 @@ export class Agent {
           result = await this.#workspace.scheduleSummary();
         } else if (action === "keep") {
           const unfinished = this.#tasks.filter(other => other !== task && other.status === "进行中").flatMap(other => other.changes);
-          const { kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
-          if (kept.length) task.originals ??= originalKey;
+          const { entries, kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
+          if (kept.length) {
+            task.originals ??= originalKey;
+            task.noteWrites = { ...task.noteWrites, ...entries };
+          }
           task.changes.push(...kept.filter(path => !task.changes.includes(path)));
           this.#store.save();
           result = { kept, left, committed: "when this task ends" };
@@ -972,7 +993,7 @@ export class Agent {
         },
         onModel: event => this.#trace.write({ task: task.id, kind: "model", ...event }),
         onTool: event => {
-          if (event.name === "edit" && event.error && event.error.includes("UTF-8")) {
+          if (event.name === "edit" && event.error && /UTF-8|保存前这篇笔记又有变化/u.test(event.error)) {
             try {
               const { path } = JSON.parse(event.arguments);
               if (typeof path === "string" && isWorkspaceNotePath(path)) refused.set(path, event.error);
