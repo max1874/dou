@@ -52,7 +52,7 @@ function answer(task: Task) {
   return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
 
-const ended = (task: Task) => task.status !== "进行中" && task.status !== "排队中";
+const ended = (task: Task) => !task.pendingRevision && task.status !== "进行中" && task.status !== "排队中";
 // Retry is available only when the original words describe the whole task and it had no effects.
 const retryable = (task: Task) => task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length &&
   !task.images?.length && !task.files?.length && !task.quote && entrance(task) !== "schedule";

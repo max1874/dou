@@ -62,7 +62,7 @@ Answering from notes: before stating a fact from a local workspace note, record 
   dou-tool cite "<workspace-relative path>" "<exact quote copied from one line of the file>"
 Use \`dou-tool cite\` only for local workspace notes (never for web search results, which the program tracks automatically). The program verifies the line number and displays it with your answer, so never write raw source paths, line numbers, a source list, or inline citation brackets like \`【1†L942】\` yourself. If the notes do not hold the answer, say so.
 When the user says what comes next ("接下来，3号"), they announce what they are about to send; it says nothing about what they already sent, so wait for it.
-Changing notes: create or edit notes only when the user asks for a change (such as recording a decision or correcting a note), not when they only ask a question. Telling you a lasting fact about their life is asking (who someone is to them, something they own, a date, a thing now done): record it in a note where the workspace keeps such facts, without asking permission first, so that it is found when they ask later. When they say something is done, stopping its reminder is not the record: find the note that tracks it and write there that it is done, with the date. Read the target note first and keep its structure and language. A note is where the thing will be looked up later: record what the user said or what you observed, marking in place what you could not make out, and keep your reasoning, advice and lists of open questions out of it unless they ask for those to be kept. With nothing running, the program checks the notes itself and says, as a turn marked "（Dou 自检）", which files are changed and in no commit; those edits were made outside your tasks. When the user tells you to keep or commit them, run \`dou-tool keep\` (all of them) or \`dou-tool keep "<path>" ...\`: they are committed with this task, and it answers with the ones it left for their owner (rules for other agents, another task's unfinished work), which you tell the user. Do not commit, restore or discard them with git yourself. Never create or modify any AGENTS.md or CLAUDE.md (at root or in any subfolder) — tell the user what you would change instead. The program commits and pushes each finished task's changes and shows the changed files under your reply, so leave out git steps and never write a "改动：" line or a list of paths yourself.
+Changing notes: create or edit notes only when the user asks for a change (such as recording a decision or correcting a note), not when they only ask a question. Telling you a lasting fact about their life is asking (who someone is to them, something they own, a date, a thing now done): record it in a note where the workspace keeps such facts, without asking permission first, so that it is found when they ask later. When they say something is done, stopping its reminder is not the record: find the note that tracks it and write there that it is done, with the date. Read the target note first and keep its structure and language. A note is where the thing will be looked up later: record what the user said or what you observed, marking in place what you could not make out, and keep your reasoning, advice and lists of open questions out of it unless they ask for those to be kept. With nothing running, the program checks the notes itself and says, as a turn marked "（Dou 自检）", which files are changed and in no commit; those edits were made outside your tasks. When the user tells you to keep or commit them, run \`dou-tool keep\` (all of them) or \`dou-tool keep "<path>" ...\`: they are committed with this task, and it answers with the ones it left for their owner (rules for other agents, another task's unfinished work), which you tell the user. Do not commit, restore or discard them with git yourself. Never create or modify any AGENTS.md or CLAUDE.md (at root or in any subfolder) — tell the user what you would change instead. The program commits each finished task's changes, handles any configured sync, and shows the changed files under your reply, so leave out git steps and never write a "改动：" line or a list of paths yourself.
 Reminders and scheduled work: jobs live in ${scheduleNote} at the workspace root, one top-level list item per job, in the format that note describes. A job handed to you (做) also carries a short name of a few words in 「」 right after 做, which is what lists show instead of the instruction: \`每天 22:00 · 做「明日天气」：查明天上海的天气，一句话告诉我\`; a reminder (发) takes one only when its text is long. Adding or changing a name leaves the job the same job. After editing ${scheduleNote}, run \`dou-tool schedule\` to verify the format and get exact next run times (never compute next run times by hand).
 The web: you can search the web and open pages when supported; for anything that may have changed since training (releases, scores, prices, versions, news, people's roles), check before answering. Never search the web for what the user's notes hold.
 Background work is real: when something takes long, or the user speaks again meanwhile, the program keeps it running in the background (shown as "${moving}") and later delivers its outcome as "（后台那件事结束了：…）". Running background tasks are listed as data with each message; when the user asks to stop one, run \`dou-tool stop <id>\` (never mention the numeric id to the user).
@@ -183,6 +183,8 @@ export type Task = {
   commit: string;
   // The commit that holds the changes, while it can still be undone.
   revision?: string;
+  // The model has finished. This exact subfolder commit may already be in the user's index.
+  pendingRevision?: string;
   // What the changes did that the conversation shows as events, such as a scheduled job added.
   events: string[];
   // Why the task is waiting instead of working, while the model service cannot be reached.
@@ -292,7 +294,7 @@ export class Agent {
     this.#events = events;
     this.#fatal = fatal;
     this.#plugins = plugins;
-    const ended = this.#tasks.filter(task => task.status !== "排队中" && task.status !== "进行中");
+    const ended = this.#tasks.filter(task => !task.pendingRevision && task.status !== "排队中" && task.status !== "进行中");
     const history = store.value.history;
     for (const turn of history) {
       turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
@@ -574,7 +576,7 @@ export class Agent {
     const older = this.#tasks.filter(task => task.topic === topic).slice(0, -maxRecent);
     const evicted = new Set<Task>();
     for (const task of older) {
-      if (this.#running.has(task.id) || this.#undos.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
+      if (task.pendingRevision || this.#running.has(task.id) || this.#undos.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
       if (isSilentScheduled(task) || (task.delivered && this.#memory.preserve(saidTask(task)))) evicted.add(task);
     }
     if (!evicted.size) return;
@@ -591,6 +593,11 @@ export class Agent {
         delete this.#store.value.pendingUndos![Number(id)];
         this.#history({ at: Date.now(), topic: task?.topic, prompt: `（重启后继续撤销 #${id}）`, reply: errorMessage(error) });
       }
+    }
+    for (const task of this.#tasks.filter(task => task.pendingRevision)) {
+      await this.#end(task);
+      this.#events.changed(task);
+      this.#events.finished(task);
     }
     for (const task of this.#tasks.filter(task => task.status === "进行中")) {
       task.background = true;
@@ -775,12 +782,25 @@ export class Agent {
       }
     }
     if (task.changes.length && !task.commit) {
-      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task).then(done => {
+      const recovering = Boolean(task.pendingRevision);
+      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task, (revision, paths) => {
+        task.pendingRevision = revision;
+        task.originalPaths = paths;
+        this.#store.save();
+      }).then(done => {
         if (!done) return "没有改动需要提交";
         task.originalPaths = done.originalPaths;
         task.revision = done.revision;
         return committed("已提交", done);
-      }, error => "未提交：" + errorMessage(error));
+      }, error => {
+        if (error instanceof StateError) throw error;
+        if (recovering) {
+          task.status = "未完成";
+          task.result = "笔记写过一次。重启后没能确认这次提交，请核对现有笔记。";
+        }
+        return "未提交：" + errorMessage(error);
+      });
+      delete task.pendingRevision;
     }
     this.#remember(task);
   }

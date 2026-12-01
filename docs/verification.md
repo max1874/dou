@@ -56,6 +56,14 @@ Ask an ordinary question while an independent editor saves a previously clean no
 
 Search for a distinctive phrase found only in an answer’s saved quotation. Repeat after an editor changes the source and the answer leaves the recent task list. App history and terminal recall should find the original answer and quotation. A phrase introduced only by the later edit should miss. Repeat with the second of two excerpts on the same line.
 
+## Selecting notes inside a Git repository
+
+Put a different `Meeting.md` at the repository root, in `Private/` and in a sibling folder. Select `Private/` on first use. Ask from the terminal for the meeting point, correct it from an app, undo from the original request and ask again. The answer must open the correct line at `Meeting.md`. The two commits must change only `Private/Meeting.md` in the existing repository. Compare the sibling’s staged and working contents, the upstream and its local tracking ref before and after. Repeat with a change already staged on the target note and confirm it survives the refused edit.
+
+Exercise a source rename that replaces the file’s inode. After a restart the original citation should open the renamed note inside the selected folder. Move it outside and the reader should retain the quotation and explain that it cannot locate the current source. Also move an edited note outside before requesting undo. Its bytes, the owner's staged changes and HEAD must survive the refusal. [Observed terminal and app results](first-use-comparison.md#notes-inside-a-larger-git-repository)
+
+Stop the isolated Core after Git updates the index and before the branch advances. With the folder unchanged, restart and undo from the original task. Count one correction and one undo, and compare the sibling's staged and working copies. Repeat with the owner staging different text on the same note or advancing the branch during the interruption. Recovery must preserve the owner's work and explain why it could not complete the commit.
+
 ## Before implementing a feature
 
 Name the user-visible behavior, the module that owns it, and what must become false if it breaks. Add or update a scenario below before changing a boundary or adding a capability. Use fixed inputs and an expected result taken from the spec or source, not from the implementation output. If an invariant is already covered, reuse its scenario.
