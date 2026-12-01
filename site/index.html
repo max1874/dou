@@ -9,14 +9,13 @@
   <link rel="alternate" hreflang="en" href="https://yourdou.com/">
   <link rel="alternate" hreflang="zh-Hans" href="https://yourdou.com/zh/">
   <link rel="icon" type="image/png" href="/assets/logo.png">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <header>
     <div class="wrap nav">
       <nav class="links" aria-label="Primary">
         <a class="nav-link" href="/privacy/">Privacy</a>
-        <a class="nav-link" href="https://github.com/max1874/dou-agent" rel="noopener">GitHub</a>
         <a class="nav-link" href="/zh/" lang="zh-Hans">中文</a>
       </nav>
     </div>
@@ -27,7 +26,8 @@
       <img class="portrait" src="/assets/logo.png" alt="" width="96" height="96">
       <h1>Dou</h1>
       <p class="lead">A personal assistant that lives on your Mac. <br>It answers from your notes and shows you the line.</p>
-      <a class="btn btn-primary" href="https://github.com/max1874/dou-agent" rel="noopener">View on GitHub</a>
+      <a class="btn btn-primary" href="#setup">Mac setup guide</a>
+      <p class="availability">Dou is in private use. A public Mac download is not yet available.</p>
 
       <figure class="exchange" aria-label="An example exchange">
         <p class="me">What was my shortcut for sleeping the displays?</p>
@@ -40,17 +40,19 @@
       <div><h2>Answers with sources.</h2><p>Dou looks through your Markdown notes and quotes the line it used, so you can always check.</p></div>
       <div><h2>Say “write this down”, and it’s written.</h2><p>What you settle goes into the note it belongs in. Every change is a git commit you can undo.</p></div>
       <div><h2>Always there.</h2><p>Reminders, watching your mail, long-running work: it all keeps going on your Mac, even with the window closed.</p></div>
-      <div><h2>Your things stay on your computer.</h2><p>Notes, conversations and mail authorizations live only on your Mac. When your phone connects from outside, the relay only passes along encrypted bytes it can neither read nor keep.</p></div>
+      <div><h2>Your Mac keeps the notes.</h2><p>Dou reads and edits the files in the folder you choose. To answer, it sends your question and relevant context to your model provider.</p></div>
     </section>
 
-    <section>
+    <section aria-labelledby="setup">
+      <h2 id="setup" tabindex="-1">Setting up Dou on your Mac</h2>
       <table class="specs">
         <tbody>
-          <tr><th>Platforms</th><td>Native macOS 26+ app (SwiftUI), plus iOS and Android clients; the core is written in TypeScript.</td></tr>
+          <tr><th>First Mac</th><td>With the app installed on macOS 26 or later, choose to run Dou on this Mac. Select your Markdown notes folder and enter your DeepSeek API key. Model use is billed to your DeepSeek account.</td></tr>
+          <tr><th>First question</th><td>Ask about something in those notes. Open the quoted line to check it in the original file.</td></tr>
+          <tr><th>Another device</th><td>On the first Mac, open the Dou menu and choose the option to connect another device. Paste the pairing link into Dou on another Mac, iPhone or Android phone. While the first Mac is online, the other device can pick up the conversation and read the same notes.</td></tr>
           <tr><th>Data</th><td>Notes live in your local git folder. Conversations and OAuth tokens stay on your primary Mac (mode <code>600</code>).</td></tr>
           <tr><th>Mail</th><td>Optional Mail plugin for Gmail (OAuth2 PKCE, <code>gmail.readonly</code> &amp; <code>gmail.compose</code>) and IMAP/SMTP. A draft can never be sent in the same turn it was written or read: you always see it first.</td></tr>
           <tr><th>Relay</th><td><code>wss://relay.yourdou.com</code> (Singapore), end-to-end encrypted (X25519 + ChaCha20-Poly1305). It forwards ciphertext and stores nothing.</td></tr>
-          <tr><th>Status</th><td>Used daily by its author, developed in the open at <a href="https://github.com/max1874/dou-agent" rel="noopener">max1874/dou-agent</a>.</td></tr>
         </tbody>
       </table>
     </section>
@@ -60,7 +62,6 @@
     <span>Dou · yourdou.com</span>
     <div class="f-links">
       <a href="/privacy/">Privacy Policy</a>
-      <a href="https://github.com/max1874/dou-agent" rel="noopener">GitHub</a>
       <a href="mailto:hi@max1874.com">hi@max1874.com</a>
     </div>
   </footer>

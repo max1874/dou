@@ -203,6 +203,12 @@ h1 {
   line-height: 1.7;
 }
 
+.availability {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
 /* The exchange as the apps show it: the question in a bubble, the answer without one, then the line of the notes it came
    from under the highlighter. */
 .exchange {
@@ -286,6 +292,8 @@ h2 {
 }
 
 /* Details */
+#setup { scroll-margin-top: 76px; }
+
 .specs {
   width: 100%;
   border-collapse: collapse;
