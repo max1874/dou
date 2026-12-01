@@ -196,15 +196,15 @@ export async function serve(location: Location) {
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
   const store = openState(location.state, location.workspace);
-  // A pause and resume can both fall between ticks. Workspace observes the actual file in read/write order.
+  let feishu: Feishu | undefined;
+  // A new reminder can fall due before the next tick. Record when Dou first sees it, and when its pause state changes.
   workspace.onScheduleObserved = jobs => {
     const now = Date.now();
     let changed = false;
     for (const job of jobsByKey(jobs).values()) {
       const record = store.value.schedule[job.key];
-      if (!record || job.paused === Boolean(record.paused)) continue;
-      record.checked = now;
-      record.paused = job.paused;
+      if (record ? job.paused === Boolean(record.paused) : !feishu) continue;
+      store.value.schedule[job.key] = { ...record, checked: now, paused: job.paused };
       changed = true;
     }
     if (changed) store.save();
@@ -292,7 +292,6 @@ export async function serve(location: Location) {
 
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
-  let feishu: Feishu | undefined;
   // Whether Feishu turned the entrance down for good; until then a Feishu that could not be reached is tried every minute.
   let feishuOff = false;
   let opening: Promise<void> | undefined;

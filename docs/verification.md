@@ -20,6 +20,10 @@ Queue the request behind another task. Then try both orders of two joined messag
 
 After a Gmail subscription has delivered mail normally, stop the primary, receive mail and expire its saved history ID. Leave two new messages in the inbox and archive a third. Reconnect and compare the channel with the provider. Both surviving arrivals should appear once, including any already read on another device. The previous arrival should still appear once. Check pause and resume across another expiry. An older saved history ID without a time boundary must keep its position on upgrade. If that ID has already expired, disclose the gap and keep tracking from the first known check.
 
+## The first deadline after registration
+
+Start the Core with one reminder at 09:00. Between clock ticks at 08:59, add a second reminder at 09:00 through a message, a paused reminder and a time already past. Verify that the app shows the new date and the committed note. Restart across 09:00 and inspect the receiving end and all four execution histories. Only the two enabled future reminders should arrive, once each. Separately let the normal clock tick across 09:00 without a restart. Opening a timetable without a Feishu connection must produce zero runs.
+
 ## Sparse recurring reminders
 
 Start the primary on March 1, 2028 with February 29, the fifth Monday of February, a leap-day anniversary, a 1,600-day interval, a later daily date range and a paused reminder. Read the next dates from the timetable and open the fifth Monday on each client. Its detail must include the year 2044 and Beijing time. Restart in November 2035 and compare the receiving end with the latest due date of each eligible job. Restart once more and count deliveries again. Separately cross 17:00 on February 29, 2044, the omitted leap day in 2100, and the repeated lunar eleventh month of 2033. [Observed outcomes](scheduled-reminder-comparison.md#observed-outcomes)
