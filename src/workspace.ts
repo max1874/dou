@@ -652,9 +652,10 @@ export class Workspace {
   // A file already changed when the task began belongs to someone else, unless the task wrote it itself (`written`): left out, a
   // note that two tasks edited at once stayed uncommitted, and so did every later edit to it (2026-11-23 to 11-26).
   reconcile(baselineDirty: ReadonlySet<string>, beforeSchedule: readonly Job[], written: readonly string[] = [],
-    task?: Pick<TaskCommit, "originals" | "originalPaths" | "noteWrites">): Promise<ReconcileResult> {
+    task?: Pick<TaskCommit, "originals" | "originalPaths" | "noteWrites">, observed?: ReadonlySet<string>): Promise<ReconcileResult> {
     return this.#serial(async () => {
-      const entries = (await this.#statusEntries()).filter(e => !baselineDirty.has(e.path) || written.includes(e.path));
+      const entries = (await this.#statusEntries()).filter(({ path }) =>
+        written.includes(path) || (!baselineDirty.has(path) && (!observed || observed.has(path))));
       const changes: string[] = [];
       const events: string[] = [];
       const revertedProtected: string[] = [];

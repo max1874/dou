@@ -161,6 +161,7 @@ export async function runLoop(
       callbacks.onSideEffect?.({ tool: "exec", summary: `${purpose}: ${command.slice(0, 120)}` });
     }
 
+    const afterCommand = await callbacks.beforeCommand?.();
     try {
       const res = await runExec({ command, cwd: request.cwd, timeoutMs, signal, extraEnv: request.env });
       const failed = res.timedOut || res.exitCode !== 0;
@@ -179,6 +180,8 @@ export async function runLoop(
     } catch (error) {
       if (signal.aborted) throw error;
       return { output: errorMessage(error), failed: true, ms: Math.round(performance.now() - started) };
+    } finally {
+      await afterCommand?.();
     }
   };
 

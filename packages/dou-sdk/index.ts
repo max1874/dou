@@ -72,6 +72,7 @@ export class DouSdk {
 
   get capabilities(): HarnessCapabilities {
     return {
+      reportsWorkspaceWrites: true,
       exec: this.#execMode !== "off",
       skills: this.#skillDirs.length > 0,
     };

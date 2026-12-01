@@ -16,6 +16,14 @@ For 22 references across 15 later tasks, the excerpt was absent from the initial
 
 Sixteen of the 24 excerpts were added in a Git change that also removed a nonempty line. That can happen when appending to an existing paragraph as well as when correcting a decision. The retained records did not identify both entrances for these pairs. Whether a later answer independently chooses the current decision or the original words after a cross-entrance correction is still an open field question.
 
+### Finding an answer by words that appeared only in its source
+
+A Mac search of the paired primary's 196 history items could reopen both saved citations. Each contained a six-letter or six-character passage absent from its question, reply and attachment names. Searching for each passage returned its original answer in zero of the two cases on `57a53c6`. Only the counts were retained.
+
+In an isolated Dou workspace, the source said “周六在渡口北侧的蓝色长椅碰面。” and the answer paraphrased it as “周六在渡口见。” Searching the original question found the answer and its visible source card. Searching “蓝色长椅” missed it in both recent and archived history, including after a restart. The terminal’s recall tool also missed it. Opening the answer by its question still showed the original quotation beside the revised lighthouse location.
+
+For comparison, a nanobot v0.4.2 CLI read the same source and returned the same paraphrase. After the note changed, two fresh sessions used its native history search. The visible reply matched, and the phrase that appeared only in the file tool result returned zero sessions. The Dou run additionally had a visible verified source card. Both runs used local model substitutes. [nanobot session search](https://github.com/HKUDS/nanobot/blob/0dc8679edcc6061fbcdf3de13c7e16000e9d1b65/nanobot/agent/tools/sessions.py#L76-L136)
+
 ## The closest comparisons
 
 - Perplexity Brain gives each entry a route back to the session, file or connected source that produced it. Claude can cite a prior conversation, and plans with memory history can retain superseded lines. These are two concrete ways for a person to check why an assistant believes something. [Perplexity](https://www.perplexity.ai/en-GB/hub/blog/self-improving-memory-for-agents) · [Claude](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)

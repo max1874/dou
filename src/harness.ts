@@ -38,6 +38,8 @@ export type SideEffect = {
 export type HarnessCapabilities = {
   exec: boolean;
   skills: boolean;
+  /** Reports named file writes and brackets each shell execution with beforeCommand. */
+  reportsWorkspaceWrites?: boolean;
 };
 
 export type HarnessTurn = {
@@ -83,6 +85,7 @@ export type HarnessCallbacks = {
   onLink?: (link: Link) => void;
   onModel?: (event: HarnessModelEvent) => void;
   onTool?: (event: HarnessToolEvent) => void;
+  beforeCommand?: () => Promise<() => Promise<void>>;
   /** Prepare the exact edit. Call the returned acknowledgement only after the file has been saved. */
   beforeFileWrite?: (path: string, original: { text: string; mode: number } | undefined,
     change: { content: string; edit?: { from: string; to: string } }) => Promise<void | (() => void)>;

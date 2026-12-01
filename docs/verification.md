@@ -46,6 +46,8 @@ While Dou is editing a note, wait for a successful edit and save an unrelated li
 
 Also ask Dou to keep a change and add an unrelated line after the tool returns. Undo must restore the original value and preserve the added line. For a two-note undo, interrupt the Core after the first file changes, reopen it, and retry. Both files should retain later owner edits, with one undo receipt.
 
+Ask an ordinary question while an independent editor saves a previously clean note before the model answers. The task should have zero changed files, zero new commits and no undo action. Repeat with a sourced answer and reopen it from history. Then have Dou write a different note while the editor saves its own. Undo must revert only Dou’s file. An explicitly requested `keep` should still commit the selected editor change, and a file actually written by a shell command should still be reconciled.
+
 ## Before implementing a feature
 
 Name the user-visible behavior, the module that owns it, and what must become false if it breaks. Add or update a scenario below before changing a boundary or adding a capability. Use fixed inputs and an expected result taken from the spec or source, not from the implementation output. If an invariant is already covered, reuse its scenario.

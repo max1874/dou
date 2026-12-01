@@ -44,7 +44,7 @@ This completes the second half deferred in [`super-agent.md`](super-agent.md) on
 
 - `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints an ephemeral per-task token injected via `request.env` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`, `PATH`).
 - `bin/dou-tool` (`cite`, `recall`, `stop`, `schedule`) works identically inside `dou-sdk`, `claude-sdk`, and `codex-sdk` — zero MCP, zero hooks, zero asymmetry.
-- Post-turn workspace reconciliation (`workspace.reconcile()`) runs in Dou Core after **any** SDK finishes: it discovers all newly changed notes via `git status`, reverts any unauthorized edit to `AGENTS.md` / `CLAUDE.md` or unreadable `定时任务.md`, computes schedule events, and commits changed notes as one revertible commit.
+- Post-turn workspace reconciliation (`workspace.reconcile()`) runs in Dou Core after **any** SDK finishes: the built-in SDK reports named writes and lets the workspace observe which files became dirty during a shell command. An external harness without those notifications uses the turn-wide Git comparison. The workspace reverts any unauthorized edit to `AGENTS.md` / `CLAUDE.md` or unreadable `定时任务.md`, computes schedule events, and commits changed notes as one revertible commit.
 
 A `Harness` implements:
 

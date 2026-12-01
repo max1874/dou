@@ -191,6 +191,8 @@ export type Events = {
 
 export type OwnerReply = { text: string; at: number; previous?: PresentedReply; legacy?: LegacyReply };
 
+type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed?: Set<string> };
+
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
 // after which a task in the conversation moves to the background.
 type Running = {
@@ -615,7 +617,7 @@ export class Agent {
     const paths = new Set<string>(task.pluginReply ? [] : roots);
     let status: Task["status"] = "已完成";
     let failure: string | undefined;
-    const turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] } = {};
+    const turnState: TurnEdits = {};
     try {
       if (task.pluginReply) {
         const { plugin, args, receipt } = task.pluginReply;
@@ -669,7 +671,7 @@ export class Agent {
     task.status = status;
     task.sources = [...paths];
     task.took = Math.round(performance.now() - started);
-    await this.#end(task, turnState.baselineDirty, turnState.beforeSchedule);
+    await this.#end(task, turnState);
     this.#trace.write({
       task: task.id,
       kind: "end",
@@ -696,7 +698,7 @@ export class Agent {
   }
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
-  async #end(task: Task, baselineDirty?: ReadonlySet<string>, beforeSchedule?: readonly Job[]) {
+  async #end(task: Task, { baselineDirty, beforeSchedule, observed }: TurnEdits = {}) {
     if (!baselineDirty) {
       const unconfirmed = task.changes.filter(path => task.noteWrites?.[path] === "");
       if (unconfirmed.length) {
@@ -709,7 +711,7 @@ export class Agent {
       for (const [id, running] of this.#running) {
         if (id !== task.id) for (const path of running.writing ?? []) excluded.add(path);
       }
-      const reconciled = await this.#workspace.reconcile(excluded, beforeSchedule, task.changes, task).catch(error => {
+      const reconciled = await this.#workspace.reconcile(excluded, beforeSchedule, task.changes, task, observed).catch(error => {
         task.commit = "未提交：没能核对这次笔记改动，请检查原文。";
         console.error("Dou could not reconcile its note changes:", errorMessage(error));
       });
@@ -773,19 +775,30 @@ export class Agent {
   }
 
   // Runs one turn through ANY peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) via the symmetric Harness contract + `dou-tool` bridge.
-  async #work(run: Running, task: Task, paths: Set<string>, turnState: { baselineDirty?: Set<string>; beforeSchedule?: Job[] }) {
+  async #work(run: Running, task: Task, paths: Set<string>, turnState: TurnEdits) {
     const { signal } = run.controller;
     const unpulled = await this.#workspace.pull();
     if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     turnState.baselineDirty = await this.#workspace.dirtyFiles();
     turnState.beforeSchedule = (await this.#workspace.schedule()).jobs;
 
+    const activeHarness = this.#harnesses.default;
+    const observed = activeHarness.capabilities?.reportsWorkspaceWrites ? new Set<string>() : undefined;
+    turnState.observed = observed;
+    // An external edit while the model is thinking is outside every shell command.
+    const beforeCommand = observed && (async () => {
+      const before = await this.#workspace.dirtyFiles();
+      return async () => {
+        for (const path of await this.#workspace.dirtyFiles()) if (!before.has(path)) observed.add(path);
+      };
+    });
+
     const originalKey = task.originals ?? randomUUID();
     const refused = new Map<string, string>();
     const sdkWrites = new Set<string>();
     const beforeFileWrite: NonNullable<HarnessCallbacks["beforeFileWrite"]> = async (path, original, change) => {
       signal.throwIfAborted();
-      if (!isWorkspaceNotePath(path)) return;
+      if (!isWorkspaceNotePath(path)) return () => { observed?.add(path); };
       const writes = task.noteWrites ??= {};
       writes[path] ??= "";
       try {
@@ -832,7 +845,6 @@ export class Agent {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
     }
 
-    const activeHarness = this.#harnesses.default;
     const peers = this.#harnesses.list().map(h => `${h.id} (${h.name})`).join(", ");
     const pluginGuide = this.#plugins?.promptSection() ?? "";
     const activeTopic = task.topic ? this.#store.value.topics.find(t => t.id === task.topic) : undefined;
@@ -960,7 +972,7 @@ export class Agent {
           PATH: this.#binDir,
         },
       }, {
-        beforeFileWrite,
+        beforeFileWrite, beforeCommand,
         onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: activeHarness.id, attempt: task.attempts, images: task.images, messages }),
         onStepStart: step => {
           if (!run.presentations && step > 1 && task.result && !task.result.endsWith("\n")) task.result += "\n";
