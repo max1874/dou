@@ -79,20 +79,6 @@ struct ConversationView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { Color.canvas.ignoresSafeArea() }
-            .overlay(alignment: .top) {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.canvas, location: 0),
-                        .init(color: Color.canvas, location: 0.74),
-                        .init(color: Color.canvas.opacity(0), location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 118)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-            }
             .overlay { placeholder }
             .safeAreaBar(edge: .bottom) { Composer() }
             .navigationTitle("")

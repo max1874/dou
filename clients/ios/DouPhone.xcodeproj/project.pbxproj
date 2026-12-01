@@ -114,7 +114,7 @@
 			CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 13; DEVELOPMENT_TEAM = 4V5KP842PK; ENABLE_PREVIEWS = YES;
 			GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = DouPhone/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = Dou;
 			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
 			MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = com.max1874.dou; PRODUCT_NAME = Dou;
 			SWIFT_APPROACHABLE_CONCURRENCY = YES; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor; SWIFT_EMIT_LOC_STRINGS = YES;
@@ -125,7 +125,7 @@
 			CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 13; DEVELOPMENT_TEAM = 4V5KP842PK; ENABLE_PREVIEWS = YES;
 			GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = DouPhone/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = Dou;
 			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
 			MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = com.max1874.dou; PRODUCT_NAME = Dou;
 			SWIFT_APPROACHABLE_CONCURRENCY = YES; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor; SWIFT_EMIT_LOC_STRINGS = YES;
