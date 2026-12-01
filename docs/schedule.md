@@ -9,7 +9,7 @@ Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessio
 ## What Max will see
 
 - In Feishu or the terminal he says "每月 5 号提醒我换视频会员". Dou adds one line to the schedule note in `~/AI`, commits and pushes it like any other note change, and answers with the next time it will fire.
-- At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". It arrives once, whatever restarts happen around it.
+- At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". The timetable records the occurrence once. Feishu can receive a second copy if its acknowledgement was lost and the retry comes more than an hour later.
 - If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
 - A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the Feishu conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
 - Asked, Dou says which jobs there are, when each runs next and what it last did. The macOS and iPhone apps show the same jobs as a timetable, grouped by how often each comes, and a job in its inspector or sheet (`DESIGN.md`).
@@ -46,7 +46,7 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 - **Service**: owns the clock, when its Feishu entrance is on (jobs are sent there). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
   - `发` is sent to Max's Feishu chat by the program, with no model call; the text is also added to the Feishu conversation history so a reply like "推迟一天" has its context.
   - `做` becomes a task in the Feishu conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: background threshold, one commit if it changed notes, never rerun after a change. Its answer is sent as a new message rather than a reply. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou skips sending to Feishu and omits it from chat history (while keeping the full run in trace).
-- **State**: per job, the last occurrence fired. An occurrence is recorded before it is sent and sent with a Feishu idempotency key made from the job and the occurrence, so a crash between the two cannot produce a second message, and the existing retry loop delivers it after a restart.
+- The service saves the occurrence and its outgoing message together. When it restarts with delivery still pending, it retries with the original UUID. Feishu documents one hour of duplicate protection for that UUID. If the first send succeeded and its acknowledgement was lost, a retry after that window can deliver a second copy. The app's history still contains one reminder. [Feishu send API](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create) · [Observed retry outcomes](scheduled-reminder-comparison.md#observed-outcomes)
 
 ## Missed occurrences
 

@@ -2,7 +2,7 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
-Five comparisons follow the same 31 products from first use through four everyday requests. Each distinguishes what we observed from what its maker documents.
+Six comparisons follow the same 31 products from first use through five everyday requests. Each distinguishes what we observed from what its maker documents.
 
 | Request | What the comparison follows |
 | --- | --- |
@@ -11,6 +11,7 @@ Five comparisons follow the same 31 products from first use through four everyda
 | [Finish something while I’m away](background-work-comparison.md) | The original task and its result across a client disconnect, an executor restart and a missing external receipt. |
 | [Show me the email before sending](action-approval-comparison.md) | The recipients and text the owner approved, a later edit or cancellation, and what the mailbox received when its acknowledgement was lost. |
 | [Tell me when mail arrives](mail-reminder-comparison.md) | New messages from a named inbox through disconnection and reconnection, including when the owner pauses the reminder. |
+| [Remind me even if I’m away](scheduled-reminder-comparison.md) | Which reminders arrive after closing a client or stopping the scheduler, whether they are grouped, and when a lost receipt can produce two copies. |
 
 ## Personal agents as of 2026-11-30
 
@@ -178,7 +179,7 @@ Dou's primary Mac offers the Desktop file picker in the mail card. Google return
 
 ### Recovering reminders after downtime
 
-Two reminders became due while the service was stopped. A third was paused. We inspected the receiving end and the run history after restart, then checked for repeats on subsequent starts.
+Two reminders became due while the service was stopped. A third was paused. We inspected the receiving end and the run history after restart, then checked for repeats on subsequent starts. The [31-product comparison](scheduled-reminder-comparison.md) includes Hermes on both sides of its two-minute grace period and Dou with a receiver that expires duplicate protection after one hour.
 
 | Product | What arrived |
 | --- | --- |
