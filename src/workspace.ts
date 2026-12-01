@@ -396,13 +396,21 @@ export class Workspace {
       const changes = (await this.#gitRaw("diff-tree", "--no-commit-id", "-r", "--no-renames", "--raw", "--no-abbrev", "-z", commit + "^1", commit)).split("\0");
       const additions: string[] = [];
       let deleted = false;
+      let modified = false;
+      let addedNote = false;
       for (let i = 0; i + 1 < changes.length; i += 2) {
         const [, mode, , blob, status] = changes[i]!.split(" ");
         const name = changes[i + 1]!;
         if (name === path && status === "T") return;
         if (name === path && status === "D") deleted = true;
-        if (status === "A" && mode?.startsWith("100") && blob === old && isWorkspaceNotePath(name)) additions.push(name);
+        if (name === path && status === "M" && blob !== old) modified = true;
+        if (status === "A" && mode?.startsWith("100") && isWorkspaceNotePath(name)) {
+          addedNote = true;
+          if (blob === old) additions.push(name);
+        }
       }
+      // An edited move with immediate name reuse also appears as M + A. Neither path proves identity.
+      if (modified && addedNote) return;
       if (!deleted && !additions.length) continue;
       if (!deleted || additions.length !== 1) return;
       // Git can pair one of several identical copies arbitrarily. Require a unique blob on both sides.
