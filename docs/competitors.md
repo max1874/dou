@@ -2,7 +2,7 @@
 
 Products close to Dou, recorded so a later design choice can be checked against them. Each entry says what it is, where it differs from Dou, and what might be worth taking. Facts come from the sources named; anything not read in code is marked as such.
 
-Six comparisons follow the same 31 products from first use through five everyday requests. Each distinguishes what we observed from what its maker documents.
+The original six comparisons follow 31 products from first use through five everyday requests. A [December 1 coverage review](competitor-coverage.md) adds 23 alternatives across those same requests, bringing the dated inventory to 54. It includes runs on PicoClaw's original Markdown workspace and Moltis's imported memories. Each comparison distinguishes product observations from published behavior.
 
 | Request | What the comparison follows |
 | --- | --- |
