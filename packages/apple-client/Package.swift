@@ -6,5 +6,8 @@ let package = Package(
     name: "DouKit",
     platforms: [.macOS(.v26), .iOS(.v26)],
     products: [.library(name: "DouKit", targets: ["DouKit"])],
-    targets: [.target(name: "DouKit")]
+    targets: [
+        .target(name: "DouKit"),
+        .testTarget(name: "DouKitTests", dependencies: ["DouKit"]),
+    ]
 )

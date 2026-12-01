@@ -21,7 +21,7 @@ public struct NoteReference: Hashable, Sendable {
         quote = citation.quote
     }
 
-    fileprivate func resolve(_ text: String) -> NoteReading {
+    func resolve(_ text: String) -> NoteReading {
         var lines = text.components(separatedBy: "\n")
         #if os(macOS)
         if lines.count > 1, lines.last == "" { lines.removeLast() }
@@ -38,7 +38,7 @@ public struct NoteReference: Hashable, Sendable {
     }
 }
 
-private enum NoteReading {
+enum NoteReading {
     case current([String], line: Int?, explanation: String? = nil)
     case cached([String])
     case unavailable(String)
