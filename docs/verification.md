@@ -32,6 +32,10 @@ Start the primary on March 1, 2028 with February 29, the fifth Monday of Februar
 
 In an isolated notebook, enter a one-time reminder six years ahead and a countdown with two advance dates. Read the next occurrence from the app timetable. Cross each countdown date separately and compare the rendered number of days with the receiving end. Restart after each delivery and count the copies. In a second run, keep the Core down until more than 400 days after the last deadline. Expect the most recent missed occurrence for each eligible job in one chronological summary, with the paused job omitted.
 
+## Older source cards
+
+Start a Core from before structured history (`9c69409`). Ask about a note, let Dou cite one line, then record enough later messages to evict the original task. Check that searching for a word unique to the cited line misses the answer on that version. Upgrade the same notebook. Compare the card on the old answer with the one originally shown. Move the isolated trace directory aside, restart and ask through the terminal for the old words. The quote must survive with the same path and line, while words from an uncited line or a later rewrite must leave that answer out of the results. Include identical exchanges with different sources, a task that failed after citing and mixed shell output that prints a fabricated citation.
+
 ## Undoing an archived note change
 
 Have a pre-receipt Core (`1e2d0a2`) write a note. Upgrade the same notebook and ask from the terminal which file changed. Compare the reply with the original file and commit. After 42 more messages and a restart, search for the original request and undo it. Expect one search result, the same commit in recall and one revert. Also open an archive where `b106910` already appended a duplicate, and one with two indistinguishable original transcripts. The former must show one exchange. Both ambiguous transcripts must retain their own identities. Verify that opening each archive leaves its bytes intact.

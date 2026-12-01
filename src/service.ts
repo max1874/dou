@@ -134,7 +134,7 @@ const archivedItem = (entry: Said & { id: string }) => {
   return {
     id: entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
     status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented), entrance, topic: entry.topic ?? null,
-    steps: [], ...appCitations(task?.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
+    steps: [], ...appCitations(task?.citations ?? entry.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
     events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, images: [], files: appFiles(task?.files), links: task?.links ?? [], quote: task?.quote ?? null,
   };
 };
@@ -214,6 +214,7 @@ export async function serve(location: Location) {
   for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state, join(homedir(), ".cache/dou/inbox"));
   const memory = new Memory(location.state);
+  await memory.recoverSourceCards(trace, store.value.tasks).catch(error => console.error("Could not recover older source cards:", error));
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
     stateDir: location.state,
     hasTopic: id => store.value.topics.some(topic => topic.id === id),

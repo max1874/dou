@@ -1,6 +1,8 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { when } from "./schedule.ts";
+import type { ArchivedCitationTurn, Trace } from "./trace.ts";
 
 export type Said = {
   at: number;
@@ -8,6 +10,8 @@ export type Said = {
   reply: string;
   topic?: string;
   entrance?: "app" | "feishu" | "terminal" | "schedule";
+  // A transcript predating structured tasks may still have independently verified source cards.
+  citations?: { path: string; line: number; quote: string }[];
   // A uniquely matched transcript-only line in this day's file that this snapshot supersedes.
   replaces?: string;
   // The task's own words and evidence for the apps. The transcript above also tells the model
@@ -22,6 +26,7 @@ export type Said = {
   };
 };
 export type SavedTurn = Said & { task: NonNullable<Said["task"]> };
+type RecoveredCards = Record<string, { hash: string; citations: NonNullable<Said["citations"]> }>;
 
 export const changeReceipt = (paths: string[], commit: string) => `（改动了 ${paths.join("、")}，${commit}）`;
 
@@ -58,6 +63,7 @@ const memoryPageBytes = 20 * 1024;
 const beijing = 8 * 3600_000;
 const movingStub = "（这件事转到后台接着做，做完再说）";
 export const dayOf = (time: number) => new Date(time + beijing).toISOString().slice(0, 10);
+const transcriptHash = (r: Said) => createHash("sha256").update(JSON.stringify([r.at, r.topic, r.prompt, r.reply])).digest("hex");
 
 // History searches only what was kept with the exchange. A later note edit cannot create a match.
 export function matchesHistory(words: readonly string[], prompt: string, reply: string,
@@ -141,6 +147,8 @@ function digestFragment({ at, prompt, reply, task }: Said, offset: number) {
 // Dou is someone Max talks to, not a chat). A turn that cannot be kept is reported to the host log and does not stop the agent.
 export class Memory {
   readonly #directory: string;
+  readonly #cardsFile: string;
+  #cards?: RecoveredCards;
   // Whether this state kept nothing yet, so what it already holds can be written down once.
   readonly empty: boolean;
 
@@ -148,6 +156,50 @@ export class Memory {
     this.#directory = join(state, "memory");
     this.empty = !existsSync(this.#directory);
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
+    this.#cardsFile = join(this.#directory, "legacy-source-cards.json");
+    if (existsSync(this.#cardsFile)) {
+      try { this.#cards = JSON.parse(readFileSync(this.#cardsFile, "utf8")); }
+      catch (error) {
+        this.#cards = {};
+        console.error("Could not read older source cards:", error);
+      }
+    }
+  }
+
+  // Old day files are append-only and digest cursors contain byte offsets. Keep the
+  // recovered cards beside them, bound to the original row's ID and complete contents.
+  async recoverSourceCards(trace: Trace, retained: readonly { id: number }[]) {
+    if (this.#cards) return;
+    const cards: RecoveredCards = {};
+    const candidates = this.empty ? [] : await trace.archivedCitations();
+    if (candidates.length) {
+      const prompts = new Set(candidates.map(t => t.prompt));
+      const known = new Set(retained.map(t => t.id));
+      const rows = this.days().flatMap(day => this.entries(day).filter(row => {
+        if (row.task) known.add(row.task.id);
+        return prompts.has(row.prompt);
+      }));
+      const matches = new Map<string, ArchivedCitationTurn[]>();
+      for (const turn of candidates) {
+        const same = rows.filter(r => r.prompt === turn.prompt && (r.reply === turn.text ||
+          (r.reply.startsWith(turn.text) && /^\n（这次[^\n]+）$/u.test(r.reply.slice(turn.text.length)))));
+        if (same.length !== 1) continue;
+        const row = same[0]!;
+        if (row.at > turn.started || (turn.promptTime ? when(row.at, turn.started) !== turn.promptTime : turn.started - row.at >= 60_000)) continue;
+        const prior = matches.get(row.id);
+        if (prior) prior.push(turn);
+        else matches.set(row.id, [turn]);
+      }
+      for (const row of rows) {
+        const turns = matches.get(row.id);
+        if (row.task || turns?.length !== 1 || known.has(turns[0]!.task)) continue;
+        cards[row.id] = { hash: transcriptHash(row), citations: turns[0]!.citations };
+      }
+    }
+    const temp = this.#cardsFile + ".tmp";
+    writeFileSync(temp, JSON.stringify(cards), { mode: 0o600, flush: true });
+    renameSync(temp, this.#cardsFile);
+    this.#cards = cards;
   }
 
   keep(said: Said) {
@@ -217,6 +269,8 @@ export class Memory {
       positions.set(id, slot);
       rows[slot] = { ...said, replaces: replaces ?? rows[slot]?.replaces, id };
       if (!said.task) {
+        const saved = this.#cards?.[id];
+        if (saved && saved.hash === transcriptHash(said)) rows[slot]!.citations = saved.citations;
         const slots = transcripts.get(said.at);
         if (slots) slots.push(slot);
         else transcripts.set(said.at, [slot]);
@@ -261,7 +315,8 @@ export class Memory {
         const attachments = said.task?.files ?? [];
         const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
         if (filesOn && !files.length) continue;
-        if (!matchesHistory(words, said.prompt, said.reply, files, said.task?.citations ?? [])) continue;
+        const citations = said.task?.citations ?? said.citations ?? [];
+        if (!matchesHistory(words, said.prompt, said.reply, files, citations)) continue;
         if (found.length === maxRecalled) return { turns: found, more: true, next: last };
         const position = `${date}/${said.id}`;
         const offset = before && before[3] && date === before[1] && said.id === before[2] ? Number(before[3]) : 0;
@@ -273,8 +328,10 @@ export class Memory {
           user: excerpt(said.prompt, said.prompt.toLowerCase(), words),
           dou: excerpt(said.reply, said.reply.toLowerCase(), words),
           ...(files.length ? { files: files.slice(offset) } : {}),
-          ...said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status,
-            citations: said.task.citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task.links ?? [] } : {},
+          ...(said.task ? { task: said.task.id, entrance: said.entrance, status: said.task.status } : {}),
+          ...(said.task || citations.length ? {
+            citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task?.links ?? [],
+          } : {}),
         };
         let size = Buffer.byteLength(JSON.stringify(turn)) + 1;
         if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };
