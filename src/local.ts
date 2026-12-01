@@ -1,15 +1,46 @@
-import { createHash } from "node:crypto";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { link, lstat, mkdir, open, readdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { createConnection } from "node:net";
 import type { Socket } from "node:net";
 
-export async function location(directory: string, base = process.env.DOU_STATE_DIR || join(homedir(), ".local/state/dou")) {
-  const workspace = await realpath(directory);
+export function workspaceState(workspace: string, base = process.env.DOU_STATE_DIR || join(homedir(), ".local/state/dou")) {
   const key = createHash("sha256").update(workspace).digest("hex").slice(0, 20);
-  const launcher = join(homedir(), ".config/dou", key, "start-host");
-  const state = join(base, key);
+  return join(base, key);
+}
+
+export type NotebookIdentity = { volume: string; inode: string; birth: string };
+export type FolderStat = { dev: bigint; ino: bigint; birthtimeNs: bigint };
+export type Location = { workspace: string; original: string; root: FolderStat; state: string; socket: string; launcher: string };
+type Binding = { original: string; path: string; identity: NotebookIdentity };
+type Identify = (workspace: string, info: FolderStat) => Promise<NotebookIdentity>;
+const wrongFolder = "这个位置的文件夹和原来的笔记不一致。请放回原文件夹，或在主 Mac 的 Dou 中选择要接回的笔记。";
+
+async function bindingAt(file: string): Promise<Binding | undefined> {
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (!handle) return;
+  try {
+    const info = await handle.stat();
+    if (info.isFile() && info.size < 65536) {
+      const value = JSON.parse(await handle.readFile("utf8"));
+      if (isAbsolute(value.original) && isAbsolute(value.path) && ["volume", "inode", "birth"].every(
+        k => typeof value.identity?.[k] === "string" && value.identity[k].length > 0)) return value;
+    }
+  } catch { /* Keep an unreadable binding for the owner to recover. */ }
+  finally { await handle.close(); }
+  throw new Error("无法读取原笔记文件夹的记录，请在主 Mac 的 Dou 中核对。");
+}
+
+export async function location(directory: string, identify: Identify, expectedState?: string, enroll = false): Promise<Location> {
+  // The original selection names the private history, lock and credentials for the lifetime of this Dou.
+  const original = expectedState ? directory : await realpath(directory);
+  const state = expectedState ?? workspaceState(original);
+  const base = dirname(state);
+  const launcher = join(homedir(), ".config/dou", basename(state), "start-host");
   await mkdir(base, { recursive: true, mode: 0o700 });
   await mkdir(state, { recursive: true, mode: 0o700 });
   for (const path of [base, state]) {
@@ -22,10 +53,35 @@ export async function location(directory: string, base = process.env.DOU_STATE_D
   if (process.platform === "darwin" && Buffer.byteLength(socket) > 103) {
     throw new Error("Dou 状态目录路径过长，请用 DOU_STATE_DIR 指定较短的目录。");
   }
-  return { workspace, state, socket, launcher };
+  const file = join(state, "notebook.json");
+  const binding = await bindingAt(file);
+  const origin = binding?.original ?? original;
+  if (workspaceState(origin, base) !== state || binding && original !== origin && original !== binding.path) throw new Error(wrongFolder);
+  const path = binding?.path ?? original;
+  const workspace = await realpath(path).catch(() => { throw new Error("找不到原笔记文件夹。请接回原磁盘，或在主 Mac 的 Dou 中选择笔记。"); });
+  if (workspace !== path) throw new Error(wrongFolder);
+  const root = await stat(workspace, { bigint: true });
+  if (!root.isDirectory()) throw new Error(wrongFolder);
+  const identity = await identify(workspace, root);
+  if (binding) {
+    if (identity.volume !== binding.identity.volume || identity.inode !== binding.identity.inode || identity.birth !== binding.identity.birth) throw new Error(wrongFolder);
+  } else {
+    // An older installation can have pairings or durable history even before its first state.json save.
+    if ((await readdir(state)).some(name => !["host.lock", "host.log", "notebook.json"].includes(name) && !name.startsWith(".notebook-"))) {
+      throw new Error("这份旧版 Dou 尚未记录原笔记的位置，请在主 Mac 的 Dou 中确认笔记文件夹。");
+    }
+    if (enroll) {
+      const temp = join(state, ".notebook-" + randomUUID());
+      await writeFile(temp, JSON.stringify({ original: origin, path: workspace, identity }), { mode: 0o600, flag: "wx" });
+      try { await link(temp, file); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        return await location(directory, identify, expectedState);
+      } finally { await unlink(temp); }
+    }
+  }
+  return { workspace, original: origin, root, state, socket, launcher };
 }
-
-export type Location = Awaited<ReturnType<typeof location>>;
 
 export type Command = { line: string; after?: number | null } | { interrupt: number } | { received: number };
 export type Output = { type: "snapshot" | "text" | "result"; text: string; receipt?: number; presentation?: number };

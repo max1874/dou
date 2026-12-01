@@ -10,6 +10,7 @@ On 2026-11-20, after comparing Dou with Linger ([competitors](competitors.md)), 
 - **Two Mac roles, still one Dou** (Max, 2026-11-24: "可以"). On first launch, a Mac picks once:
   1. **Primary Mac** ("在这台电脑运行我的 Dou"): runs the embedded Dou Core, scheduled jobs, Feishu/Mail plugins, and `~/AI` (or user's memory folder) writes.
   2. **Secondary Mac / Phone** ("连接到我已有的 Dou"): thin client paired via QR/link, running zero local Core or plugins (LAN direct at home, E2E relay away from home), so two Macs never double-connect Feishu or conflict on files.
+- **Moving or restoring notes** (Max, 2026-12-01). Returning the original folder to its selected location reconnects it automatically. After a move or a restore from backup, the owner chooses the folder on the primary Mac and confirms the displayed path. Dou then uses it with the same conversation, tasks and device pairings. An older installation that never identified its folder needs the owner's first confirmation.
 - **No phone-only (no-desktop) users for now** (Max, 2026-11-23: "2 吧；然后我们暂时就先不考虑只考虑用手机用户了，应该也没有只用手机的"). Cloud-hosted Dou containers remain deferred.
 - **What sets Dou apart**: plain Markdown notes as transparent, user-owned memory, git commits as undo, verified line citations, and local-only plugins (`Feishu`, `Mail`, etc. run on the primary Mac and never route secrets or chat through the relay server).
 - **Brand & infrastructure (live since 2026-11-24)**:

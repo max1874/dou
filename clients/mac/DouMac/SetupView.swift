@@ -9,11 +9,13 @@ struct SetupView: View {
     @Environment(Model.self) private var model
     @State private var step = Step.choose
     @State private var folder = ""
+    @State private var selected: PrimaryMac.SelectedFolder?
     @State private var apiKey = ""
     @State private var authorName = ""
     @State private var authorEmail = ""
     @State private var link = ""
     @State private var choosingFolder = false
+    @State private var choice: PrimaryMac.FolderChoice?
     @State private var busy = false
     @State private var error: String?
 
@@ -45,7 +47,7 @@ struct SetupView: View {
         .environment(\.douScale, model.textScale)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
-            case .success(let url): folder = url.path; error = nil
+            case .success(let url): selectedFolder(url)
             case .failure(let cause):
                 if (cause as NSError).code != NSUserCancelledError { error = cause.localizedDescription }
             }
@@ -118,21 +120,22 @@ struct SetupView: View {
                 .douFont(12).foregroundStyle(.sub).fixedSize(horizontal: false, vertical: true)
         }
         .disabled(busy)
-        if model.needsNoteAuthor {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("笔记版本署名").douFont(13, weight: .medium)
-                HStack(spacing: 8) {
-                    TextField("姓名", text: $authorName).accessibilityLabel("署名姓名")
-                    TextField("邮箱", text: $authorEmail).accessibilityLabel("署名邮箱")
-                        .onSubmit(startPrimary)
-                }
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
-                Text("仅用于这个文件夹的笔记版本记录。").douFont(12).foregroundStyle(.sub)
-            }
-            .disabled(busy)
-        }
+        if model.needsNoteAuthor { authorFields(submit: startPrimary) }
         actions("启动 Dou", waiting: "正在启动…", enabled: !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: startPrimary)
+    }
+
+    private func authorFields(submit: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("笔记版本署名").douFont(13, weight: .medium)
+            HStack(spacing: 8) {
+                TextField("姓名", text: $authorName).accessibilityLabel("署名姓名")
+                TextField("邮箱", text: $authorEmail).accessibilityLabel("署名邮箱").onSubmit(submit)
+            }
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.large)
+            Text("仅用于这个文件夹的笔记版本记录。").douFont(12).foregroundStyle(.sub)
+        }
+        .disabled(busy)
     }
 
     @ViewBuilder private var secondary: some View {
@@ -173,14 +176,76 @@ struct SetupView: View {
 
     @ViewBuilder private var recovery: some View {
         Logo(size: 52).accessibilityHidden(true)
-        header(model.primaryError == nil ? "正在启动 Dou…" : "Dou 没有启动", model.primaryWorkspace?.path)
-        if let reason = model.primaryError {
-            Text(reason).douFont(14).foregroundStyle(.dangerFg)
-            Button("重新启动") { model.retryPrimary() }
-                .buttonStyle(.coss(.primary, size: .md))
-                .keyboardShortcut(.defaultAction)
+        if let issue = model.notebookIssue {
+            header("接回你的笔记", issue.hasBinding
+                   ? "原来的笔记文件夹现在无法确认。放回原文件夹，Dou 会自动连接；也可以选择搬移后的笔记或备份。"
+                   : "请确认这份 Dou 一直使用的笔记文件夹。若笔记已经搬家或从备份还原，请选择现在的位置。")
+            if let path = model.primaryWorkspace?.path { folderPath("原来的位置", path) }
+            if let choice {
+                folderPath("即将使用的位置", choice.selected.folder.path)
+                Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
+                    .douFont(14).foregroundStyle(.sub).fixedSize(horizontal: false, vertical: true)
+                if model.needsNoteAuthor { authorFields(submit: confirmFolder) }
+            }
+            if let error { Text(error).douFont(13).foregroundStyle(.dangerFg) }
+            HStack(spacing: 12) {
+                Button(choice == nil ? "选择笔记文件夹…" : "重新选择…", action: chooseRecoveryFolder)
+                    .buttonStyle(.coss(choice == nil ? .primary : .ghost, size: .md))
+                if choice != nil {
+                    Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder)
+                        .buttonStyle(.coss(.primary, size: .md))
+                }
+            }
+            .disabled(busy)
         } else {
-            ProgressView().controlSize(.small).accessibilityLabel("正在启动 Dou")
+            header(model.primaryError == nil ? "正在启动 Dou…" : "Dou 没有启动", model.primaryWorkspace?.path)
+            if let reason = model.primaryError {
+                Text(reason).douFont(14).foregroundStyle(.dangerFg)
+                Button("重新启动") { model.retryPrimary() }
+                    .buttonStyle(.coss(.primary, size: .md))
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                ProgressView().controlSize(.small).accessibilityLabel("正在启动 Dou")
+            }
+        }
+    }
+
+    private func folderPath(_ label: String, _ path: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).douFont(13, weight: .medium).foregroundStyle(.sub)
+            Text(verbatim: path).douFont(15).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func chooseRecoveryFolder() {
+        #if DEBUG
+        if Capture.mode != nil, Capture.environment["DOU_CONFIG_DIR"] != nil, Capture.environment["DOU_STATE_DIR"] != nil,
+           let path = Capture.environment["DOU_CAPTURE_NOTEBOOK"] {
+            selectedFolder(URL(filePath: path))
+            return
+        }
+        #endif
+        choosingFolder = true
+    }
+
+    private func selectedFolder(_ url: URL) {
+        error = nil
+        if model.isPrimary {
+            do { choice = try PrimaryMac.chooseFolder(url) }
+            catch { choice = nil; self.error = error.localizedDescription }
+        } else {
+            do { let pick = try PrimaryMac.selectFolder(url); selected = pick; folder = pick.folder.path }
+            catch { selected = nil; folder = ""; self.error = error.localizedDescription }
+        }
+    }
+
+    private func confirmFolder() {
+        guard let choice, !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            error = await model.recoverNotes(choice, authorName: authorName, authorEmail: authorEmail)
+            busy = false
         }
     }
 
@@ -194,7 +259,8 @@ struct SetupView: View {
         Task {
             error = await model.startPrimary(workspace: URL(fileURLWithPath: path, isDirectory: true), apiKey: key,
                                             authorName: model.needsNoteAuthor ? authorName : "",
-                                            authorEmail: model.needsNoteAuthor ? authorEmail : "")
+                                            authorEmail: model.needsNoteAuthor ? authorEmail : "",
+                                            selected: selected?.folder.path == path ? selected : nil)
             busy = false
         }
     }

@@ -33,6 +33,13 @@ struct DouHost {
         do {
             let args = CommandLine.arguments
             if args.count == 1 { try autostart(); return }
+            if args.count == 3 && args[1] == "--notebook-identity" {
+                let identity = try NotebookBinding.identity(at: URL(fileURLWithPath: args[2], isDirectory: true))
+                var json = try JSONEncoder().encode(identity)
+                json.append(0x0A)
+                FileHandle.standardOutput.write(json)
+                return
+            }
             guard args.count == 5 else { throw CocoaError(.fileReadInvalidFileName) }
             try supervise(state: args[1], node: args[2], script: args[3], workspace: args[4])
         } catch {

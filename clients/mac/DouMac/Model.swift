@@ -34,6 +34,8 @@ final class Model {
     var requiresPairing: Bool { role == .secondary && account == nil }
     private(set) var primaryWorkspace: URL?
     private(set) var primaryError: String?
+    private(set) var notebookIssue: PrimaryMac.NotebookUnavailable?
+    @ObservationIgnored private var waitingForNotes: Task<Void, Never>?
     private(set) var needsNoteAuthor = false
     private let primary = PrimaryMac()
     private var starting = false
@@ -81,7 +83,7 @@ final class Model {
             role = .secondary
             use(Account.savedRemote())
         } else if PrimaryMac.configured {
-            role = .primary
+            selectPrimary()
             primaryWorkspace = PrimaryMac.workspace
             retryPrimary()
         }
@@ -116,19 +118,20 @@ final class Model {
 
     func revealed() { revealing = nil }
 
-    func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "") async -> String? {
+    func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "",
+                      selected: PrimaryMac.SelectedFolder? = nil) async -> String? {
         guard !starting, !Account.hasRemotePairing else { return "这台 Mac 已经选择了 Dou。" }
         starting = true
         defer { starting = false }
         do {
-            try await PrimaryMac.configure(workspace: workspace, apiKey: apiKey, authorName: authorName, authorEmail: authorEmail)
-            role = .primary
+            try await PrimaryMac.configure(workspace: workspace, apiKey: apiKey, authorName: authorName, authorEmail: authorEmail, selected: selected)
+            selectPrimary()
             needsNoteAuthor = false
             try await connectPrimary()
             return nil
         } catch {
             needsNoteAuthor = (error as NSError).domain == "Dou.PrimaryMac" && (error as NSError).code == 78
-            primaryError = error.localizedDescription
+            primaryFailed(error)
             return primaryError
         }
     }
@@ -139,7 +142,7 @@ final class Model {
         Task {
             defer { starting = false }
             do { try await connectPrimary() }
-            catch { primaryError = error.localizedDescription }
+            catch { primaryFailed(error) }
         }
     }
 
@@ -147,10 +150,62 @@ final class Model {
         if isPrimary && conversation.connection != .online { retryPrimary() }
     }
 
+    private func selectPrimary() {
+        guard !isPrimary else { return }
+        role = .primary
+        observePrimaryConnection()
+    }
+
+    // The menu-bar app still serves paired devices when its last window is closed.
+    private func observePrimaryConnection() {
+        let connection = withObservationTracking { conversation.connection } onChange: { [weak self] in
+            Task { @MainActor in self?.observePrimaryConnection() }
+        }
+        if account != nil, case .offline = connection { retryPrimary() }
+    }
+
+    func recoverNotes(_ choice: PrimaryMac.FolderChoice, authorName: String, authorEmail: String) async -> String? {
+        guard isPrimary, notebookIssue != nil, !starting else { return "Dou 正在连接，请稍后重试。" }
+        starting = true
+        defer { starting = false }
+        do {
+            try await PrimaryMac.recover(choice, authorName: authorName, authorEmail: authorEmail)
+            needsNoteAuthor = false
+            try await connectPrimary()
+            return nil
+        } catch {
+            needsNoteAuthor = (error as NSError).domain == "Dou.PrimaryMac" && (error as NSError).code == 78
+            primaryFailed(error)
+            return error.localizedDescription
+        }
+    }
+
+    private func primaryFailed(_ error: Error) {
+        primaryError = error.localizedDescription
+        guard let issue = error as? PrimaryMac.NotebookUnavailable else { return }
+        notebookIssue = issue
+        if account != nil { conversation.disconnect(); account = nil }
+        guard issue.hasBinding, waitingForNotes == nil else { return }
+        waitingForNotes = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self, self.notebookIssue != nil else { return }
+                if !self.starting, (try? PrimaryMac.verifiedWorkspace()) != nil {
+                    self.waitingForNotes = nil
+                    self.retryPrimary()
+                    return
+                }
+            }
+        }
+    }
+
     private func connectPrimary() async throws {
         primaryError = nil
         primaryWorkspace = PrimaryMac.workspace
         try primary.start()
+        notebookIssue = nil
+        waitingForNotes?.cancel()
+        waitingForNotes = nil
         let state = PrimaryMac.stateDirectory
         for _ in 0..<100 {
             if let local = Account.local(in: state), (try? await DouClient.verify(local)) != nil {

@@ -1,14 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { openSync, closeSync, constants } from "node:fs";
-import { access, lstat, readFile, realpath } from "node:fs/promises";
+import { access, lstat, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
-import { connect, location, receive, write } from "./local.ts";
-import type { Event, Location, Output } from "./local.ts";
+import { parseArgs, promisify } from "node:util";
+import { connect, location, receive, workspaceState, write } from "./local.ts";
+import type { Event, FolderStat, Location, NotebookIdentity, Output } from "./local.ts";
 import { errorMessage } from "./harness.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
 
@@ -17,6 +17,29 @@ const print = (text: string) => process.stdout.write(text);
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/gu, "");
 const coreDirectory = fileURLToPath(new URL("../", import.meta.url));
 const embedded = coreDirectory.endsWith("/Contents/Resources/DouCore/");
+
+async function notebookIdentity(path: string, info: FolderStat): Promise<NotebookIdentity> {
+  // The bundled helper obtains the persistent volume UUID from Foundation.
+  // An unpackaged development Core can also run on a machine without Dou.app.
+  if (process.platform === "darwin") {
+    const helpers = embedded ? [fileURLToPath(new URL("../../../Helpers/DouHost", import.meta.url))] : [
+      join(dirname(process.execPath), "DouHost"),
+      join(process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app"), "Contents/MacOS/Dou"),
+    ];
+    for (const helper of helpers) {
+      const result = await promisify(execFile)(helper, ["--notebook-identity", path], { timeout: 5000 }).catch(error => {
+        if (embedded) throw new Error("无法核对笔记文件夹，请在主 Mac 打开 Dou。", { cause: error });
+      });
+      if (!result) continue;
+      const value = JSON.parse(result.stdout) as NotebookIdentity;
+      if (!value.volume || value.inode !== String(info.ino) || value.birth !== String(info.birthtimeNs)) {
+        throw new Error("笔记文件夹刚有变动，请重新打开 Dou。");
+      }
+      return value;
+    }
+  }
+  return { volume: "dev:" + info.dev, inode: String(info.ino), birth: String(info.birthtimeNs) };
+}
 
 async function configuredLauncher(path: string) {
   if (process.env.DOU_API_KEY || process.env.DOU_BASE_URL || process.env.DOU_MODEL) return false;
@@ -38,34 +61,58 @@ async function optionalFile(path: string) {
 
 type Primary = "desktop" | "legacy";
 
+function configDirectory() {
+  return process.env.DOU_CONFIG_DIR || join(homedir(), ".config/dou");
+}
+
+async function legacyInstallation(config: string, workspace?: string) {
+  const saved = await optionalFile(join(config, "autostart.primary")) ?? await optionalFile(join(config, "autostart"));
+  if (saved === undefined) return;
+  const lines = saved.trimEnd().split("\n");
+  if (workspace && lines[4] !== workspace) return;
+  if (lines.length !== 5 || !lines.every(path => isAbsolute(path))) throw new Error("原来的 Dou 启动配置不完整。");
+  return { state: lines[1]!, folder: lines[4]! };
+}
+
 async function selectedTerminal(requested?: string): Promise<{ place: Location; primary?: Primary }> {
-  const config = process.env.DOU_CONFIG_DIR || join(homedir(), ".config/dou");
+  const config = configDirectory();
   // An unreadable or expired pairing still means this Mac is a client. Never read its credentials here.
   const remote = await lstat(join(config, "remote.json")).catch(error => {
     if (error.code !== "ENOENT") throw error;
   });
   if (remote) throw new Error("这台 Mac 是副 Mac。请在 Dou.app 连接主 Mac，或在主 Mac 的终端使用 dou。");
 
-  const legacy = await optionalFile(join(config, "autostart.primary")) ?? await optionalFile(join(config, "autostart"));
-  let folder: unknown, state: string | undefined;
-  if (legacy !== undefined) {
-    const lines = legacy.trimEnd().split("\n");
-    if (lines.length !== 5 || !lines.every(path => isAbsolute(path))) throw new Error("原来的 Dou 启动配置不完整。");
-    [, state, , , folder] = lines;
-  } else {
+  const legacy = await legacyInstallation(config);
+  let folder: unknown = legacy?.folder;
+  if (!legacy) {
     const settings = await optionalFile(join(config, "primary.json"));
     if (settings === undefined) {
       if (!requested) throw new Error("请先在 Dou.app 选择主 Mac 或配对已有的 Dou。开发工作区可用 --workspace 指定。");
-      return { place: await location(requested) };
+      return { place: await location(requested, notebookIdentity) };
     }
     try { folder = JSON.parse(settings)?.folder; } catch { /* Report the configuration, never its contents. */ }
   }
   if (typeof folder !== "string" || !isAbsolute(folder)) throw new Error("Dou 的主 Mac 笔记位置无效，请打开 Dou.app 查看。");
-  const selected = await realpath(folder);
-  if (requested && await realpath(requested) !== selected) throw new Error("这台主 Mac 已选择笔记文件夹：" + selected);
-  const place = await location(selected, state ? dirname(state) : undefined);
-  if (state && place.state !== state) throw new Error("原来的 Dou 状态目录与已选笔记不一致，请打开 Dou.app 查看。");
-  return { place, primary: legacy !== undefined ? "legacy" : "desktop" };
+  const place = await location(folder, notebookIdentity, legacy?.state ?? workspaceState(folder));
+  if (requested && await realpath(requested) !== place.workspace) throw new Error("这台主 Mac 已选择笔记文件夹：" + place.workspace);
+  return { place, primary: legacy ? "legacy" : "desktop" };
+}
+
+async function serveLocation(directory: string) {
+  let expected = process.env.DOU_HOST_STATE;
+  if (!expected && isAbsolute(directory)) {
+    // Older supervisors pass the original canonical workspace. A legacy launcher
+    // can override the inherited state base after installation saved the lock path.
+    expected = (await legacyInstallation(configDirectory(), directory))?.state;
+    if (!expected) {
+      const previous = workspaceState(directory);
+      const lock = await lstat(join(previous, "host.lock")).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (lock) expected = previous;
+    }
+  }
+  return location(directory, notebookIdentity, expected, true);
 }
 
 async function desktopBundle() {
@@ -104,14 +151,14 @@ async function attach(place: Location, primary?: Primary) {
     const app = process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app");
     const executable = join(app, "Contents/MacOS/Dou");
     const script = fileURLToPath(new URL("./client.ts", import.meta.url));
-    const hostArgs = [place.state, process.execPath, script, place.workspace];
+    const hostArgs = [place.state, process.execPath, script, place.original];
     const fd = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
     try {
       host = spawn(useLauncher ? place.launcher : executable, useLauncher ? [executable, ...hostArgs] : hostArgs, {
         detached: true,
         stdio: ["ignore", fd, fd],
         env: Object.fromEntries(
-          ["HOME", "PATH", "TMPDIR", "DOU_STATE_DIR", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"]
+          ["HOME", "PATH", "TMPDIR", "DOU_CONFIG_DIR", "DOU_STATE_DIR", "DOU_HOST_APP", "DOU_API_KEY", "DOU_BASE_URL", "DOU_MODEL", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"]
             .map(key => [key, process.env[key]]),
         ),
       });
@@ -235,6 +282,7 @@ async function main() {
     help: { type: "boolean", short: "h" },
     serve: { type: "boolean" },
     "prepare-workspace": { type: "boolean" },
+    "expected-notebook": { type: "string" },
     "author-name": { type: "string" },
     "author-email": { type: "string" },
   } });
@@ -249,12 +297,21 @@ async function main() {
   }
   if (values["prepare-workspace"]) {
     const { prepareWorkspace } = await import("./service.ts");
-    await prepareWorkspace(values.workspace ?? ".", values["author-name"], values["author-email"]);
+    const folder = await realpath(values.workspace ?? ".");
+    const root = await stat(folder, { bigint: true });
+    if (values["expected-notebook"]) {
+      const selected = JSON.parse(values["expected-notebook"]) as NotebookIdentity;
+      const current = await notebookIdentity(folder, root);
+      if (current.volume !== selected?.volume || current.inode !== selected.inode || current.birth !== selected.birth) {
+        throw new Error("所选的笔记文件夹刚有变动，请重新选择。");
+      }
+    }
+    await prepareWorkspace(folder, values["author-name"], values["author-email"], root);
     return;
   }
   if (values.serve) {
     const { serve } = await import("./service.ts");
-    await serve(await location(values.workspace ?? "."));
+    await serve(await serveLocation(values.workspace ?? "."));
   } else {
     const { place, primary } = await selectedTerminal(values.workspace);
     await terminal(place, primary);

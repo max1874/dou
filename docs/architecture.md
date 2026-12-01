@@ -19,6 +19,8 @@ flowchart LR
     Host["Swift host"] -->|Supervises| Service
 ```
 
+The primary Mac records the selected notebook's physical directory identity in private state. The original selection continues to name the state directory, supervisor lock and model credential after a move. Each start resolves the last location the owner confirmed and verifies its volume, directory number and birth time before opening the notes. The supervisor watches the open directory while the Core runs. Returning the original folder restores the connection. Choosing a new location or a restored copy requires confirmation in the primary Mac app. The terminal and paired devices use the same state afterwards.
+
 ## Current ownership
 
 | Boundary | Owns | Source |

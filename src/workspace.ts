@@ -119,9 +119,12 @@ export class Workspace {
     return "dou.notes-" + createHash("sha256").update(this.#prefix).digest("hex") + ".author";
   }
 
-  static async open(directory: string) {
+  static async open(directory: string, expected?: Pick<BigIntStats, "dev" | "ino" | "birthtimeNs">) {
     const root = await realpath(directory);
     const identity = await stat(root, { bigint: true });
+    if (expected && (root !== directory || expected.dev !== identity.dev || expected.ino !== identity.ino || expected.birthtimeNs !== identity.birthtimeNs)) {
+      throw new Error("笔记文件夹刚有变动，请重新打开 Dou。");
+    }
     if (!identity.isDirectory()) throw new Error("工作区必须是目录");
     const workspace = new Workspace(root, identity);
     const top = await workspace.#gitRaw("rev-parse", "--show-toplevel").catch(() => "");
@@ -152,6 +155,7 @@ export class Workspace {
   // The first Mac setup adopts only the chosen folder. Publish the initial Git
   // history after the baseline commit succeeds, so a failed setup can be retried.
   async prepareHistory(name = "", email = "") {
+    await this.#rooted();
     const ensureIdentity = async (args: string[]) => {
       const configured = async (key: string) => this.#git(...args, "config", "--get", key).catch(() => "");
       const [oldName, oldEmail] = await Promise.all([configured("user.name"), configured("user.email")]);
@@ -190,6 +194,7 @@ export class Workspace {
         await this.#git(...args, "add", "--pathspec-from-file=" + list, "--pathspec-file-nul");
       }
       await this.#git(...args, "commit", "--allow-empty", "--quiet", "-m", "Keep the original notes before using Dou");
+      await this.#rooted();
       await rename(gitDir, join(this.#root, ".git"));
       this.#repository = this.#root;
     } catch (error) {

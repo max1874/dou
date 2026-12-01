@@ -203,13 +203,13 @@ function jobsByKey(jobs: readonly Job[]) {
 }
 
 
-export async function prepareWorkspace(folder: string, name?: string, email?: string) {
-  const workspace = await Workspace.open(folder);
+export async function prepareWorkspace(folder: string, name?: string, email?: string, root?: Location["root"]) {
+  const workspace = await Workspace.open(folder, root);
   await workspace.prepareHistory(name, email);
 }
 
 export async function serve(location: Location) {
-  const workspace = await Workspace.open(location.workspace);
+  const workspace = await Workspace.open(location.workspace, location.root);
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
   const preferred = (process.env.DOU_HARNESS ?? "dou-sdk").trim();
@@ -228,7 +228,7 @@ export async function serve(location: Location) {
   harnesses.register(createClaudeSdk(), preferred === "claude-sdk");
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
-  const store = openState(location.state, location.workspace);
+  const store = openState(location.state, location.original);
   const pastJobs = Object.values(store.value.schedule).some(record => record.runs?.length)
     ? await workspace.schedule().then(s => s.jobs, () => []) : [];
   let feishu: Feishu | undefined;

@@ -10,6 +10,12 @@ Repeat with a background mail draft. While the foreground is asking an unrelated
 
 Interrupt the Core after an isolated outside receiver records an action but before it returns a receipt. Preserve the original task, report the uncertainty and verify the receiver still has one entry after reopening and attempting a retry. Repeat when the task also edited a note. The user must be able to identify the note and understand why the outside action was not repeated. An ordinary successful run should show the receiver’s actual receipt.
 
+## Reconnecting a notebook
+
+Ask through the terminal for a line in a real note and open the answer on an already paired Mac. Move the selected folder away, then put a different folder with the same filenames at the old path. Try a new question and a write from the paired client. Neither should reach the replacement. Return the original directory while the primary window stays open. Its existing connection should recover with the same task and original source.
+
+Repeat with a moved notebook and a restored copy. Select the candidate on the primary Mac, leave the confirmation pending, and check the paired client still cannot read it. Swap the candidate before confirming and check that it is refused. Select again, confirm the displayed path, then ask for a line unique to the selected notes. Compare the saved answer, its exact source, the old task ID, device pairing and the directory actually changed by a subsequent note edit. Repeat once from an older installation with real history and no saved folder identity.
+
 ## Channel mail subscriptions
 
 Name a connected Gmail mailbox in one channel and an IMAP mailbox in another. Only messages that reach each inbox after the request should appear in its channel, once, with the provider's sender and subject. Close both clients, receive mail and restart the primary. Reopen the channels and compare their rows with the original messages. Pause one channel, receive mail in both, then resume it. The paused interval stays empty while the other channel continues. Check the main conversation, search and event stream for the private subjects. A provider error must leave its cursor available for retry. Deleting a channel or changing the account behind an alias must never redirect its old subscription.

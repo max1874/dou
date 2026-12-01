@@ -24,6 +24,23 @@ final class PrimaryMac {
         let settings: Settings?
     }
 
+    struct SelectedFolder: Equatable {
+        let folder: URL
+        let identity: NotebookBinding.Identity
+    }
+
+    struct FolderChoice {
+        let selected: SelectedFolder
+        fileprivate let installation: URL
+        fileprivate let previous: NotebookBinding?
+    }
+
+    struct NotebookUnavailable: LocalizedError {
+        let reason: String
+        let hasBinding: Bool
+        var errorDescription: String? { reason }
+    }
+
     private static let files = FileManager.default
     private static var environment: [String: String] { ProcessInfo.processInfo.environment }
     private static var isolated: Bool { environment["DOU_CONFIG_DIR"] != nil || environment["DOU_STATE_DIR"] != nil }
@@ -46,10 +63,13 @@ final class PrimaryMac {
         return env
     }
     static var configured: Bool { [saved, migrated, autostart].contains { files.fileExists(atPath: $0.path) } }
-    static var workspace: URL? { try? installation().folder }
+    static var workspace: URL? {
+        guard let install = try? installation() else { return nil }
+        if let binding = try? NotebookBinding.read(in: install.state) { return URL(filePath: binding.path) }
+        return install.folder
+    }
     static var stateDirectory: URL? { try? installation().state }
     static var managesModelKey: Bool { !files.fileExists(atPath: remote.path) && (try? installation().settings) != nil }
-    private var child: Process?
     private var checkedLogin = false
     private(set) var loginNotice: String?
 
@@ -68,9 +88,20 @@ final class PrimaryMac {
         return URL(filePath: String(cString: resolved))
     }
 
-    private static func prepareWorkspace(_ folder: URL, authorName: String, authorEmail: String) async throws {
+    static func selectFolder(_ url: URL) throws -> SelectedFolder {
+        let folder = try canonicalFolder(url.path)
+        var directory: ObjCBool = false
+        guard files.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue,
+              files.isReadableFile(atPath: folder.path), files.isWritableFile(atPath: folder.path) else {
+            throw message("请选择一个可以读写的笔记文件夹。")
+        }
+        return try SelectedFolder(folder: folder, identity: NotebookBinding.identity(at: folder))
+    }
+
+    private static func prepareWorkspace(_ folder: URL, identity: NotebookBinding.Identity, authorName: String, authorEmail: String) async throws {
         let executable = node
-        let arguments = [script.path, "--prepare-workspace", "--workspace", folder.path] +
+        let expected = String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
+        let arguments = [script.path, "--prepare-workspace", "--workspace", folder.path, "--expected-notebook=" + expected] +
             (authorName.isEmpty ? [] : ["--author-name=" + authorName]) + (authorEmail.isEmpty ? [] : ["--author-email=" + authorEmail])
         let env = launchEnvironment
         let (status, errorText) = try await Task.detached {
@@ -96,6 +127,7 @@ final class PrimaryMac {
             let lines = try legacyLines(file)
             let folder = URL(filePath: lines[4])
             let state = URL(filePath: lines[1])
+            guard state.lastPathComponent == workspaceID(folder) else { throw message("原来的 Dou 启动配置与笔记记录不一致，请检查 " + file.path) }
             return Installation(folder: folder, state: state, launcher: URL(filePath: lines[0]), settings: nil)
         }
         guard let settings = try? JSONDecoder().decode(Settings.self, from: Data(contentsOf: saved)) else {
@@ -128,6 +160,67 @@ final class PrimaryMac {
         defer { close(lock) }
         guard !configured || files.fileExists(atPath: remote.path) else { throw message("这台 Mac 已经选为主 Mac。") }
         try save()
+    }
+
+    // Returning an open descriptor keeps the same lock as the terminal and both supervisors.
+    private static func hostLock(in state: URL) throws -> Int32 {
+        for dir in [state.deletingLastPathComponent(), state] {
+            try files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var info = stat()
+            guard lstat(dir.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+                  info.st_uid == getuid(), info.st_mode & 0o077 == 0 else { throw message("Dou 的状态文件夹需要仅限当前用户访问。") }
+        }
+        let fd = open(state.appending(path: "host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw message("无法打开 Dou 的运行记录。") }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return fd }
+        let reason = errno
+        close(fd)
+        throw message(reason == EWOULDBLOCK ? "Dou 仍在运行。请等当前工作结束、原来的 Dou 停下后，再接回笔记。" : "无法锁定 Dou 的运行记录。", code: Int(reason))
+    }
+
+    static func verifiedWorkspace() throws -> URL {
+        let install = try installation()
+        do { return try NotebookBinding.verifiedFolder(original: install.folder, state: install.state) }
+        catch {
+            throw NotebookUnavailable(reason: error.localizedDescription, hasBinding: (try? NotebookBinding.read(in: install.state)) != nil)
+        }
+    }
+
+    static func chooseFolder(_ url: URL) throws -> FolderChoice {
+        let install = try installation()
+        return try FolderChoice(selected: selectFolder(url), installation: install.state, previous: NotebookBinding.read(in: install.state))
+    }
+
+    static func recover(_ choice: FolderChoice, authorName: String, authorEmail: String) async throws {
+        let role = try roleLock()
+        defer { close(role) }
+        let install = try installation()
+        guard !files.fileExists(atPath: remote.path), install.state == choice.installation else {
+            throw message("这台 Mac 的 Dou 设置已经改变，请重新打开 Dou。")
+        }
+        let host = try hostLock(in: install.state)
+        defer { close(host) }
+        // A folder can have been opened separately from a terminal before this Mac was set up.
+        let otherState = install.state.deletingLastPathComponent().appending(path: workspaceID(choice.selected.folder))
+        let otherHost = otherState.path != install.state.path && files.fileExists(atPath: otherState.path) ? try hostLock(in: otherState) : nil
+        defer { if let otherHost { close(otherHost) } }
+        guard try NotebookBinding.read(in: install.state) == choice.previous else {
+            throw message("笔记位置已经重新确认过，请重新选择。")
+        }
+        try await prepareAndBind(choice.selected, install: install, authorName: authorName, authorEmail: authorEmail)
+    }
+
+    private static func prepareAndBind(_ selection: SelectedFolder, install: Installation, authorName: String, authorEmail: String) async throws {
+        let folder = selection.folder
+        func verifySelection() throws {
+            guard try selectFolder(folder) == selection else {
+                throw message("所选文件夹已经改变。请重新选择，再确认一次。")
+            }
+        }
+        try verifySelection()
+        try await prepareWorkspace(folder, identity: selection.identity, authorName: authorName, authorEmail: authorEmail)
+        try verifySelection()
+        try NotebookBinding(original: install.folder.path, path: folder.path, identity: selection.identity).write(in: install.state)
     }
 
     // The shipped old login item reads only "autostart". While it is our only
@@ -173,13 +266,10 @@ final class PrimaryMac {
     }
 
     static func configure(workspace: URL, apiKey: String, baseURL: String = "", model: String = "",
-                          authorName: String = "", authorEmail: String = "") async throws {
-        let folder = try canonicalFolder(workspace.path)
-        var directory: ObjCBool = false
-        guard files.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue,
-              files.isReadableFile(atPath: folder.path), files.isWritableFile(atPath: folder.path) else {
-            throw message("请选择一个可以读写的笔记文件夹。")
-        }
+                          authorName: String = "", authorEmail: String = "", selected: SelectedFolder? = nil) async throws {
+        let selection = try selectFolder(workspace)
+        guard selected == nil || selected == selection else { throw message("所选文件夹已经改变。请重新选择，再启动 Dou。") }
+        let folder = selection.folder
         let endpoint = (baseURL.isEmpty && isolated ? environment["DOU_BASE_URL"] ?? "" : baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
         let modelName = (model.isEmpty && isolated ? environment["DOU_MODEL"] ?? "" : model).trimmingCharacters(in: .whitespacesAndNewlines)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,7 +291,24 @@ final class PrimaryMac {
             guard current.launcher == nil, current.folder.path == folder.path else {
                 throw message("这台 Mac 已经有自己的 Dou。请打开原来的笔记文件夹。")
             }
-        } else { try await prepareWorkspace(folder, authorName: authorName, authorEmail: authorEmail) }
+            _ = try verifiedWorkspace()
+        } else {
+            let install = Installation(folder: folder, state: base.appending(path: workspaceID(folder)), launcher: nil, settings: nil)
+            let host = try hostLock(in: install.state)
+            defer { close(host) }
+            let hasBinding = try NotebookBinding.read(in: install.state) != nil
+            if hasBinding {
+                guard try NotebookBinding.verifiedFolder(original: folder, state: install.state).path == folder.path else {
+                    throw message("这份 Dou 的笔记已经移到别处，请打开原来配置的主 Mac。")
+                }
+            }
+            let newState = try files.contentsOfDirectory(atPath: install.state.path).allSatisfy { $0 == "host.lock" || $0 == "host.log" }
+            // A pre-app terminal can have history without a primary.json or a folder identity.
+            // Save the role and let the owner recognize it through the same recovery view as all older installations.
+            if hasBinding || newState {
+                try await prepareAndBind(selection, install: install, authorName: authorName, authorEmail: authorEmail)
+            }
+        }
         let settings = Settings(folder: folder.path, baseURL: endpoint, model: modelName, hasKey: !key.isEmpty)
         if key.isEmpty { try JSONEncoder().encode(settings).write(to: saved, options: .atomic) }
         else { _ = try store(key: key, for: folder, settings: settings) }
@@ -300,7 +407,7 @@ final class PrimaryMac {
     static func superviseSelectedNotes() throws {
         SecKeychainSetUserInteractionAllowed(false)
         let install = try installation()
-        let folder = try canonicalFolder(install.folder.path)
+        let folder = install.folder
         guard !files.fileExists(atPath: remote.path), let settings = install.settings,
               install.state.lastPathComponent == workspaceID(folder) else { throw message("这台 Mac 没有选择在本机运行 Dou。") }
         var env = launchEnvironment
@@ -325,8 +432,7 @@ final class PrimaryMac {
 
     func start() throws {
         let install = try Self.installation()
-        let folder = try Self.canonicalFolder(install.folder.path)
-        guard install.state.lastPathComponent == Self.workspaceID(folder) else { throw Self.message("这份笔记文件夹的位置变了，请检查后重试。") }
+        _ = try Self.verifiedWorkspace()
         if !Self.isolated && !checkedLogin {
             checkedLogin = true
             do {
@@ -341,21 +447,10 @@ final class PrimaryMac {
         if install.launcher != nil {
             try Self.migrateLegacy(loginEnabled: !Self.isolated && SMAppService.mainApp.status == .enabled)
         }
-        if child?.isRunning == true { return }
-        for dir in [install.state.deletingLastPathComponent(), install.state] {
-            try Self.files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        }
         // If the terminal or the previous host already owns this workspace, leave its live work alone.
         // The helper takes this same lock again before spawning Node, closing the race between starters.
-        let lock = open(install.state.appending(path: "host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard lock >= 0 else { throw Self.message("无法打开这份笔记的 Dou 状态目录。") }
-        let locked = flock(lock, LOCK_EX | LOCK_NB)
-        let lockError = errno
-        close(lock)
-        if locked != 0 {
-            if lockError == EWOULDBLOCK { return }
-            throw Self.message("无法判断这份笔记的 Dou 是否正在运行。")
-        }
+        do { close(try Self.hostLock(in: install.state)) }
+        catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) { return }
 
         let inherited = Self.environment
         var env = Self.launchEnvironment
@@ -382,6 +477,5 @@ final class PrimaryMac {
         process.standardOutput = output
         process.standardError = output
         try process.run()
-        child = process
     }
 }
