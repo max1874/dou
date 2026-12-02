@@ -93,25 +93,27 @@ struct MainView: View {
     }
 }
 
-/// Where to go, down the window's leading edge under its three buttons: Dou, then his pages, settings at the foot.
+/// Where to go: a narrow panel floating at the window's leading edge under its three buttons, as a Mac's sidebar floats.
+/// Dou, then his pages, settings at the foot. It starts below the buttons because they are wider than it: on 2026-12-02 a
+/// rail wide enough to hold them was 84 points, and Max's word for it was "太宽了".
 private struct Rail: View {
     @Environment(Model.self) private var model
-    static let width: CGFloat = 84
 
     var body: some View {
         VStack(spacing: 6) {
-            Face(size: 34, online: model.conversation.connection == .online).padding(.bottom, 12)
+            Face(size: 30, online: model.conversation.connection == .online).padding(.bottom, 10)
             item(.talk, "对话", "bubble.left")
             item(.schedule, "定时任务", "clock")
             item(.search, "搜索", "magnifyingglass")
             Spacer(minLength: 0)
             item(.settings, "设置", "gearshape")
         }
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(width: Self.width)
+        .padding(.vertical, 10)
+        .frame(width: 48)
         .frame(maxHeight: .infinity)
-        .background(Tokens.bubble.opacity(0.55).ignoresSafeArea())
+        .background(Tokens.bubble.opacity(0.7), in: .rect(cornerRadius: 16))
+        .padding(.leading, 10)
+        .padding(.bottom, 10)
     }
 
     private func item(_ page: Model.Page, _ name: String, _ symbol: String) -> some View {
@@ -120,7 +122,7 @@ private struct Rail: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: chosen ? .semibold : .regular))
                 .foregroundStyle(chosen ? .primary : .secondary)
-                .frame(width: 40, height: 36)
+                .frame(width: 36, height: 34)
                 .background(.primary.opacity(chosen ? 0.09 : 0), in: .rect(cornerRadius: 10))
                 .contentShape(.rect)
         }
