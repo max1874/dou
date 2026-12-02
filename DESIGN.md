@@ -2,6 +2,10 @@
 
 The macOS app's direction, as Max settled it. Mockups and references: `~/AI/Artifacts/Dou/UI/` (`06-B-改后.png` is the chosen one; `References/` holds the Grok Bot, Codex and DSH screenshots it learned from).
 
+## Clean slate (Max, 2026-12-02)
+
+Asked what "重构这个 macos ios android app 的 UI" meant, and offered six visible fixes plus merging the three hand-copied view layers, Max answered: "不是这些小大小闹；先删除所有 UI 相关的代码；重新写" (explicit instruction). Every file that draws, lays out or navigates was deleted on all three platforms (about 10,000 lines; the last version is at `cd07bba`). What stayed is what the views stood on: the data and connection (`DouKit` without its views, the Android `Models`, `DouClient`, `Relay`, `Conversation`, `Account`), the Mac's role and Core hosting (`Model`, `PrimaryMac`), the wording, the app entry points and the capture harness. The sections below are the record of Max's verdicts, not a specification to rebuild from; his rejections still hold.
+
 ## Window (Max, 2026-11-19)
 
 - Three panes, from Grok Bot, Codex and DeepSeek Harness, which Max named as the references ("like grok bot。deepseek harness。codex desktop 之类的 app"): a sidebar (conversations, running tasks, scheduled tasks, sync status), the conversation, and an inspector that shows what was clicked: a cited note at its line, a change with undo, a scheduled task, or a task's steps. On macOS this is `NavigationSplitView` with `inspector`, so the sidebar material, dark mode and hide/show come from the system.
