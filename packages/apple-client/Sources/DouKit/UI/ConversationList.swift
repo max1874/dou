@@ -95,7 +95,9 @@ public struct ConversationList<Composer: View>: View {
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+        #if os(macOS)
         .scrollEdgeEffectStyle(.hard, for: .top)
+        #endif
         .onScrollGeometryChange(for: Extent.self) {
             Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
                    viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)

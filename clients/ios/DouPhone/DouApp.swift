@@ -12,7 +12,7 @@ struct DouApp: App {
         WindowGroup {
             Group {
                 if account != nil {
-                    ConversationView(account: $account)
+                    MainView(account: $account)
                 } else {
                     NavigationStack {
                         ConnectView { account = $0 }
@@ -20,8 +20,8 @@ struct DouApp: App {
                 }
             }
             .environment(conversation)
-            // Mockup v2 is monochrome: the one accent is ink, black in light and white in dark.
-            .tint(Color.ink)
+            // Dou has no accent colour: what can be pressed is ink.
+            .tint(.primary)
             .onChange(of: account, initial: true) { _, account in
                 if let account { conversation.connect(account) } else { conversation.disconnect() }
             }

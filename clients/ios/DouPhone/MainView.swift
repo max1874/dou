@@ -1,0 +1,169 @@
+import DouKit
+import SwiftUI
+
+/// The iPhone's one screen: the conversation. The timetable, a job, a note and search push over it and come back; Dou's
+/// face opens how this iPhone reaches him.
+struct MainView: View {
+    @Binding var account: Account?
+    @Environment(Conversation.self) private var conversation
+    @State private var path: [Screen] = []
+    @State private var draft = ""
+    @State private var attachments: [Attachment] = []
+    @State private var lines: [LocalLine] = []
+    @State private var viewing: ConversationPhoto?
+    @State private var showsAccount = false
+
+    private enum Screen: Hashable {
+        case opened(Opened), search
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ConversationList(lines: lines, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
+                Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showsAccount = true } label: {
+                        HStack(spacing: 8) {
+                            Face(size: 30, online: conversation.connection == .online)
+                            if let trouble { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
+                        }
+                    }
+                    .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("搜索", systemImage: "magnifyingglass") { path.append(.search) }
+                    Button("定时任务", systemImage: "clock") { path.append(.opened(.schedule)) }
+                }
+            }
+            .navigationDestination(for: Screen.self) { screen in
+                switch screen {
+                case .search: Search()
+                case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
+                case .opened(.job(let id)):
+                    JobDetail(id).navigationTitle(conversation.schedule?.jobs.first { $0.id == id }?.title ?? "定时任务")
+                case .opened(.note(let reference)):
+                    NoteView(reference).navigationTitle(reference.path.noteName)
+                }
+            }
+        }
+        .sheet(isPresented: $showsAccount) {
+            NavigationStack {
+                ConnectView(current: account, forget: {
+                    Account.forget()
+                    account = nil
+                }, connected: { account = $0 })
+            }
+        }
+        .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
+        .environment(\.conversationActions, actions)
+        .onChange(of: conversation.connection) {
+            // Failures from before the connection came back no longer hold.
+            if conversation.connection == .online, !lines.isEmpty { withMotion(.presence) { lines.removeAll() } }
+        }
+        #if DEBUG
+        .task { await rehearse() }
+        #endif
+    }
+
+    /// Said beside Dou's face only when he cannot be reached; connecting passes in a moment on every launch.
+    private var trouble: String? {
+        switch conversation.connection {
+        case .offline: "连不上"
+        case .unpaired: "配对失效了"
+        case .connecting, .online: nil
+        }
+    }
+
+    private var actions: ConversationActions {
+        var actions = ConversationActions()
+        actions.open = { path.append(.opened($0)) }
+        actions.viewPhoto = { viewing = $0 }
+        actions.retry = { item in await attempt { try await conversation.retry(item) } }
+        actions.undo = { item in await attempt { try await conversation.undo(item) } }
+        actions.act = { job, action in
+            do {
+                try await conversation.act(on: job, action)
+                if action == .delete, path.last == .opened(.job(job.id)) { path.removeLast() }
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }
+        return actions
+    }
+
+    private func send(_ text: String, _ attachments: [Attachment]) async -> Bool {
+        await attempt { _ = try await conversation.send(text, attachments: attachments) }
+    }
+
+    /// A failure is said in the conversation, on this iPhone only.
+    @discardableResult private func attempt(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            withMotion(.presence) { lines.append(LocalLine(text: error.localizedDescription)) }
+            return false
+        }
+    }
+
+    #if DEBUG
+    /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
+    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>` or `account`.
+    private func rehearse() async {
+        guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
+        while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        if let match = show.wholeMatch(of: /note:(.+):(\d+)/) {
+            path = [.opened(.note(NoteReference(path: String(match.1), line: Int(match.2))))]
+        } else if show.hasPrefix("job:"), let job = conversation.schedule?.jobs.first(where: { $0.text.contains(show.dropFirst(4)) }) {
+            path = [.opened(.schedule), .opened(.job(job.id))]
+        } else if show.hasPrefix("search") {
+            path = [.search]
+        } else if show == "schedule" {
+            path = [.opened(.schedule)]
+        } else if show == "account" {
+            showsAccount = true
+        }
+    }
+    #endif
+}
+
+/// Everything said, searched: the field is the system's, the results the conversation's own rows.
+private struct Search: View {
+    @State private var text: String = {
+        #if DEBUG
+        if let show = ProcessInfo.processInfo.environment["DOU_SHOW"], show.hasPrefix("search:") { return String(show.dropFirst(7)) }
+        #endif
+        return ""
+    }()
+    @State private var focused = true
+
+    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Group {
+            if query.isEmpty {
+                ContentUnavailableView("搜索说过的话", systemImage: "magnifyingglass", description: Text("你说的、Dou 回的，还有他改过的笔记。"))
+            } else {
+                SearchResults(query: query)
+            }
+        }
+        .navigationTitle("搜索")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $text, isPresented: $focused, prompt: "搜索说过的话")
+    }
+}
+
+/// The standard close button of a sheet.
+struct CloseItem: ToolbarContent {
+    @Environment(\.dismiss) private var dismiss
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(role: .close) { dismiss() }
+        }
+    }
+}

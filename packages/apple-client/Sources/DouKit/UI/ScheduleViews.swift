@@ -116,7 +116,9 @@ public struct JobDetail: View {
             }
             Section {
                 Button("在笔记里看 · 第 \(job.line) 行") { actions.open(.note(NoteReference(path: scheduleNote, line: job.line))) }
+                    #if os(macOS)
                     .buttonStyle(.link)
+                    #endif
                 HStack {
                 Button(trial == .sent ? "已试跑" : trial == .running ? "正在试跑" : "试跑") {
                     trial = .running

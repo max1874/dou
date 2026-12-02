@@ -56,7 +56,11 @@ public struct Composer: View {
         .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
         .frame(maxWidth: Tokens.column)
         .padding(.horizontal, 20)
+        #if os(macOS)
         .padding(.bottom, 14)
+        #else
+        .padding(.bottom, 6)
+        #endif
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
         .motion(.presence, value: attachments.isEmpty)
@@ -79,13 +83,18 @@ private struct RoundButton: View {
     let prominent: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
+    #if os(macOS)
+    private static let side: CGFloat = 30
+    #else
+    private static let side: CGFloat = 36
+    #endif
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: symbol == "stop.fill" ? 10 : 13, weight: .semibold))
                 .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-                .frame(width: 30, height: 30)
+                .frame(width: Self.side, height: Self.side)
                 .background(prominent ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
                 .opacity(enabled || !prominent ? 1 : 0.5)
                 .contentShape(.circle)
@@ -229,6 +238,95 @@ public final class AttachingTextView: NSTextView {
             return true
         }
         return super.readSelection(from: pboard, type: type)
+    }
+}
+#else
+import UIKit
+import UniformTypeIdentifiers
+
+/// A growing field: Return starts a new line, the button sends. A `UITextView`, because a SwiftUI `TextField` takes only
+/// words from the pasteboard: here a pasted picture or file becomes an attachment, sent as its bytes.
+struct MessageField: UIViewRepresentable {
+    @Binding var text: String
+    var onSubmit: () -> Void
+    var onAttach: ([Attachment]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeUIView(context: Context) -> PastingTextView {
+        let view = PastingTextView()
+        view.delegate = context.coordinator
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.accessibilityLabel = "消息"
+        return view
+    }
+
+    func updateUIView(_ view: PastingTextView, context: Context) {
+        context.coordinator.text = $text
+        view.onAttach = onAttach
+        if view.text != text { view.text = text }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 300
+        let limit = ceil((view.font?.lineHeight ?? 20) * 6)
+        let height = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        view.isScrollEnabled = height > limit
+        return CGSize(width: width, height: min(height, limit))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+
+        func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }
+    }
+}
+
+final class PastingTextView: UITextView {
+    var onAttach: ([Attachment]) -> Void = { _ in }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(paste(_:)) ? UIPasteboard.general.numberOfItems > 0 : super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let providers = UIPasteboard.general.itemProviders.filter { $0.attachmentType != nil }
+        guard !providers.isEmpty else { return super.paste(sender) }
+        Task { onAttach(await Attachment.load(providers)) }
+    }
+}
+
+extension NSItemProvider {
+    /// A picture, or a file that is not words: what the composer takes as an attachment rather than as text. A file comes
+    /// with its URL beside its contents; a URL alone is a link, pasted as words.
+    var attachmentType: UTType? {
+        let types = registeredTypeIdentifiers.compactMap { UTType($0) }
+        if let image = types.first(where: { $0.conforms(to: .image) }) { return image }
+        if types.contains(where: { $0.conforms(to: .text) }) { return nil }
+        return types.first { $0.conforms(to: .data) && !$0.conforms(to: .url) }
+    }
+}
+
+extension Attachment {
+    /// The pictures and files among what was pasted, in order; one that cannot be read is left out.
+    @MainActor static func load(_ providers: [NSItemProvider]) async -> [Attachment] {
+        var attachments: [Attachment] = []
+        for provider in providers {
+            guard let type = provider.attachmentType else { continue }
+            let data = await withCheckedContinuation { done in
+                _ = provider.loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) }
+            }
+            guard let data else { continue }
+            var name = provider.suggestedName ?? (type.conforms(to: .image) ? "图片" : "文件")
+            if (name as NSString).pathExtension.isEmpty, let ext = type.preferredFilenameExtension { name += "." + ext }
+            attachments.append(Attachment(name: name, data: data))
+        }
+        return attachments
     }
 }
 #endif

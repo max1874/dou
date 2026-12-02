@@ -1,0 +1,100 @@
+import DouKit
+import SwiftUI
+
+/// A conversation photo at screen size. Zoom toward the point under the fingers; keep the
+/// shorter axis centred until the photo is large enough to pan along it.
+struct ImageViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+    @State private var zoom: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @GestureState private var pinch: MagnifyGesture.Value?
+    @GestureState private var drag: CGSize = .zero
+
+    private var pull: CGFloat {
+        zoom == 1 && pinch == nil ? max(drag.height, 0) : 0
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(1 - min(pull / 400, 0.6)).ignoresSafeArea()
+            GeometryReader { proxy in
+                let size = proxy.size
+                let scale = clamp(zoom * (pinch?.magnification ?? 1), 1, 6)
+                let pan = pinch.map { anchored(at: $0.startLocation, in: size, scale: scale) }
+                    ?? CGSize(width: offset.width + drag.width, height: offset.height + drag.height)
+                let shift = bounded(pan, in: size, scale: scale)
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .scaleEffect(scale * (1 - min(pull / 1600, 0.25)))
+                    .offset(x: shift.width, y: shift.height + pull)
+                    .frame(width: size.width, height: size.height)
+                    .contentShape(.rect)
+                    .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                        withMotion(.expand) {
+                            let target: CGFloat = zoom > 1 ? 1 : 2.5
+                            offset = bounded(anchored(at: point, in: size, scale: target), in: size, scale: target)
+                            zoom = target
+                        }
+                    }
+                    .gesture(MagnifyGesture()
+                        .updating($pinch) { value, state, _ in state = value }
+                        .onEnded { value in
+                            let target = clamp(zoom * value.magnification, 1, 6)
+                            offset = bounded(anchored(at: value.startLocation, in: size, scale: target), in: size, scale: target)
+                            zoom = target
+                        })
+                    .simultaneousGesture(DragGesture()
+                        .updating($drag) { value, state, _ in state = value.translation }
+                        .onEnded { value in
+                            if zoom > 1 {
+                                let pan = CGSize(width: offset.width + value.translation.width, height: offset.height + value.translation.height)
+                                offset = bounded(pan, in: size, scale: zoom)
+                            } else if pinch == nil, value.translation.height > 120 || value.predictedEndTranslation.height > 400 {
+                                dismiss()
+                            }
+                        })
+            }
+            .ignoresSafeArea()
+            HStack(spacing: 12) {
+                ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
+                    control("square.and.arrow.up")
+                }
+                .accessibilityLabel("分享图片")
+                Button { dismiss() } label: { control("xmark") }
+                    .accessibilityLabel("关掉")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .opacity(pull > 0 ? 0 : 1)
+        }
+        .statusBarHidden()
+        .presentationBackground(.clear)
+    }
+
+    private func anchored(at point: CGPoint, in size: CGSize, scale: CGFloat) -> CGSize {
+        let x = point.x - size.width / 2, y = point.y - size.height / 2
+        return CGSize(width: x + (offset.width - x) * scale / zoom, height: y + (offset.height - y) * scale / zoom)
+    }
+
+    private func bounded(_ offset: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
+        let fit = min(size.width / image.size.width, size.height / image.size.height)
+        let x = max((image.size.width * fit * scale - size.width) / 2, 0)
+        let y = max((image.size.height * fit * scale - size.height) / 2, 0)
+        return CGSize(width: clamp(offset.width, -x, x), height: clamp(offset.height, -y, y))
+    }
+
+    private func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        min(max(value, low), high)
+    }
+
+    private func control(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .glassEffect(.regular, in: .circle)
+            .environment(\.colorScheme, .dark)
+    }
+}
