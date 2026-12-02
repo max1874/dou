@@ -7,7 +7,16 @@ import UniformTypeIdentifiers
 struct SetupView: View {
     private enum Step { case choose, primary, secondary }
     @Environment(Model.self) private var model
-    @State private var step = Step.choose
+    @State private var step: Step = {
+        #if DEBUG
+        switch Capture.environment["DOU_CAPTURE_SETUP"] {
+        case "primary": return .primary
+        case "secondary": return .secondary
+        default: break
+        }
+        #endif
+        return .choose
+    }()
     @State private var folder = ""
     @State private var apiKey = ""
     @State private var authorName = ""
@@ -33,15 +42,14 @@ struct SetupView: View {
                     }
                 }
             }
-            .frame(maxWidth: 420)
+            .frame(maxWidth: 360)
             .padding(32)
             .frame(maxWidth: .infinity)
             .containerRelativeFrame(.vertical, alignment: .center)
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(minWidth: 480, minHeight: 420)
-        .controlSize(.large)
-        .textFieldStyle(.roundedBorder)
+        .textFieldStyle(.plain)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url): selectedFolder(url)
@@ -58,40 +66,32 @@ struct SetupView: View {
         }
     }
 
-    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline.weight(.medium))
-            content()
+    /// A thing to fill in: its name, the words typed on the page itself, a rule under them.
+    private func field(_ label: String, @ViewBuilder content: () -> some View, @ViewBuilder note: () -> some View = { EmptyView() }) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            content().font(.body).padding(.vertical, 10)
+            Divider()
+            note().font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
         }
         .disabled(busy)
     }
 
-    @ViewBuilder private var roles: some View {
-        Face(size: 64)
-        header("设置你的 Dou")
+    /// The first thing a Mac without a Dou shows: who he is, and the two things this Mac can be.
+    private var roles: some View {
         VStack(spacing: 0) {
-            role(.primary, "desktopcomputer", "在这台 Mac 上运行 Dou", "用这里的笔记，供你的其他设备连接。")
-            Divider().padding(.leading, 56)
-            role(.secondary, "link", "连接已有的 Dou", "使用另一台 Mac 上的 Dou 和笔记。")
+            Face(size: 76)
+            Text("设置你的 Dou").font(.title2.weight(.semibold)).padding(.top, 14).accessibilityAddTraits(.isHeader)
+            Text("Dou 在一台 Mac 上运行，用那里的笔记；\n你的其他设备都连到它。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 6)
+            Button("在这台 Mac 上运行 Dou") { step = .primary }.buttonStyle(InkButtonStyle()).padding(.top, 30)
+            Button("连接另一台 Mac 上的 Dou") { step = .secondary }.buttonStyle(QuietCapsuleButtonStyle()).padding(.top, 10)
         }
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
-    }
-
-    private func role(_ next: Step, _ icon: String, _ title: String, _ detail: String) -> some View {
-        Button { step = next } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.title2).frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).fontWeight(.medium)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var primary: some View {
@@ -99,15 +99,13 @@ struct SetupView: View {
         field("笔记文件夹") {
             HStack {
                 TextField("笔记文件夹路径", text: $folder, prompt: Text("选择或输入文件夹路径")).labelsHidden()
-                Button("选择…") { choosingFolder = true }
+                Button("选择…") { choosingFolder = true }.buttonStyle(.plain).fontWeight(.medium)
             }
         }
         field("DeepSeek API 密钥") {
             SecureField("DeepSeek API 密钥", text: $apiKey, prompt: Text("输入 API 密钥")).labelsHidden().onSubmit(startPrimary)
-            Text("对话和用到的笔记内容会发给 DeepSeek，费用由你的 API 账号承担。[获取密钥](https://platform.deepseek.com/api_keys)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        } note: {
+            Text("对话和用到的笔记内容会发给 DeepSeek，费用由你的 API 账号承担。[获取密钥](https://platform.deepseek.com/api_keys)").tint(.primary)
         }
         if model.needsNoteAuthor { authorFields(submit: startPrimary) }
         actions("启动 Dou", waiting: "正在启动…", enabled: !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: startPrimary)
@@ -119,7 +117,8 @@ struct SetupView: View {
                 TextField("署名姓名", text: $authorName, prompt: Text("姓名")).labelsHidden()
                 TextField("署名邮箱", text: $authorEmail, prompt: Text("邮箱")).labelsHidden().onSubmit(submit)
             }
-            Text("仅用于这个文件夹的笔记版本记录。").font(.footnote).foregroundStyle(.secondary)
+        } note: {
+            Text("仅用于这个文件夹的笔记版本记录。")
         }
     }
 
@@ -134,20 +133,21 @@ struct SetupView: View {
     private func actions(_ title: String, waiting: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let error { Text(error).foregroundStyle(Tokens.danger).fixedSize(horizontal: false, vertical: true) }
-            HStack {
-                if !model.requiresPairing {
-                    Button("返回") {
-                        (apiKey, link, error, step) = ("", "", nil, .choose)
-                    }
-                    .disabled(busy)
+            Button(busy ? waiting : title, action: action)
+                .buttonStyle(InkButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(busy || !enabled)
+            if !model.requiresPairing {
+                Button("返回") {
+                    (apiKey, link, error, step) = ("", "", nil, .choose)
                 }
-                Spacer()
-                Button(busy ? waiting : title, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(busy || !enabled)
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .disabled(busy)
             }
         }
+        .padding(.top, 6)
     }
 
     @ViewBuilder private var recovery: some View {
@@ -165,10 +165,10 @@ struct SetupView: View {
             if let error { Text(error).foregroundStyle(Tokens.danger) }
             HStack(spacing: 12) {
                 if choice == nil {
-                    Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(.borderedProminent)
+                    Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(InkButtonStyle())
                 } else {
-                    Button("重新选择…", action: chooseRecoveryFolder)
-                    Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder).buttonStyle(.borderedProminent)
+                    Button("重新选择…", action: chooseRecoveryFolder).buttonStyle(QuietCapsuleButtonStyle())
+                    Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder).buttonStyle(InkButtonStyle())
                 }
             }
             .disabled(busy)
@@ -176,7 +176,7 @@ struct SetupView: View {
             header(model.primaryError == nil ? "正在启动 Dou…" : "Dou 没有启动", model.primaryWorkspace?.path)
             if let reason = model.primaryError {
                 Text(reason).foregroundStyle(Tokens.danger)
-                Button("重新启动") { model.retryPrimary() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button("重新启动") { model.retryPrimary() }.buttonStyle(InkButtonStyle()).keyboardShortcut(.defaultAction)
             } else {
                 ProgressView().controlSize(.small).accessibilityLabel("正在启动 Dou")
             }

@@ -69,6 +69,8 @@ const tasks = [
     links: [{ url: "https://www.metacritic.com/game/grand-theft-auto-vi/", title: "Grand Theft Auto VI Reviews - Metacritic" },
       { url: "https://www.aa.com.tr/en/life/gta-vi", title: "GTA VI ties Metacritic record" }] }),
 ];
+// DOU_DEV_EMPTY=1: a Dou nobody has spoken to yet.
+if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
 // Run history for the first job, so the apps' routine panel has something to show.
 const day = 86400_000;
@@ -78,7 +80,7 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
 writeFileSync(join(state, "state.json"), JSON.stringify({
   version: 1, workspace: real, afterID: 0, nextID: 7, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
-  notices: [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
+  notices: process.env.DOU_DEV_EMPTY ? [] : [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
 }), { mode: 0o600 });
 

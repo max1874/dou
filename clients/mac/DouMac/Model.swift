@@ -49,6 +49,10 @@ final class Model {
     }()
 
     init() {
+        #if DEBUG
+        // First run, for a capture: no account, and never this Mac's own pairing.
+        if ProcessInfo.processInfo.environment["DOU_CAPTURE_SETUP"] != nil { return }
+        #endif
         if ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"] != nil {
             role = .development
             use(Account.local(in: nil))

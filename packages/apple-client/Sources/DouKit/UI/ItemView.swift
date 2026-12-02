@@ -206,6 +206,9 @@ private struct Thumbnail: View {
         .task(id: name) {
             if let data = await conversation.imageData(name), let image = PlatformImage(data: data) {
                 photo = ConversationPhoto(name: name, data: data, image: image)
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["DOU_SHOW"] == "photo", let photo { actions.viewPhoto(photo) }
+                #endif
             } else {
                 failed = true
             }

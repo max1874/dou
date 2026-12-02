@@ -12,7 +12,7 @@ struct ConnectView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var scanning = false
-    @State private var typing = false
+    @State private var typing = ProcessInfo.processInfo.environment["DOU_SHOW"] == "typed"
     @State private var forgetting = false
     @State private var checking = false
     @State private var error: String?

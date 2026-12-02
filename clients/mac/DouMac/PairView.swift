@@ -31,17 +31,29 @@ struct PairView: View {
                         }
                     }
                     .contentTransition(.symbolEffect(.replace))
+                    .buttonStyle(QuietCapsuleButtonStyle())
+                    .frame(width: 252)
+                    .padding(.top, 6)
                 }
                 .padding(28)
             } else {
-                ContentUnavailableView("还不能连接其他设备", systemImage: "qrcode",
-                                       description: Text("这台 Mac 上的 Dou 还没打开远程连接。打开后这里会自动出现二维码。"))
-                    .frame(width: 360, height: 300)
+                VStack(spacing: 4) {
+                    Image(systemName: "qrcode").font(.system(size: 34, weight: .light)).foregroundStyle(.tertiary).padding(.bottom, 14)
+                    Text("还不能连接其他设备").font(.headline)
+                    Text("这台 Mac 上的 Dou 还没打开远程连接。\n打开后这里会自动出现二维码。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(width: 308, height: 300)
             }
         }
         .task(id: model.account) {
             repeat {
                 link = model.pairingLink
+                #if DEBUG
+                link = link ?? Capture.environment["DOU_CAPTURE_PAIR_LINK"]
+                #endif
                 if link != nil { break }
                 try? await Task.sleep(for: .seconds(3))
             } while !Task.isCancelled
