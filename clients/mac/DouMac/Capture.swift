@@ -12,8 +12,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
-/// - `DOU_CAPTURE_SETTINGS=1` opens the Settings window and takes that instead; `DOU_CAPTURE_AS=primary|secondary` shows the
-///   rows that Mac would have, over the development service.
+/// - `DOU_CAPTURE_AS=primary|secondary` shows the settings rows that Mac would have, over the development service.
 /// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
 ///   for the pairing link a development Dou does not have; `DOU_SHOW=photo` opens the conversation's last picture.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
@@ -25,7 +24,7 @@ import SwiftUI
 ///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
-/// - `DOU_CAPTURE_SECTION=schedule` opens the timetable beside the conversation; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_SECTION=schedule|search|settings` goes to that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
@@ -49,7 +48,7 @@ enum Capture {
 }
 
 /// The windows a capture can take.
-enum CaptureWindow { case main, pair, settings }
+enum CaptureWindow { case main, pair }
 
 extension View {
     func capture(_ window: CaptureWindow) -> some View {
@@ -66,7 +65,6 @@ private struct CaptureModifier: ViewModifier {
     let kind: CaptureWindow
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
     @State private var window: NSWindow?
 
     func body(content: Content) -> some View {
@@ -90,7 +88,6 @@ private struct CaptureModifier: ViewModifier {
                 await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
-            if environment["DOU_CAPTURE_SETTINGS"] != nil { return openSettings() }
             switch environment["DOU_CAPTURE_SECTION"] { case "schedule": model.page = .schedule; case "search": model.page = .search; case "settings": model.page = .settings; default: break }
             if let text = environment["DOU_CAPTURE_SEARCH"] { (model.search, model.page) = (text, .search) }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {

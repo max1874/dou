@@ -23,10 +23,34 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Said over whatever page is open, and only when there is something to say: Dou cannot be reached, or he is
+            // busy elsewhere.
+            .overlay(alignment: .top) {
+                if !state.isEmpty {
+                    Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .padding(.horizontal, 12).frame(height: 26)
+                        .background(Tokens.bubble, in: .capsule)
+                        .padding(.top, 6)
+                        .transition(.opacity)
+                }
+            }
+            .motion(.presence, value: state)
         }
         .frame(minWidth: 520, minHeight: 420)
         .toolbar(removing: .title)
-        .toolbar { ToolbarItem { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden) }
+        .toolbar {
+            // What is open beside the page closes from the trailing edge of the toolbar, where a Mac keeps the button for
+            // its inspector.
+            ToolbarSpacer(.flexible)
+            ToolbarItem(placement: .primaryAction) {
+                if model.showsInspector {
+                    Button("收起", systemImage: "sidebar.trailing") { model.showsInspector = false }.help("收起")
+                } else {
+                    Color.clear.frame(width: 1, height: 1)
+                }
+            }
+            .sharedBackgroundVisibility(model.showsInspector ? .automatic : .hidden)
+        }
         .inspector(isPresented: $model.showsInspector) {
             Inspector().inspectorColumnWidth(min: 300, ideal: 360, max: 520)
         }
@@ -44,6 +68,17 @@ struct MainView: View {
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .onChange(of: model.searching) { _, asked in
             if asked { (model.page, model.searching) = (.search, false) }
+        }
+    }
+
+    private var state: String {
+        switch model.conversation.connection {
+        case .connecting: return "正在连接…"
+        case .offline(let reason): return "连不上：" + reason
+        case .unpaired: return "配对失效了"
+        case .online:
+            let background = model.conversation.items.count { $0.background && $0.isActive }
+            return background > 0 ? "后台在做 \(background) 件事" : ""
         }
     }
 
@@ -83,7 +118,7 @@ private struct Rail: View {
         let chosen = model.page == page
         return Button { model.page = page } label: {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: chosen ? .medium : .regular))
+                .font(.system(size: 17, weight: chosen ? .semibold : .regular))
                 .foregroundStyle(chosen ? .primary : .secondary)
                 .frame(width: 40, height: 36)
                 .background(.primary.opacity(chosen ? 0.09 : 0), in: .rect(cornerRadius: 10))
@@ -135,6 +170,7 @@ private struct SearchPage: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("搜索说过的话", text: $model.search).textFieldStyle(.plain).font(.title3).focused($focused)
+                        .onExitCommand { (model.search, model.page) = ("", .talk) }
                     if !model.search.isEmpty {
                         Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
                             .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)

@@ -2,29 +2,6 @@ import DouKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 设置 (⌘,): one page about Dou. Who he is and whether he is there, how large his words are, what this Mac holds for him,
-/// and what he is plugged into.
-struct SettingsView: View {
-    @Environment(Model.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
-            DouHeader(place: model.isLocalAccount ? "在这台 Mac 上" : "在主 Mac 上")
-            Display()
-            if model.isLocalAccount { ThisMac() } else if model.account != nil { Remote() }
-            Plugins()
-        }
-        .padding(.horizontal, 36)
-        .padding(.top, 30)
-        .padding(.bottom, 34)
-        .frame(width: 500)
-        .fixedSize(horizontal: false, vertical: true)
-        .environment(model.conversation)
-        .navigationTitle("设置")
-        .capture(.settings)
-    }
-}
-
 private struct Display: View {
     @Environment(Model.self) private var model
 

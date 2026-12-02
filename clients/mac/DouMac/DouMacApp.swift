@@ -40,6 +40,10 @@ struct DouMacApp: App {
         }
         .defaultSize(width: 860, height: 760)
         .commands {
+            // 设置 is a page of the one window, so ⌘, goes there instead of opening a window of its own.
+            CommandGroup(replacing: .appSettings) {
+                SettingsButton(model: model)
+            }
             CommandGroup(after: .appInfo) {
                 if model.account != nil { PairButton() }
                 if !model.isLocalAccount && model.account != nil {
@@ -75,9 +79,6 @@ struct DouMacApp: App {
             PrimaryMenu()
         }
 
-        Settings {
-            SettingsView().environment(model)
-        }
     }
 
     private var showsMenuBarItem: Bool {
@@ -122,6 +123,20 @@ struct DisconnectButton: View {
             alert.addButton(withTitle: "取消")
             if alert.runModal() == .alertFirstButtonReturn { disconnect() }
         }
+    }
+}
+
+private struct SettingsButton: View {
+    let model: Model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("设置…") {
+            model.page = .settings
+            openWindow(id: "main")
+        }
+        .keyboardShortcut(",", modifiers: .command)
+        .disabled(model.account == nil)
     }
 }
 
