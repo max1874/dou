@@ -61,7 +61,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     private var older: Long? = null
     private var exhausted = false
     private var loadingOlder = false
-    private val editsDuringLoad = mutableMapOf<String, Item>()
     private val imageCache = LinkedHashMap<String, ByteArray>(32, 0.75f, true)
 
     /** Fetches an image attached to a message once and caches its bytes in memory. */
@@ -159,7 +158,11 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                 val index = items.indexOfFirst { it.id == event.item.id }
                 if (index >= 0) items[index] = event.item else items.add(event.item)
             }
-            is Event.HistoryItem -> applyEdit(event.item)
+            // Only replaced where already loaded: an archived row does not belong at the end of today's conversation.
+            is Event.HistoryItem -> {
+                val index = items.indexOfFirst { it.id == event.item.id }
+                if (index >= 0) items[index] = event.item
+            }
             is Event.Text -> {
                 val index = items.indexOfLast { it.task == event.task }
                 if (index >= 0) items[index] = items[index].let { it.copy(text = it.text + event.text) }
@@ -170,12 +173,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         }
     }
 
-    private fun applyEdit(item: Item) {
-        if (loadingOlder) editsDuringLoad[item.id] = item
-        val index = items.indexOfFirst { it.id == item.id }
-        if (index >= 0) items[index] = item
-    }
-
     suspend fun createTopic(name: String): Topic {
         val topic = (client ?: throw DouError("还没连上 Dou。")).createTopic(name)
         if (topics.none { it.id == topic.id }) topics = topics + topic
@@ -183,9 +180,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     }
 
     suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()) {
-        val last = items.lastOrNull { topic == null || (it.topic == topic && it.kind == Item.Kind.TASK) }
-        val after = last?.takeIf { it.kind == Item.Kind.TASK && !it.isActive }?.id.orEmpty()
-        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic, attachments, after)
+        sent = (client ?: throw DouError("还没连上 Dou。")).send(text, topic, attachments)
     }
 
     /**
@@ -202,7 +197,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                 // A reconnect in between replaced the items, and this page may no longer fit them.
                 if (client !== this.client) return
                 val known = items.mapTo(HashSet()) { it.id }
-                val fresh = page.items.filter { it.id !in known }.map { editsDuringLoad[it.id] ?: it }
+                val fresh = page.items.filter { it.id !in known }
                 if (fresh.isNotEmpty()) {
                     val merged = (fresh + items).sortedBy { it.at }
                     items.clear()
@@ -215,7 +210,6 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
             // A failed page only leaves the next scroll to try again.
             if (error is CancellationException) throw error
         } finally {
-            editsDuringLoad.clear()
             loadingOlder = false
         }
     }
@@ -230,11 +224,10 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         sent = (client ?: throw DouError("还没连上 Dou。")).retry(task)
     }
 
+    /** The card updates from the item event that follows. */
     suspend fun undo(item: Item) {
         val task = item.task ?: return
-        val current = client ?: throw DouError("还没连上 Dou。")
-        val updated = current.undo(task)
-        if (updated != null && current === client) applyEdit(updated)
+        (client ?: throw DouError("还没连上 Dou。")).undo(task)
     }
 
     /** The result arrives as a schedule event and, for a change, a notice in the conversation. */

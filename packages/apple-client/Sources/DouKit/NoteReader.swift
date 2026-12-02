@@ -40,7 +40,6 @@ public struct NoteReference: Hashable, Sendable {
 
 enum NoteReading {
     case current([String], line: Int?, explanation: String? = nil)
-    case cached([String])
     case unavailable(String)
 
     var line: Int? {
@@ -67,9 +66,7 @@ public struct NoteReader<Row: View>: View {
         Group {
             switch reading {
             case .current(let lines, let line, let explanation):
-                document(lines, line: line, explanation: explanation, cached: !online && reference.quote != nil)
-            case .cached(let lines):
-                document(lines, line: nil, explanation: nil, cached: true)
+                document(lines, line: line, explanation: explanation)
             case .unavailable(let reason):
                 if let quote = reference.quote {
                     ScrollView { excerpt(quote, reason: reason) }
@@ -88,7 +85,7 @@ public struct NoteReader<Row: View>: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let movedPath {
-                Text(verbatim: (online ? "现在的位置：" : "上次读取的位置：") + movedPath)
+                Text(verbatim: "现在的位置：" + movedPath)
                     .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.vertical, 6)
             }
@@ -97,14 +94,9 @@ public struct NoteReader<Row: View>: View {
         .navigationSubtitle(subtitle)
         #endif
         .task(id: online) {
-            guard online, let client = conversation.client else {
-                if reference.quote != nil, case .current(let lines, _, _) = reading {
-                    reading = .cached(lines)
-                }
-                return
-            }
+            guard online, let client = conversation.client else { return }
             do {
-                let note = try await client.note(reference.path, source: reference.source, quote: reference.quote, line: reference.line)
+                let note = try await client.note(reference.path, source: reference.source)
                 try Task.checkCancellation()
                 movedPath = note.path == reference.path || note.unavailable != nil ? nil : note.path
                 reading = note.unavailable.map(NoteReading.unavailable) ?? reference.resolve(note.text)
@@ -121,20 +113,19 @@ public struct NoteReader<Row: View>: View {
         case line(Int), explanation(String)
     }
 
-    private func document(_ lines: [String], line: Int?, explanation: String?, cached: Bool) -> some View {
-        let reason = cached ? (online ? "正在核对现在的笔记…" : "还没连上 Dou，暂时无法核对现在的笔记。") : explanation
-        let target = reason.map(Position.explanation) ?? line.map(Position.line)
+    private func document(_ lines: [String], line: Int?, explanation: String?) -> some View {
+        let target = explanation.map(Position.explanation) ?? line.map(Position.line)
         return ScrollViewReader { scroll in
             ScrollView {
-                if let reason, let quote = reference.quote {
-                    excerpt(quote, reason: reason).id(Position.explanation(reason))
+                if let explanation, let quote = reference.quote {
+                    excerpt(quote, reason: explanation).id(Position.explanation(explanation))
                     Divider()
-                    Text(cached ? "上次读取的笔记" : "现在的笔记").font(.subheadline.weight(.semibold))
+                    Text("现在的笔记").font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .top])
                 }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
-                        row(index + 1, lines[index], !cached && line == index + 1)
+                        row(index + 1, lines[index], line == index + 1)
                             .id(Position.line(index + 1))
                     }
                 }
@@ -146,7 +137,7 @@ public struct NoteReader<Row: View>: View {
                 .textSelection(.enabled)
             }
             .onChange(of: target, initial: true) { _, target in
-                if let target { scroll.scrollTo(target, anchor: reason == nil ? .center : .top) }
+                if let target { scroll.scrollTo(target, anchor: explanation == nil ? .center : .top) }
             }
         }
     }
@@ -156,7 +147,7 @@ public struct NoteReader<Row: View>: View {
     #if os(iOS)
     private var subtitle: String {
         let folder = (reference.path as NSString).deletingLastPathComponent
-        let line = reference.quote == nil ? reference.line : (online ? reading?.line : nil)
+        let line = reference.quote == nil ? reference.line : reading?.line
         return [folder.isEmpty ? nil : folder, line.map { "第 \($0) 行" }].compactMap { $0 }.joined(separator: " · ")
     }
     #endif

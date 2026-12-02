@@ -52,12 +52,6 @@ struct DouView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
-                NavigationLink {
-                    MailWatchView()
-                } label: {
-                    Label("新邮件提醒", systemImage: "envelope").font(.dou(15, .medium))
-                        .frame(minHeight: 44)
-                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -214,7 +208,7 @@ extension Item {
     /// What came of it: what the change did, else the notes it changed, else the first line of the reply.
     fileprivate var outcome: String {
         events.first
-            ?? (changes.isEmpty ? (verbatim ?? Markdown.plainSummary(text)).firstLine ?? "" : "改了 " + changes.map(\.noteName).joined(separator: "、"))
+            ?? (changes.isEmpty ? (verbatim ? text : Markdown.plainSummary(text)).firstLine ?? "" : "改了 " + changes.map(\.noteName).joined(separator: "、"))
     }
 
     fileprivate var icon: String {

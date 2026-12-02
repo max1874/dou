@@ -18,7 +18,6 @@ import androidx.navigation3.ui.NavDisplay
 sealed interface Route {
     data object Chat : Route
     data object Jobs : Route
-    data object MailWatch : Route
 
     /** Dou himself, behind his face: what he is doing, today, what comes next. */
     data object Dou : Route
@@ -89,12 +88,11 @@ fun DouApp(conversation: Conversation, screens: Screens, dark: Boolean? = null) 
                     entry<Route.Jobs> { JobsScreen(conversation.schedule, screens::pop) { screens.job = it.key } }
                     entry<Route.Dou> {
                         DouScreen(conversation, screens::pop, { screens.job = it.key }, { screens.push(Route.Jobs) },
-                            { screens.push(Route.MailWatch) }, { screens.push(Route.Settings) }) { item ->
+                            { screens.push(Route.Settings) }) { item ->
                             screens.revealing = item.id
                             screens.pop()
                         }
                     }
-                    entry<Route.MailWatch> { MailWatchScreen(conversation, screens::pop) }
                     entry<Route.Settings> {
                         ConnectScreen(
                             current = conversation.account,

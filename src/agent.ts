@@ -3,8 +3,8 @@ import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
-import { asked, changeReceipt, changeRevision, dayOf, displayCommit, inputParts, matchesRecordedReply, timedInputs, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
-import type { LegacyReply, PluginHost, PluginReply, PresentedReply } from "./plugins.ts";
+import { asked, changeReceipt, changeRevision, dayOf, displayCommit, inputParts, timedInputs, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
+import type { PluginHost, PluginReply } from "./plugins.ts";
 import { scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { State, Store, Topic } from "./state.ts";
@@ -26,7 +26,7 @@ function historyStart(turns: Turn[]) {
   let bytes = 0;
   let i = turns.length;
   while (i > 0 && turns.length - i < 20) {
-    bytes += turns[i - 1]!.size;
+    bytes += Buffer.byteLength(turns[i - 1]!.prompt) + Buffer.byteLength(turns[i - 1]!.reply);
     if (bytes > maxHistoryBytes) break;
     i--;
   }
@@ -89,28 +89,12 @@ Earlier replies of yours in this conversation may be longer and more formatted t
 
 // A turn holds the task it began with, so its reply lands in its place when the task ends.
 // `running` is the list of background work the model was shown with the message, so looking back it sees what it saw.
-export type Turn = { prompt: string; reply: string; size: number; at?: number; files?: SavedFile[]; task?: number; running?: string; topic?: string; notice?: string; entrance?: Said["entrance"] } & Pictures;
+export type Turn = { prompt: string; reply: string; at?: number; files?: SavedFile[]; task?: number; running?: string; topic?: string; notice?: string; entrance?: Said["entrance"] } & Pictures;
 
 type Pictures = { images?: string[]; quote?: Quote; additions?: AddedInput[] };
 
-// Each Feishu input puts its parent's pictures before its own, even when several inputs form one task.
-export function replyQuotes(message: Pictures) {
-  const quotes = message.quote ? [{ quote: message.quote, start: 0, part: 1 }] : [];
-  message.additions?.forEach((input, i) => {
-    if (input.quote && input.imageOffset !== undefined) quotes.push({ quote: input.quote, start: input.imageOffset, part: i + 2 });
-  });
-  return quotes;
-}
-
 const turnInputs = ({ images, quote, additions }: Pictures): Pictures =>
   images?.length || additions?.length ? { images, quote, additions } : {};
-
-// An old transcript can mention a quoted photo without identifying its slot. These words
-// can also be typed by the owner: they never establish which picture belonged to the parent.
-export function unmarkedPhotoQuote(message: Pictures & { prompt: string }) {
-  return Boolean(message.images?.length && (!message.additions || message.additions.some(input => input.imageOffset === undefined))
-    && /\n（这条回复的是(?:我|你（Dou）)之前发的，带 [1-9]\d* 张图/u.test(message.prompt));
-}
 
 // Turns saved before they kept their time have none.
 const sent = ({ at, prompt, additions, quote }: Pick<Turn, "at" | "prompt" | "additions" | "quote">, text = prompt) =>
@@ -151,6 +135,7 @@ export type Task = {
   quote?: Quote;
   // A plugin bound this reply to a particular proposal when the owner's message arrived.
   pluginReply?: PluginReply;
+  // The result is a plugin's text, shown as written; with a version, a proposal the owner can answer yes or no.
   presented?: boolean;
   proposalVersion?: string;
   status: "排队中" | "进行中" | "已完成" | "已停止" | "未完成";
@@ -173,18 +158,11 @@ export type Task = {
   links?: Link[];
   // Notes this task changed, recorded before writes and reconciled from git at end.
   changes: string[];
-  // The original note contents stay in local Git objects. Only their lookup key travels with the task.
-  originals?: string;
-  originalPaths?: string[];
-  // Git entries for successful SDK writes or changes explicitly kept. An empty entry is an unconfirmed first write.
-  noteWrites?: Record<string, string>;
   // External side effects (e.g. mutating CLI commands) recorded before execution so restarts never replay them blindly.
   effects?: string[];
   commit: string;
   // The commit that holds the changes, while it can still be undone.
   revision?: string;
-  // The model has finished. This exact subfolder commit may already be in the user's index.
-  pendingRevision?: string;
   // What the changes did that the conversation shows as events, such as a scheduled job added.
   events: string[];
   // Why the task is waiting instead of working, while the model service cannot be reached.
@@ -207,8 +185,6 @@ export type Events = {
   finished(task: Task): void;
 };
 
-export type OwnerReply = { text: string; at: number; previous?: PresentedReply; legacy?: LegacyReply };
-
 type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed?: Set<string> };
 
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
@@ -216,12 +192,13 @@ type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed
 type Running = {
   controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean;
   writing?: Set<string>;
-  presentations?: { text: string; onPresent?: () => string | void }[];
+  presentations?: { text: string; version?: string }[];
 };
 
 // Where a task was asked: a terminal (no origin), an app, the schedule ("s-" and the job's key), or a Feishu message (its ID).
 export const entrance = ({ origin }: Pick<Task, "origin">) =>
   !origin ? "terminal" : origin === "app" ? "app" : origin.startsWith("s-") ? "schedule" : "feishu";
+export const ended = (task: Pick<Task, "status">) => task.status !== "进行中" && task.status !== "排队中";
 // Nothing a second run could repeat: no note written, nothing done outside the notes.
 const untouched = (task: Task) => !task.changes.length && !task.effects?.length;
 
@@ -237,20 +214,14 @@ export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
 function saidTask(task: Task, reply = told(task)) {
-  const inputs = task.additions;
   return { at: task.at, prompt: asked(task), reply, topic: task.topic, entrance: entrance(task),
     task: { id: task.id, status: task.status, prompt: task.prompt, words: task.words, text: task.result, background: task.background,
       ...(task.images?.length ? { images: task.images } : {}),
-      ...(inputs?.length || (inputs && task.images?.length) ? { additions: inputs } : {}),
+      ...(task.additions?.length ? { additions: task.additions } : {}),
       ...task.presented ? { presented: true } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
-      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision,
-      originals: task.originals, originalPaths: task.originalPaths, noteWrites: task.noteWrites } };
+      citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
 }
-
-export const finishedTurns = (tasks: readonly Task[]) => tasks
-  .filter(t => t.at && t.status !== "进行中" && t.status !== "排队中" && !isSilentScheduled(t))
-  .map(t => saidTask(t));
 
 export class Agent {
   readonly #workspace: Workspace;
@@ -296,35 +267,6 @@ export class Agent {
     this.#events = events;
     this.#fatal = fatal;
     this.#plugins = plugins;
-    const ended = this.#tasks.filter(task => !task.pendingRevision && task.status !== "排队中" && task.status !== "进行中");
-    const history = store.value.history;
-    for (const turn of history) {
-      turn.at ??= ended.findLast(task => asked(task) === turn.prompt)?.at;
-      if (turn.additions) continue;
-      const original = ended.find(task => task.id === turn.task);
-      if (!original || !(original.additions?.length || turn.images?.length) ||
-          turn.at !== original.at || turn.prompt !== asked(original)) continue;
-      if (turn.images?.length && (turn.images.length !== original.images?.length ||
-          !turn.images.every((name, i) => name === original.images?.[i]))) continue;
-      Object.assign(turn, { additions: original.additions, quote: original.quote, entrance: entrance(original) });
-    }
-    if (memory.empty) {
-      for (const task of ended) if (task.at && !isSilentScheduled(task)) memory.keep(saidTask(task));
-      for (const turn of history) {
-        if (!turn.at || !turn.reply || turn.reply === moving) continue;
-        if (ended.some(task => task.id === turn.task || (task.at === turn.at && asked(task) === turn.prompt) ||
-            (task.background && turn.prompt === `（后台那件事结束了：${briefPrompt(task.prompt)}）` && turn.reply === told(task)))) continue;
-        memory.keep({ at: turn.at, prompt: turn.prompt, reply: turn.reply, topic: turn.topic, notice: turn.notice, entrance: turn.entrance });
-      }
-    } else {
-      // Attachments must be discoverable through recall now. A retained commit is already
-      // available to undo and travels with the task when it leaves recent history.
-      for (const task of ended) {
-        if (task.at && (task.files?.length || task.images?.length || task.additions?.length) && !isSilentScheduled(task) && !store.value.pendingUndos?.[task.id]) {
-          memory.preserve(saidTask(task));
-        }
-      }
-    }
     this.#pruneImages();
   }
 
@@ -374,7 +316,7 @@ export class Agent {
   get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
 
   send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = [],
-    ownerReply?: OwnerReply, at = Date.now()) {
+    owner = false, at = Date.now()) {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
     const sentFiles = files.filter(file => !file.source?.quoted).length;
     const sentImages = images.length - (quote?.images ?? 0);
@@ -398,9 +340,10 @@ export class Agent {
     // Two tasks at once on the same notes recorded one photo twice and kept their changes out of git (2026-11-23 to 11-26).
     const current = this.#foreground;
     const mine = entrance({ origin }) !== "schedule";
-    const anchor = ownerReply?.previous;
-    const pluginReply = ownerReply && !quote && !images.length && !files.length
-      ? this.#plugins?.matchReply(ownerReply.text, ownerReply.at, anchor?.earlier ? undefined : anchor?.text, ownerReply.legacy, anchor) : undefined;
+    // A bare yes or no from Max answers a proposal only when it is the last thing said where he answers. Anything else goes
+    // to the model, which shows the draft again for a fresh answer.
+    const version = owner && !quote && !images.length && !files.length ? this.#proposal(cleanTopic, entrance({ origin }) === "feishu") : undefined;
+    const pluginReply = version ? this.#plugins?.matchReply(prompt, version) : undefined;
     if (current && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations && mine &&
         entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
@@ -413,7 +356,7 @@ export class Agent {
     const task: Task = { id: ++this.#store.value.nextID, at, prompt, words, status: "排队中", background: false, delivered: false,
       result: "", steps: [], sources: [], citations: [], changes: [], commit: "", events: [], step: 0, attempts: 0,
       ...pluginReply ? { pluginReply } : {},
-      ...origin ? { origin } : {}, ...entrance({ origin }) === "feishu" ? { additions: [] } : {},
+      ...origin ? { origin } : {},
       ...cleanTopic ? { topic: cleanTopic } : {}, ...images.length ? { images } : {}, ...files.length ? { files } : {}, ...quote ? { quote } : {} };
     this.#tasks.push(task);
     this.#trimRecent(cleanTopic);
@@ -425,17 +368,29 @@ export class Agent {
     return task;
   }
 
+  // The main conversation also shows every channel. Feishu shows only what it asked, once Feishu has taken it.
+  #proposal(topic: string | undefined, feishu: boolean) {
+    const last = this.#tasks.findLast(task => (!topic || task.topic === topic) && !isSilentScheduled(task));
+    if (last?.status === "已完成" && (!feishu || (entrance(last) === "feishu" && last.delivered))) return last.proposalVersion;
+  }
+
+  // Anything said after a proposal, an answer or a notice, in its channel or in a channel the main conversation shows, leaves
+  // it to be shown again before a bare yes counts.
+  // The main conversation shows every channel, so anything said anywhere comes after a preview on Max's screen.
+  #supersede(by?: Task) {
+    for (const task of this.#tasks) if (task !== by) delete task.proposalVersion;
+  }
+
   #join(task: Task, message: Pick<Task, "prompt" | "words" | "quote">, origin: string | undefined, images: string[], files: SavedFile[], at: number) {
     const prompt = asked(message);
     if (message.quote || task.words !== undefined || message.words !== undefined) {
-      // The apps have one reply line. Keep subsequent quotes beside the words that referred to them.
+      // The apps have one reply line, the task's own. A later quote stays beside the words that referred to it.
       const quote = message.quote;
-      const extra = quote && replyQuotes(task).length
+      const extra = quote
         ? `回复${quote.from === "dou" ? " Dou" : "自己"}：${quote.images ? `[${quote.images} 张图] ` : ""}${quote.text}`.trimEnd() : "";
       task.words = [task.words ?? task.prompt, extra, message.words ?? message.prompt].filter(Boolean).join("\n");
     }
-    (task.additions ??= []).push({ at, offset: task.prompt.length + 1, fileOffset: task.files?.length ?? 0,
-      ...entrance(task) === "feishu" ? { imageOffset: task.images?.length ?? 0, quote: message.quote } : {} });
+    (task.additions ??= []).push({ at, offset: task.prompt.length + 1 });
     task.prompt += "\n" + prompt;
     if (images.length) task.images = [...task.images ?? [], ...images];
     if (files.length) task.files = [...task.files ?? [], ...files];
@@ -445,7 +400,6 @@ export class Agent {
       turn.prompt = asked(task);
       Object.assign(turn, turnInputs(task));
       if (task.files) turn.files = task.files;
-      turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply);
     }
     this.#store.save();
     this.#trace.write({ task: task.id, kind: "join", prompt: prompt.slice(0, 200), images: images.length });
@@ -491,7 +445,7 @@ export class Agent {
   }
 
   stop(id: number) {
-    const task = this.#tasks.find(task => task.id === id && (task.status === "进行中" || task.status === "排队中"));
+    const task = this.#tasks.find(task => task.id === id && !ended(task));
     if (!task) return false;
     if (task.pluginReply && task.effects?.length) return false;
     const waiting = task.status === "排队中";
@@ -506,8 +460,9 @@ export class Agent {
     return true;
   }
 
-  recordNotice(prompt: string, { key, at, text, entrance }: State["notices"][number]) {
-    this.#history({ at, prompt, reply: text, notice: key, entrance: entrance ?? "schedule" });
+  recordNotice({ key, at, text, entrance, topic }: State["notices"][number], prompt?: string) {
+    this.#supersede();
+    if (prompt) this.#history({ at, prompt, reply: text, notice: key, ...entrance !== null && { entrance: entrance ?? "schedule" }, ...topic ? { topic } : {} });
   }
 
   undo(id: number): Promise<SavedTurn> {
@@ -522,47 +477,25 @@ export class Agent {
     const live = this.#tasks.find(t => t.id === id);
     const entry = live ? saidTask(live) : this.#memory.task(id);
     if (!entry) throw new Error("这件事没有能撤销的改动");
-    const pending = this.#store.value.pendingUndos ??= {};
-    let updated: SavedTurn = entry;
-    if (!displayCommit(entry.task.commit).startsWith("已撤销")) {
-      const revision = changeRevision(entry.task);
-      if (!revision) throw new Error("这件事没有能撤销的改动");
-      pending[id] ??= Date.now();
-      this.#store.save();
-      const writes = entry.task.noteWrites;
-      const legacy = writes && entry.task.changes.every(path => Object.hasOwn(writes, path) && writes[path])
-        ? undefined : this.#trace.legacyEdits(id);
-      const done = await this.#workspace.revert(revision, entry.task, legacy).catch(error => {
-        delete pending[id];
-        this.#store.save();
-        throw error;
-      });
-      const commit = displayCommit(committed("已撤销，提交", done));
-      const task = { ...entry.task, revision: undefined, commit };
-      const record = (receipt: string) => changeReceipt(task.changes, receipt);
-      const offset = entry.reply.lastIndexOf(record(entry.task.commit));
-      const reply = offset < 0 ? entry.reply + "\n" + record(commit) :
-        entry.reply.slice(0, offset) + record(commit) + entry.reply.slice(offset + record(entry.task.commit).length);
-      updated = { ...entry, reply, task };
-      if (!this.#memory.preserve(updated, entry)) throw new StateError("笔记已撤销，原消息的记录尚未保存。");
-      if (live) { live.commit = commit; delete live.revision; }
-      const history = this.#store.value.history;
-      const backgroundPrompt = `（后台那件事结束了：${briefPrompt(task.prompt)}）`;
-      const oldTurns = history.filter(t => t.task === undefined && t.topic === entry.topic && matchesRecordedReply(t.reply, entry) &&
-        ((t.at === entry.at && t.prompt === entry.prompt) || (task.background && t.prompt === backgroundPrompt)));
-      const turn = history.find(t => t.task === id && matchesRecordedReply(t.reply, entry)) ?? (oldTurns.length === 1 ? oldTurns[0] : undefined);
-      if (turn) { turn.reply = reply; turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply); }
-    }
-    const at = pending[id];
-    if (at !== undefined) {
-      const receipt = { at, topic: entry.topic, entrance: "app" as const,
-        prompt: `（撤销了 #${id} 对 ${entry.task.changes.join("、")} 的改动）`, reply: updated.task.commit };
-      if (!this.#memory.keepUndo(receipt)) throw new StateError("笔记已撤销，撤销记录尚未保存。");
-      if (!this.#store.value.history.some(t => t.at === at && t.prompt === receipt.prompt && t.topic === receipt.topic)) this.#pushHistory(receipt);
-      delete pending[id];
-      this.#store.save();
-      this.#events.undone?.(updated);
-    }
+    // The receipt is the flag: once it says 已撤销, asking again answers with the same record.
+    if (displayCommit(entry.task.commit).startsWith("已撤销")) return entry;
+    const revision = changeRevision(entry.task);
+    if (!revision) throw new Error("这件事没有能撤销的改动");
+    const done = await this.#workspace.revert(revision, entry.task);
+    const commit = displayCommit(committed("已撤销，提交", done));
+    const task = { ...entry.task, revision: undefined, commit };
+    const record = (receipt: string) => changeReceipt(task.changes, receipt);
+    const offset = entry.reply.lastIndexOf(record(entry.task.commit));
+    const reply = offset < 0 ? entry.reply + "\n" + record(commit) :
+      entry.reply.slice(0, offset) + record(commit) + entry.reply.slice(offset + record(entry.task.commit).length);
+    const updated = { ...entry, reply, task };
+    if (!this.#memory.preserve(updated)) throw new StateError("笔记已撤销，原消息的记录尚未保存。");
+    if (live) { live.commit = commit; delete live.revision; }
+    const turn = this.#store.value.history.find(t => t.task === id && t.reply === entry.reply);
+    if (turn) turn.reply = reply;
+    this.#history({ at: Date.now(), topic: entry.topic, entrance: "app", prompt: `（撤销了 #${id} 对 ${task.changes.join("、")} 的改动）`, reply: commit });
+    this.#store.save();
+    this.#events.undone?.(updated);
     return updated;
   }
 
@@ -578,7 +511,7 @@ export class Agent {
     const older = this.#tasks.filter(task => task.topic === topic).slice(0, -maxRecent);
     const evicted = new Set<Task>();
     for (const task of older) {
-      if (task.pendingRevision || this.#running.has(task.id) || this.#undos.has(task.id) || task.status === "进行中" || task.status === "排队中") continue;
+      if (this.#running.has(task.id) || this.#undos.has(task.id) || !ended(task)) continue;
       if (isSilentScheduled(task) || (task.delivered && this.#memory.preserve(saidTask(task)))) evicted.add(task);
     }
     if (!evicted.size) return;
@@ -587,22 +520,9 @@ export class Agent {
   }
 
   async resume() {
-    for (const id of Object.keys(this.#store.value.pendingUndos ?? {})) {
-      try { await this.undo(Number(id)); }
-      catch (error) {
-        if (error instanceof StateError) throw error;
-        const task = this.#tasks.find(t => t.id === Number(id)) ?? this.#memory.task(Number(id));
-        delete this.#store.value.pendingUndos![Number(id)];
-        this.#history({ at: Date.now(), topic: task?.topic, prompt: `（重启后继续撤销 #${id}）`, reply: errorMessage(error) });
-      }
-    }
-    for (const task of this.#tasks.filter(task => task.pendingRevision)) {
-      await this.#end(task);
-      this.#events.changed(task);
-      this.#events.finished(task);
-    }
     for (const task of this.#tasks.filter(task => task.status === "进行中")) {
       task.background = true;
+      // A confirmed plugin action runs again: the plugin's own record says whether it already took effect.
       if (task.pluginReply && task.effects?.length) {
         this.#launch(task);
       } else if (!untouched(task) || task.attempts >= 3) {
@@ -677,16 +597,8 @@ export class Agent {
     const turnState: TurnEdits = {};
     try {
       if (task.pluginReply) {
-        const { plugin, args, receipt } = task.pluginReply;
-        if (task.effects?.length) {
-          // An interrupted submission may have reached its destination. Only read its receipt.
-          if (!receipt || !this.#plugins?.hasReceipt(plugin, receipt)) throw new Error("上次操作的结果还不确定，请先核对。");
-          await this.#invokePlugin(task, running, { plugin, action: receipt, args }, "receipt");
-          if (!running.presentations) throw new Error("上次操作的结果还不确定，请先核对。");
-        } else {
-          await this.#invokePlugin(task, running, task.pluginReply, "confirmed");
-          if (!running.presentations) throw new Error("这次操作没有返回结果。");
-        }
+        await this.#invokePlugin(task, running, task.pluginReply, true);
+        if (!running.presentations) throw new Error("这次操作没有返回结果。");
       } else {
         await this.#work(running, task, paths, turnState);
       }
@@ -700,23 +612,10 @@ export class Agent {
     if (this.#closing) return;
     if (running.again && task.status === "进行中" && untouched(task)) return this.#launch(task, true);
     if (task.status !== "已停止" && (running.presentations || task.pluginReply)) {
-      // Each version becomes answerable only when its own text is published. A stale version
-      // contributes its explanation instead of a preview whose contents are no longer current.
-      const parts: string[] = [];
+      // Only a lone, successful proposal can be answered with a bare yes or no.
       const presentations = task.pluginReply && failure ? [] : running.presentations ?? [];
-      for (const part of presentations) {
-        try {
-          const version = part.onPresent?.();
-          if (version && presentations.length === 1 && !failure) task.proposalVersion = version;
-          parts.push(part.text);
-        } catch (error) {
-          if (error instanceof StateError) throw error;
-          status = "未完成";
-          parts.push(errorMessage(error));
-        }
-      }
-      if (failure) parts.push(failure);
-      const text = parts.join("\n\n");
+      if (presentations.length === 1 && !failure && presentations[0]!.version) task.proposalVersion = presentations[0]!.version;
+      const text = [...presentations.map(part => part.text), ...failure ? [failure] : []].join("\n\n");
       task.presented = true;
       this.#events.text(task, (task.result ? "\n\n" : "") + text);
       task.result = text;
@@ -726,6 +625,7 @@ export class Agent {
       if (task.result && !task.presented) task.result = sanitizeReply(task.result);
     }
     task.status = status;
+    if (!isSilentScheduled(task)) this.#supersede(task);
     task.sources = [...paths];
     task.took = Math.round(performance.now() - started);
     // The answer is out, so the conversation is free: committing and pushing the notes took 19 s on 2026-12-02 and showed
@@ -765,19 +665,12 @@ export class Agent {
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
   async #end(task: Task, { baselineDirty, beforeSchedule, observed }: TurnEdits = {}) {
-    if (!baselineDirty) {
-      const unconfirmed = task.changes.filter(path => task.noteWrites?.[path] === "");
-      if (unconfirmed.length) {
-        task.events.push(`写入中断，未能核实 ${unconfirmed.join("、")} 的最后版本，请检查原文。`);
-        if (unconfirmed.length === task.changes.length) task.commit = "未提交：写入时中断";
-      }
-    }
     if (baselineDirty && beforeSchedule) {
       const excluded = new Set(baselineDirty);
       for (const [id, running] of this.#running) {
         if (id !== task.id) for (const path of running.writing ?? []) excluded.add(path);
       }
-      const reconciled = await this.#workspace.reconcile(excluded, beforeSchedule, task.changes, task, observed).catch(error => {
+      const reconciled = await this.#workspace.reconcile(excluded, beforeSchedule, task.changes, observed).catch(error => {
         task.commit = "未提交：没能核对这次笔记改动，请检查原文。";
         console.error("Dou could not reconcile its note changes:", errorMessage(error));
       });
@@ -793,60 +686,31 @@ export class Agent {
       }
     }
     if (task.changes.length && !task.commit) {
-      const recovering = Boolean(task.pendingRevision);
-      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt, task, (revision, paths) => {
-        task.pendingRevision = revision;
-        task.originalPaths = paths;
-        this.#store.save();
-      }).then(done => {
+      task.commit = await this.#workspace.commit(task.changes, taskCommitSubject(task), task.prompt).then(done => {
         if (!done) return "没有改动需要提交";
-        task.originalPaths = done.originalPaths;
         task.revision = done.revision;
         return committed("已提交", done);
-      }, error => {
-        if (error instanceof StateError) throw error;
-        if (recovering) {
-          task.status = "未完成";
-          task.result = "笔记写过一次。重启后没能确认这次提交，请核对现有笔记。";
-        }
-        return "未提交：" + errorMessage(error);
-      });
-      delete task.pendingRevision;
+      }, error => "未提交：" + errorMessage(error));
     }
     this.#remember(task);
   }
 
-  async #invokePlugin(task: Task, run: Running, call: PluginReply, mode?: "confirmed" | "receipt") {
+  async #invokePlugin(task: Task, run: Running, call: PluginReply, confirmed = false) {
     if (!this.#plugins) throw new Error("插件没有开启");
     const { signal } = run.controller;
     signal.throwIfAborted();
     const { plugin, action, args } = call;
-    if (mode) this.#trace.write({ task: task.id, kind: "plugin", plugin, action });
+    if (confirmed) this.#trace.write({ task: task.id, kind: "plugin", plugin, action });
     const subject = [args.account, args.query, args.id ?? args["draft-id"]]
       .filter(v => typeof v === "string" && v).join(" ").slice(0, 80);
-    const step: Step = { name: `${plugin}.${action}`, subject };
-    task.steps.push(step);
-    this.#events.step(task, step);
-    this.#events.changed(task);
+    this.#step(task, { name: `${plugin}.${action}`, subject });
     return this.#plugins.invoke(plugin, action, args, {
-      taskId: task.id, topic: task.topic, signal, ...mode === "confirmed" ? { confirmedReply: true as const } : {},
-      requestedAt: part => {
-        const inputs = [{ at: task.at, offset: 0 }, ...task.additions ?? []];
-        if (part === undefined && inputs.length === 1) return task.at;
-        const index = /^[1-9]\d*$/u.test(String(part)) ? Number(part) - 1 : -1;
-        if (Number.isInteger(index) && inputs[index]) return inputs[index].at;
-        const numbered = inputs.map(({ offset }, i) => {
-          const next = inputs[i + 1];
-          return `${i + 1}. ${task.prompt.slice(offset, next ? next.offset - 1 : undefined)}`;
-        });
-        throw new Error("请用 --request-part 指定用户明确提出这项操作的那条消息。\n" + numbered.join("\n"));
-      },
-      present: (text, onPresent) => {
-        (run.presentations ??= []).push({ text, onPresent });
+      taskId: task.id, topic: task.topic, signal, ...confirmed ? { confirmedReply: true as const } : {},
+      present: (text, version) => {
+        (run.presentations ??= []).push({ text, version });
       },
       recordSideEffect: summary => {
         signal.throwIfAborted();
-        if (mode === "receipt") throw new Error("核对上次操作的结果时不能再次提交。");
         (task.effects ??= []).push(summary);
         this.#store.save();
       },
@@ -873,32 +737,21 @@ export class Agent {
       };
     });
 
-    const originalKey = task.originals ?? randomUUID();
     const refused = new Map<string, string>();
-    const sdkWrites = new Set<string>();
-    const beforeFileWrite: NonNullable<HarnessCallbacks["beforeFileWrite"]> = async (path, original, change) => {
+    const beforeFileWrite: NonNullable<HarnessCallbacks["beforeFileWrite"]> = async (path, content) => {
       signal.throwIfAborted();
-      if (!isWorkspaceNotePath(path)) return () => { observed?.add(path); };
-      const writes = task.noteWrites ??= {};
-      writes[path] ??= "";
+      if (!isWorkspaceNotePath(path)) return void observed?.add(path);
+      const writing = run.writing ??= new Set();
+      const first = !writing.has(path);
       try {
         for (const other of this.#running.values()) {
           if (other !== run && other.writing?.has(path)) throw new Error("另一件事正在改这篇笔记，请等它完成再改。");
         }
-        (run.writing ??= new Set()).add(path);
-        const previous = writes[path] || undefined;
-        const prepared = await this.#workspace.beforeNoteWrite(originalKey, path, original, change, previous, !!previous && !sdkWrites.has(path));
+        writing.add(path);
+        await this.#workspace.beforeNoteWrite(path, content);
         signal.throwIfAborted();
-        if (!prepared) { delete writes[path]; return; }
-        task.originals = originalKey;
-        return () => {
-          sdkWrites.add(path);
-          writes[path] = prepared.postimage;
-          if (prepared.saved && !task.originalPaths?.includes(path)) (task.originalPaths ??= []).push(path);
-          this.#store.save();
-        };
       } catch (error) {
-        if (!writes[path]) run.writing?.delete(path);
+        if (first) writing.delete(path);
         refused.set(path, errorMessage(error));
         throw error;
       }
@@ -907,7 +760,7 @@ export class Agent {
       refused.delete(path);
       if (!task.changes.includes(path)) task.changes.push(path);
     };
-    const onlyRefused = () => refused.size > 0 && !task.changes.some(p => task.noteWrites?.[p] !== "") && !task.effects?.length && !run.presentations;
+    const onlyRefused = () => refused.size > 0 && !task.changes.length && !task.effects?.length && !run.presentations;
 
     const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
     const running = others.length ? "（Still running in the background, as data: " +
@@ -954,35 +807,21 @@ export class Agent {
           this.#events.changed(task);
           result = citation;
         } else if (action === "recall") {
-          const subject = [args.words, args.day, args.filesOn].filter(v => typeof v === "string" && v).join(" ");
-          const step: Step = { name: "recall", subject };
-          task.steps.push(step);
-          this.#events.step(task, step);
-          this.#events.changed(task);
-          result = this.#memory.recall(args, finishedTurns(this.#tasks));
+          this.#step(task, { name: "recall", subject: [args.words, args.day, args.filesOn].filter(v => typeof v === "string" && v).join(" ") });
+          result = this.#memory.recall(args);
         } else if (action === "digest") {
           const page = this.#memory.digest(args.day, args.after);
-          const step: Step = { name: "recall", subject: `digest ${page.day}` };
-          task.steps.push(step);
-          this.#events.step(task, step);
-          this.#events.changed(task);
+          this.#step(task, { name: "recall", subject: `digest ${page.day}` });
           result = page;
         } else if (action === "stop") {
           const res = this.#stopFor(task, args.id);
-          const step: Step = { name: "stop", subject: res.request };
-          task.steps.push(step);
-          this.#events.step(task, step);
-          this.#events.changed(task);
+          this.#step(task, { name: "stop", subject: res.request });
           result = res;
         } else if (action === "schedule") {
           result = await this.#workspace.scheduleSummary();
         } else if (action === "keep") {
           const unfinished = this.#tasks.filter(other => other !== task && other.status === "进行中").flatMap(other => other.changes);
-          const { entries, kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
-          if (kept.length) {
-            task.originals ??= originalKey;
-            task.noteWrites = { ...task.noteWrites, ...entries };
-          }
+          const { kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
           task.changes.push(...kept.filter(path => !task.changes.includes(path)));
           this.#store.save();
           result = { kept, left, committed: "when this task ends" };
@@ -992,10 +831,7 @@ export class Agent {
           if (!harnessId || !brief) throw new Error("delegate requires --harness <id> and --brief <text>");
           const worker = this.#harnesses.get(harnessId);
           const workerCwd = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : this.#workspace.root;
-          const startStep: Step = { name: "delegate", subject: `${worker.id}: ${brief.slice(0, 60)}` };
-          task.steps.push(startStep);
-          this.#events.step(task, startStep);
-          this.#events.changed(task);
+          this.#step(task, { name: "delegate", subject: `${worker.id}: ${brief.slice(0, 60)}` });
           const workerResult = await worker.run(signal, {
             system: `You are an isolated worker delegated by Dou. Complete the brief cleanly and return a concise, verified result in the user's language.`,
             history: [],
@@ -1004,12 +840,7 @@ export class Agent {
             env: { DOU_BRIDGE_SOCK: this.#bridge.socketPath, DOU_TASK_TOKEN: token, PATH: this.#binDir },
           }, {
             beforeFileWrite: workerCwd === this.#workspace.root ? beforeFileWrite : undefined,
-            onStep: step => {
-              const forwarded: Step = { name: step.name, subject: `[${worker.id}] ${step.subject}` };
-              task.steps.push(forwarded);
-              this.#events.step(task, forwarded);
-              this.#events.changed(task);
-            },
+            onStep: step => this.#step(task, { name: step.name, subject: `[${worker.id}] ${step.subject}` }),
             onLink: link => {
               if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);
             },
@@ -1066,11 +897,7 @@ export class Agent {
           task.result += delta;
           if (delta) this.#events.text(task, delta);
         },
-        onStep: step => {
-          task.steps.push(step);
-          this.#events.step(task, step);
-          this.#events.changed(task);
-        },
+        onStep: step => this.#step(task, step),
         // Waiting for the network is not working: the task stays where it is, so what Max says meanwhile still joins it or
         // waits its turn, and the time to the background starts over when the model answers.
         onWaiting: reason => {
@@ -1119,6 +946,12 @@ export class Agent {
     }
   }
 
+  #step(task: Task, step: Step) {
+    task.steps.push(step);
+    this.#events.step(task, step);
+    this.#events.changed(task);
+  }
+
   #stopFor(asking: Task, id: unknown) {
     const target = this.#tasks.find(task => task.id === id && task !== asking && task.background && task.status === "进行中");
     if (!target || !this.stop(target.id)) throw new Error(`#${String(id)} is not something running in the background`);
@@ -1141,7 +974,6 @@ export class Agent {
     const history = this.#store.value.history;
     if (turn && (!turn.reply || (turn.reply === moving && history.at(-1) === turn))) {
       turn.reply = reply;
-      turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(reply);
       this.#trim(turn.topic ?? "");
     } else if (turn) {
       this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id });
@@ -1156,19 +988,18 @@ export class Agent {
     return this.#store.value.history.findLast(turn => turn.task === task.id);
   }
 
-  #pushHistory(turn: Omit<Turn, "size">) {
-    this.#store.value.history.push({ ...turn, size: Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply) });
+  #pushHistory(turn: Turn) {
+    this.#store.value.history.push(turn);
     this.#trim(turn.topic ?? "");
   }
 
-  #history(turn: Omit<Turn, "size">) {
+  #history(turn: Turn) {
     if (turn.reply) this.#memory.keep({ at: turn.at!, prompt: turn.prompt, reply: turn.reply, topic: turn.topic, notice: turn.notice, entrance: turn.entrance });
     this.#pushHistory(turn);
   }
 
   #markMoving(turn: Turn) {
     turn.reply = moving;
-    turn.size = Buffer.byteLength(turn.prompt) + Buffer.byteLength(moving);
     this.#trim(turn.topic ?? "");
   }
 
@@ -1183,12 +1014,11 @@ export class Agent {
     this.#store.save();
   }
 
-  async #content(text: string, message: Pictures & { prompt: string; origin?: string; entrance?: Said["entrance"] }, include?: (name: string) => boolean): Promise<string | Part[]> {
-    const images = message.images ?? [];
+  // A picture of an earlier turn that is not attached again keeps its number, so "the second one" still means that one.
+  async #content(text: string, { images = [], quote }: Pictures, include?: (name: string) => boolean): Promise<string | Part[]> {
     if (!images.length) return text;
-    const quotes = replyQuotes(message).filter(({ quote }) => quote.images > 0);
-    const uncertain = (message.entrance === "feishu" || entrance(message) === "feishu") && unmarkedPhotoQuote(message);
-    if (!quotes.length && !uncertain && include && !images.some(include)) return `${text}\n（原消息的 ${images.length} 张图本轮均未附上）`;
+    const quoted = quote?.images ?? 0;
+    if (!quoted && include && !images.some(include)) return `${text}\n（原消息的 ${images.length} 张图本轮均未附上）`;
     const slots = await Promise.all(images.map(async (name, index) => {
       if (include) {
         if (!include(name)) return { note: "本轮未附上" };
@@ -1198,14 +1028,12 @@ export class Agent {
       try { return { url: await this.#images.url(name) }; }
       catch { return { note: "无法读取" }; }
     }));
-    const needsPositions = slots.some(slot => slot.note);
+    const labelled = quoted > 0 || slots.some(slot => slot.note);
     const parts: Part[] = [{ type: "text", text }];
     for (const [index, slot] of slots.entries()) {
-      if (needsPositions || quotes.length || uncertain) {
-        const parent = quotes.find(({ quote, start }) => start <= index && index < start + quote.images);
-        const source = parent ? `第 ${parent.part} 条输入引用的${parent.quote.from === "dou" ? "Dou" : "用户"}消息`
-          : uncertain || message.additions?.some(input => input.imageOffset === undefined) ? "来源未记录" : "本次新发";
-        parts.push({ type: "text", text: `（原消息第 ${index + 1} 张图${quotes.length || uncertain ? "，" + source + "，" : ""}${slot.note ?? "如下"}）` });
+      if (labelled) {
+        const label = [`原消息第 ${index + 1} 张图`, index < quoted && `引用的${quote!.from === "dou" ? "Dou" : "用户"}消息里的`, slot.note ?? "如下"];
+        parts.push({ type: "text", text: `（${label.filter(Boolean).join("，")}）` });
       }
       if (slot.url) parts.push({ type: "image_url", image_url: { url: slot.url } });
     }

@@ -1,14 +1,12 @@
 import { lstat, unlink } from "node:fs/promises";
-import { closeSync, constants, openSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import type { Socket } from "node:net";
 import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, entrance, finishedTurns, isSilentScheduled, replyQuotes, unmarkedPhotoQuote } from "./agent.ts";
-import type { OwnerReply, Quote, Task } from "./agent.ts";
+import { Agent, ended, entrance, isSilentScheduled } from "./agent.ts";
+import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
@@ -27,7 +25,7 @@ import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
 import { changeRevision, dayOf, displayCommit, matchesHistory, Memory } from "./memory.ts";
-import type { OriginReceipt, Said, SavedTurn } from "./memory.ts";
+import type { Said, SavedTurn } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
 
@@ -52,12 +50,9 @@ function answer(task: Task) {
   return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
 
-const ended = (task: Task) => !task.pendingRevision && task.status !== "进行中" && task.status !== "排队中";
 // Retry is available only when the original words describe the whole task and it had no effects.
 const retryable = (task: Task) => task.status === "未完成" && !task.pluginReply && !task.changes.length && !task.effects?.length &&
   !task.images?.length && !task.files?.length && !task.quote && entrance(task) !== "schedule";
-const presented = (task?: Task) => task?.presented &&
-  (task.status === "已完成" || (task.pluginReply && task.status === "未完成")) ? { text: task.result, version: task.proposalVersion } : undefined;
 // Whether a task answers this Feishu message: the one it began with, or one said before Dou had done anything.
 const answers = (task: Task, id: string) => task.origin === id || Boolean(task.joined?.includes(id));
 
@@ -82,73 +77,34 @@ const linked = (task: Task, markdown = false) => {
     `[${new URL(url).hostname.replace(/^www\./u, "")}](${url.replace(/[()]/gu, encodeURIComponent)})`).join(" · ") : "";
 };
 
-// Older apps identify source cards by path and line. Give them one card for each
-// line and let newer clients display every verified excerpt in its original order.
-function appCitations(saved: Task["citations"], at: number, revision?: string) {
-  const excerpts = saved.map(c => {
-    if (!c.source) return { ...c, source: revision ? ":" + revision : "t" + at };
-    if (revision && c.source.includes("::")) return { ...c, source: c.source.replace("::", ":" + revision + ":") };
-    return c;
-  });
-  const citations = excerpts.filter((excerpt, i) =>
-    excerpts.findIndex(other => other.path === excerpt.path && other.line === excerpt.line) === i);
-  return citations.length === excerpts.length ? { citations } : { citations, sourceExcerpts: excerpts };
-}
-
-// One entry of the conversation as the apps show it (docs/apps.md).
+// One entry of the conversation as the apps show it (docs/apps.md). A presented text is shown as written, not as Markdown.
 const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
   .map(({ name, size }) => ({ name, size }));
+const blank = { task: null, prompt: "", status: "已完成", verbatim: false, topic: null, steps: [], citations: [], changes: [], commit: "",
+  background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: [], quote: null };
 
-function appPictures(message: Pick<Task, "images" | "quote" | "additions" | "prompt" | "words"> | undefined, fromFeishu: boolean) {
-  const images = message?.images ?? [];
-  const caption = fromFeishu && message && unmarkedPhotoQuote(message)
-    ? { words: [message.words ?? message.prompt, "（这条旧记录没有逐张标明照片来源。）"].filter(Boolean).join("\n") } : {};
-  const quotes = message?.additions?.some(input => input.quote) ? replyQuotes(message) : [];
-  const [first] = quotes;
-  if (!first) return { images, quote: message?.quote ?? null, ...caption };
-  // Released clients skip the leading pictures of the displayed quote to show the owner's thumbnails.
-  const own = images.filter((_, i) => !quotes.some(({ start, quote }) => start <= i && i < start + quote.images));
-  return { quote: first.quote, images: [...images.slice(first.start, first.start + first.quote.images), ...own], ...caption };
-}
-
-// Older apps always render text as Markdown. A fence longer than any in the
-// proposal keeps even a literal code sample inside the preview on those apps.
-function appText(text: string, presented?: boolean): { text: string; verbatim?: string } {
-  if (!presented) return { text };
-  let length = 3;
-  for (const match of text.matchAll(/`{3,}/gu)) length = Math.max(length, match[0].length + 1);
-  const fence = "`".repeat(length);
-  return { text: `${fence}\n${text}\n${fence}`, verbatim: text };
-}
-
+// Older tasks recorded a message of only pictures or files by its stand-in alone, with no words of Max’s.
+const onlyAttachments = /^(?:（发了[^）\n]*）\n?)+$/u;
+// A task, live or as memory keeps it.
+const taskFields = (task: Task | SavedTurn["task"]) => ({
+  task: task.id, prompt: task.prompt, words: task.words ?? (onlyAttachments.test(task.prompt) ? "" : undefined), status: task.status, text: "result" in task ? task.result : task.text,
+  verbatim: Boolean(task.presented), citations: task.citations, changes: task.changes, commit: displayCommit(task.commit),
+  background: task.background, undoable: Boolean(changeRevision(task)), images: task.images ?? [], quote: task.quote ?? null,
+  files: appFiles(task.files), links: task.links ?? [],
+});
 const item = (task: Task) => ({
-  id: "t" + task.id, task: task.id, kind: "task", at: task.at, prompt: task.prompt, words: task.words, status: task.status, ...appText(task.result, task.presented),
-  entrance: entrance(task),
-  topic: task.topic ?? null,
-  steps: task.steps, ...appCitations(task.citations, task.at, changeRevision(task)), changes: task.changes, commit: displayCommit(task.commit), background: task.background,
-  events: task.waiting ? [...task.events, task.waiting] : task.events, undoable: Boolean(changeRevision(task)), took: task.took ?? null, ...appPictures(task, entrance(task) === "feishu"),
-  files: appFiles(task.files),
-  links: task.links ?? [],
-  retryable: retryable(task),
+  ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,
+  steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, took: task.took ?? null, retryable: retryable(task),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
-  id: key, task: null, kind: "notice", at, prompt: "", status: "已完成", ...appText(text), entrance, topic: topic ?? null,
-  steps: [], citations: [], changes: [], commit: "", background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [],
-  links: [], quote: null,
+  ...blank, id: key, kind: "notice", at, text, entrance, topic: topic ?? null,
 });
-const archivedItem = (entry: Said & { id: string }) => {
-  const task = entry.task;
-  const entrance = entry.entrance;
-  const kind = entry.notice ? "notice" : "task";
-  return {
-    id: entry.notice ?? entry.id, task: task?.id ?? null, kind, at: entry.at, prompt: kind === "notice" ? "" : task?.prompt ?? entry.prompt,
-    words: task?.words, status: task?.status ?? "已完成", ...appText(task?.text ?? entry.reply, task?.presented),
-    // The original v1 clients require a four-value enum. Current releases show no place for app.
-    entrance: entrance ?? "app", ...(!entrance && { entranceKnown: false }), topic: entry.topic ?? null,
-    steps: [], ...appCitations(task?.citations ?? entry.citations ?? [], entry.at, task && changeRevision(task)), changes: task?.changes ?? [], commit: displayCommit(task?.commit ?? ""), background: task?.background ?? false,
-    events: [], undoable: Boolean(task && changeRevision(task)), retryable: false, took: null, ...appPictures(task, entrance === "feishu"), files: appFiles(task?.files), links: task?.links ?? [],
-  };
-};
+// Exchanges remembered before they recorded their entrance have none.
+const archivedItem = (entry: Said & { id: string }) => ({
+  ...blank, id: entry.notice ?? entry.id, kind: entry.notice ? "notice" : "task", at: entry.at, prompt: entry.notice ? "" : entry.prompt,
+  text: entry.reply, entrance: entry.entrance ?? null, topic: entry.topic ?? null, citations: entry.citations ?? [],
+  ...entry.task && taskFields(entry.task),
+});
 
 function taskList(list: readonly Task[]) {
   return list.map(task => {
@@ -176,25 +132,6 @@ const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${spa
 const scheduledPrompt = (job: Job, due: number, now: number, test = false) =>
   `定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : late(now - due)}）：${jobText(job, due)}`;
 
-// Old transcripts have no entrance. Only a separate notice or job run can identify them.
-function originReceipts(state: State, jobs: Job[]) {
-  const receipts: OriginReceipt[] = [];
-  for (const notice of state.notices) {
-    const origin = notice.entrance ?? "schedule";
-    receipts.push({ at: notice.at, origin: { notice: notice.key, entrance: origin }, matches: row => row.reply === notice.text &&
-      row.topic === notice.topic && (origin === "app" ? row.prompt === appScheduleEdit :
-        row.prompt === selfCheck || /^（定时任务(?:到点|试跑)：[^\n]+）$/u.test(row.prompt)) });
-  }
-  for (const job of jobsByKey(jobs).values()) {
-    if (job.action !== "做") continue;
-    for (const run of state.schedule[job.key]?.runs ?? []) {
-      const prompt = scheduledPrompt(job, run.due, run.at, run.test);
-      receipts.push({ at: run.at, origin: { entrance: "schedule" }, matches: row => !row.topic && row.prompt === prompt });
-    }
-  }
-  return receipts;
-}
-
 // The first line with a given key owns its timing and pause state.
 function jobsByKey(jobs: readonly Job[]) {
   const byKey = new Map<string, Job>();
@@ -202,22 +139,20 @@ function jobsByKey(jobs: readonly Job[]) {
   return byKey;
 }
 
-
-export async function prepareWorkspace(folder: string, name?: string, email?: string, root?: Location["root"]) {
-  const workspace = await Workspace.open(folder, root);
+export async function prepareWorkspace(folder: string, name?: string, email?: string) {
+  const workspace = await Workspace.open(folder);
   await workspace.prepareHistory(name, email);
 }
 
 export async function serve(location: Location) {
-  const workspace = await Workspace.open(location.workspace, location.root);
+  const workspace = await Workspace.open(location.workspace);
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
   const preferred = (process.env.DOU_HARNESS ?? "dou-sdk").trim();
-  let providerKey = process.env.DOU_API_KEY ?? "";
   const harnesses = new HarnessRegistry(createDouSdk({
     baseUrl: process.env.DOU_BASE_URL,
     model: process.env.DOU_MODEL,
-    apiKey: process.env.DOU_KEY_UPDATES === "1" ? () => providerKey : providerKey,
+    apiKey: process.env.DOU_API_KEY,
     protectedFiles: ["agents.md", "claude.md"],
     skillDirs: [
       join(homedir(), ".agents/skills"),
@@ -229,50 +164,36 @@ export async function serve(location: Location) {
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
   const store = openState(location.state, location.original);
-  const pastJobs = Object.values(store.value.schedule).some(record => record.runs?.length)
-    ? await workspace.schedule().then(s => s.jobs, () => []) : [];
   let feishu: Feishu | undefined;
-  // A new reminder can fall due before the next tick. Record when Dou first sees it, and when its pause state changes.
+  // A new reminder can fall due before the next tick: it counts from when the Dou that fires jobs first sees it.
   workspace.onScheduleObserved = jobs => {
-    const now = Date.now();
-    let changed = false;
-    for (const job of jobsByKey(jobs).values()) {
-      const record = store.value.schedule[job.key];
-      if (record ? job.paused === Boolean(record.paused) : !feishu) continue;
-      store.value.schedule[job.key] = { ...record, checked: now, paused: job.paused };
-      changed = true;
-    }
-    if (changed) store.save();
+    if (!feishu) return;
+    const fresh = [...jobsByKey(jobs).keys()].filter(key => !store.value.schedule[key]);
+    for (const key of fresh) store.value.schedule[key] = { checked: Date.now() };
+    if (fresh.length) store.save();
   };
   const trace = new Trace(location.state);
-  // Tasks from before tasks recorded when they arrived take the time their trace started, while the trace is kept.
-  for (const task of store.value.tasks) if (!task.at) task.at = Date.parse(trace.read(task.id)[0]?.time ?? "") || 0;
   const images = new Images(location.state, join(homedir(), ".cache/dou/inbox"));
   const memory = new Memory(location.state);
-  await memory.recoverSourceCards(trace, store.value.tasks).catch(error => console.error("Could not recover older source cards:", error));
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
     stateDir: location.state,
     hasTopic: id => store.value.topics.some(topic => topic.id === id),
+    notify: (topic, key, text) => {
+      if (store.value.notices.some(notice => notice.key === key) || store.value.outbox.some(item => item.key === key)) return;
+      // No entrance: a plugin is not the schedule, and the apps label the notice by nothing but its text.
+      notify(key, text, "（插件提醒）", null, topic);
+      store.save();
+      flush();
+    },
   });
   plugins.register(mailPlugin);
   await plugins.start();
-  const clients = new Map<Socket, Task | undefined>();
-  // During note finalization a task already has its final status. Offer it only after finished().
-  const terminalResults = new Map(store.value.tasks.filter(task => !task.origin && !task.delivered && ended(task)).map(task => [task.id, task]));
+  const clients = new Set<Socket>();
   // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
   let midLine = false;
-  const broadcast = (event: Event, shown?: Task, finished?: Task) => {
+  const broadcast = (event: Event) => {
     if (event.type === "text") midLine = !event.text.endsWith("\n");
-    if ("text" in event) {
-      if (shown?.presented) event.presentation = shown.id;
-      if (finished && !finished.origin) event.receipt = finished.id;
-    }
-    for (const client of clients.keys()) {
-      write(client, event);
-      // A result waits in the CLI until idle. Older terminals cannot attest which one they displayed.
-      if (event.type === "result") clients.set(client, undefined);
-      else if (event.type === "text" && event.text.trim()) clients.set(client, shown);
-    }
+    for (const client of clients) write(client, event);
   };
   const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
@@ -283,7 +204,7 @@ export async function serve(location: Location) {
   };
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
-      if (!task.background) broadcast({ type: "text", text }, task.presented ? task : undefined);
+      if (!task.background) broadcast({ type: "text", text });
       // The very next item carries a complete literal presentation. A raw delta
       // would briefly show a different recipient before that item arrived.
       if (!task.presented && !isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
@@ -315,18 +236,16 @@ export async function serve(location: Location) {
       idle();
     },
     finished: task => {
-      if (!task.origin) terminalResults.set(task.id, task);
-      if (task.background) broadcast({ type: "result", text: taskResult(task) }, task, task);
-      else broadcast({ type: "text", text: replyEnd(task) }, undefined, task);
+      if (task.background) broadcast({ type: "result", text: taskResult(task) });
+      else broadcast({ type: "text", text: replyEnd(task) });
       if (task.changes.includes(scheduleNote)) publishSchedule();
       if (task.origin === app) agent.deliver([task]);
       else if (task.origin) answerAll();
+      else if (clients.size) agent.deliver([task]);
       idle();
       void check();
     },
   }, fail, plugins);
-  try { memory.identifyOrigins(originReceipts(store.value, pastJobs)); }
-  catch (error) { console.error("Could not identify older conversation entrances:", error); }
 
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
@@ -351,7 +270,7 @@ export async function serve(location: Location) {
       const key = "r-" + task.origin;
       const silent = isSilentScheduled(task);
       (task.status === "已停止" || silent ? Promise.resolve()
-        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented, task.proposalVersion))
+        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented))
         .then(refused => {
           agent.deliver([task]);
           for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
@@ -386,13 +305,13 @@ export async function serve(location: Location) {
       }).catch(fail).finally(() => flushing.delete(item.key));
     }
   };
-  // A scheduled message is recorded for sending and kept for the apps' view of the conversation; a change made to the
-  // schedule from an app is only kept.
-  const notify = (key: string, text: string, prompt?: string, entrance?: "app") => {
-    const notice = { key, at: Date.now(), text, ...entrance ? { entrance } : {} };
+  // A scheduled message, or one a plugin says in a channel, is recorded for sending and kept for the apps' view of the
+  // conversation; a change made to the schedule from an app is only kept.
+  const notify = (key: string, text: string, prompt?: string, entrance?: "app" | null, topic?: string) => {
+    const notice = { key, at: Date.now(), text, ...entrance !== undefined ? { entrance } : {}, ...topic ? { topic } : {} };
     if (!entrance && !feishuOff) store.value.outbox.push({ key, text });
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
-    if (prompt) agent.recordNotice(prompt, notice);
+    agent.recordNotice(notice, prompt);
     apps?.publish("item", noticeItem(notice));
   };
   // What Dou finds wrong on its own is said where its scheduled messages go, on Feishu and in the apps, and kept in the
@@ -486,7 +405,7 @@ export async function serve(location: Location) {
       const missed: { job: Job; due: number }[] = [];
       let since = now;
       for (const job of current.values()) {
-        const record = records[job.key] ??= { checked: now, paused: job.paused };
+        const record = records[job.key] ??= { checked: now };
         const due = job.paused ? undefined : latest(job, record.checked, now);
         if (due === undefined) {
           record.checked = now;
@@ -546,7 +465,7 @@ export async function serve(location: Location) {
     store.value.feishu = message.id;
     store.save();
   };
-  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, offline, ownerReplyAt, previousReply }: Message) => {
+  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, offline, owner }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -560,11 +479,8 @@ export async function serve(location: Location) {
       const savedPictures = await Promise.all(pictures.map(bytes => images.save(bytes)));
       const savedFiles = await Promise.all(files.map(async file => ({ ...await images.saveFile(file.name, file.data), source: file.source })));
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
-      const when = offline && said && `（这条是 ${new Date(said).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai" })} 发的，Dou 那时不在线）`;
-      const ownerReply = ownerReplyAt === undefined ? undefined : {
-        text: text.trim(), at: ownerReplyAt, previous: previousReply,
-      };
-      command([text.trim(), when].filter(Boolean).join("\n\n"), reply, ownerReply, id, savedPictures, quote, savedFiles, said);
+      const away = offline && said && `（这条是 ${when(said)} 发的，Dou 那时不在线）`;
+      command([text.trim(), away].filter(Boolean).join("\n\n"), reply, Boolean(owner && !offline), id, savedPictures, quote, savedFiles, said);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -573,17 +489,15 @@ export async function serve(location: Location) {
   let fatal: unknown;
   let closing = false;
   const server = createServer(socket => {
-    clients.set(socket, undefined);
+    clients.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => clients.delete(socket));
     // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
     const list = agent.list();
     const current = agent.current;
+    const unseen = list.filter(task => !task.delivered && !task.origin && ended(task));
     write(socket, { type: "snapshot", text: taskList(list.filter(task => !ended(task))) });
-    for (const task of terminalResults.values()) {
-      write(socket, { type: "snapshot", text: taskResult(task), receipt: task.id, presentation: task.presented ? task.id : undefined });
-      clients.set(socket, task);
-    }
+    for (const task of unseen) write(socket, { type: "snapshot", text: taskResult(task) });
     // A state file that cannot be saved stops the service; any other error is the client's to see.
     const guard = (work: () => void) => {
       try {
@@ -594,43 +508,30 @@ export async function serve(location: Location) {
         if (!agent.busy) write(socket, { type: "idle" });
       }
     };
+    guard(() => agent.deliver(unseen));
     if (current) {
-      clients.set(socket, current.presented ? current : undefined);
       write(socket, { type: "busy", id: current.id });
-      write(socket, { type: "text", text: `Dou #${current.id} › ${current.result}`, presentation: current.presented ? current.id : undefined });
+      write(socket, { type: "text", text: `Dou #${current.id} › ${current.result}` });
     } else if (!agent.busy) write(socket, { type: "idle" });
     receive(socket, data => {
       const input = data as Command | null;
       if (!input || typeof input !== "object") return socket.destroy();
-      if ("received" in input) {
-        const task = terminalResults.get(input.received);
-        if (task) guard(() => {
-          agent.deliver([task]);
-          terminalResults.delete(task.id);
-        });
-        return;
-      }
       if ("interrupt" in input) {
         if (!Number.isSafeInteger(input.interrupt)) return socket.destroy();
         return guard(() => agent.interrupt(input.interrupt));
       }
       if (typeof input.line !== "string") return socket.destroy();
-      const last = clients.get(socket);
-      const seen = typeof input.after === "number" ? (last?.id === input.after ? last : agent.list().find(task => task.id === input.after)) : undefined;
-      const previous = presented(seen) ?? (typeof input.after === "number" ? { text: "", earlier: true } : undefined);
-      const legacy = input.after === undefined ? { preview: presented(last)?.text } : undefined;
-      clients.set(socket, undefined);
       guard(() => command(input.line.trim(), text => {
         write(socket, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
         if (!agent.busy) write(socket, { type: "idle" });
-      }, { text: input.line.trim(), at: Date.now(), previous, legacy }));
+      }, true));
     });
   });
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
-  function command(line: string, reply: (text: string) => void, ownerReply?: OwnerReply, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [], at?: number) {
-    const task = agent.send(line, origin, pictures, quote, undefined, files, ownerReply, at);
+  function command(line: string, reply: (text: string) => void, owner: boolean, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [], at?: number) {
+    const task = agent.send(line, origin, pictures, quote, undefined, files, owner, at);
     // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
     if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
   }
@@ -644,7 +545,7 @@ export async function serve(location: Location) {
   const shutdown = () => {
     if (closing) return;
     closing = true;
-    for (const client of clients.keys()) client.destroy();
+    for (const client of clients) client.destroy();
     server.close();
     clearInterval(retry);
     feishu?.close();
@@ -672,27 +573,6 @@ export async function serve(location: Location) {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   process.stdin.once("end", shutdown);
-  // Only the primary's supervisor holds the writing end of this anonymous pipe.
-  // Terminal and paired clients never exchange credentials.
-  const updates = process.env.DOU_KEY_UPDATES === "1" ? createInterface({ input: process.stdin }) : undefined;
-  if (updates) {
-    const acknowledge = (revision: unknown) => {
-      if (typeof revision === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(revision)) {
-        const fd = openSync(join(location.state, "key-applied"),
-          constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
-        try { writeFileSync(fd, revision); } finally { closeSync(fd); }
-      }
-    };
-    updates.on("line", line => {
-      try {
-        const update = JSON.parse(line);
-        if (typeof update.providerKey !== "string" || !update.providerKey) return;
-        providerKey = update.providerKey;
-        acknowledge(update.revision);
-      } catch { console.error("Dou could not acknowledge a model credential update."); }
-    });
-    acknowledge(process.env.DOU_KEY_REVISION);
-  }
   process.stdin.resume();
   try {
     server.listen(location.socket);
@@ -711,7 +591,7 @@ export async function serve(location: Location) {
           ...store.value.notices.map(noticeItem),
         ];
         const liveIds = new Set(live.map(cur => cur.id));
-        const archived = memory.entries(day, finishedTurns(tasks)).map(archivedItem).filter(entry => !liveIds.has(entry.id));
+        const archived = memory.entries(day).map(archivedItem).filter(entry => !liveIds.has(entry.id));
         const daySet = new Set<string>(memory.days());
         for (const cur of live) if (cur.at > 0) daySet.add(dayOf(cur.at));
         const days = [...daySet].sort().reverse();
@@ -719,8 +599,7 @@ export async function serve(location: Location) {
         let merged = [...archived, ...live]
           .filter(cur => !day || (cur.at > 0 && dayOf(cur.at) === day))
           .filter(cur => topic === undefined ? true : (topic === "" ? cur.topic === null : cur.topic === topic))
-          .filter(cur => matchesHistory(words, cur.prompt, cur.verbatim ?? cur.text, cur.files,
-            "sourceExcerpts" in cur ? cur.sourceExcerpts ?? cur.citations : cur.citations))
+          .filter(cur => matchesHistory(words, cur.prompt, cur.text, cur.files, cur.citations))
           .sort((left, right) => left.at - right.at);
         const total = merged.length;
         // The page ends at the same moment as the earliest item the app has, so another item from that millisecond is not
@@ -731,27 +610,10 @@ export async function serve(location: Location) {
         return { items: page, hasMore, days, total };
       },
       // A message answers with the task it became, whose progress follows as events.
-      message: async (text, pictures, files, topic, after) => {
-        const at = Date.now();
+      message: async (text, pictures, files, topic) => {
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        const visible = agent.list().filter(task => (!topic || task.topic === topic) && !isHiddenFromApps(task));
-        const last = visible.at(-1);
-        const proposal = presented(last);
-        const notice = !topic && store.value.notices.at(-1);
-        const candidate = last && last.at <= at && (!notice || notice.at < last.at) ? proposal : undefined;
-        let previous: OwnerReply["previous"] = last && after === "t" + last.id ? candidate : undefined;
-        // A newer item in the main feed can overtake a screen in another entrance.
-        // Keep the screen's actual anchor for explicit references to that draft.
-        // An archived anchor may no longer have a recorded presentation version.
-        if (!previous && after && /^(?:t\d+$|m-)/u.test(after)) {
-          const seen = visible.find(task => "t" + task.id === after);
-          if (!seen || seen.presented) previous = { text: seen?.result ?? "", version: seen?.proposalVersion, earlier: true };
-        }
-        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept, {
-          text: text.trim(), at, previous,
-          legacy: after === undefined ? { preview: candidate?.text } : undefined,
-        }).id };
+        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
@@ -781,7 +643,7 @@ export async function serve(location: Location) {
         return { ok: true };
       },
       schedule: scheduleData,
-      note: (path, source, quote, line) => workspace.note(path, source, quote, line),
+      note: (path, source) => workspace.note(path, source),
       topics: {
         list: () => agent.topics(),
         create: input => {
@@ -812,7 +674,6 @@ export async function serve(location: Location) {
   } finally {
     shutdown();
     await agent.close();
-    updates?.close();
     process.stdin.pause();
     process.stdin.off("end", shutdown);
     process.off("SIGTERM", shutdown);

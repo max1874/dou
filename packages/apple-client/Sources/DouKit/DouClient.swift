@@ -115,11 +115,10 @@ public struct DouClient: Sendable {
 
     public func schedule() async throws -> Schedule { try await call("GET", "/v1/schedule") }
 
-    public func note(_ path: String, source: String? = nil, quote: String? = nil, line: Int? = nil) async throws -> Note {
+    /// A citation's `source` lets the service find the note it quoted after a rename.
+    public func note(_ path: String, source: String? = nil) async throws -> Note {
         var query = [URLQueryItem(name: "path", value: path)]
-        if let source, let quote, let line {
-            query += [URLQueryItem(name: "source", value: source), URLQueryItem(name: "quote", value: quote), URLQueryItem(name: "line", value: String(line))]
-        }
+        if let source { query.append(URLQueryItem(name: "source", value: source)) }
         return try await call("GET", "/v1/note", query: query)
     }
 
@@ -137,13 +136,13 @@ public struct DouClient: Sendable {
 
     /// Sends a message with what was pasted or dropped beside it. A `/command` answers with its reply; anything else becomes a
     /// task, whose progress arrives as events.
-    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil, after: String? = nil) async throws -> (task: Int?, reply: String?) {
+    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> (task: Int?, reply: String?) {
         struct File: Encodable { var name: String; var data: Data }
-        struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String?; var after: String? }
+        struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String? }
         struct Sent: Decodable { var task: Int?; var reply: String? }
         let body = Message(text: text, images: attachments.filter(\.isImage).map(\.data),
                            files: attachments.filter { !$0.isImage }.map { File(name: $0.name, data: $0.data) },
-                           topic: topic?.isEmpty == false ? topic : nil, after: after)
+                           topic: topic?.isEmpty == false ? topic : nil)
         let sent: Sent = try await call("POST", "/v1/messages", body: body)
         return (sent.task, sent.reply)
     }
@@ -179,12 +178,6 @@ public struct DouClient: Sendable {
         try await call("GET", "/v1/plugins/mail/accounts")
     }
 
-    func mailWatch(topic: String, before: String? = nil) async throws -> MailWatch {
-        var query = [URLQueryItem(name: "topic", value: topic)]
-        if let before { query.append(URLQueryItem(name: "before", value: before)) }
-        return try await call("GET", "/v1/plugins/mail/watch", query: query)
-    }
-
     /// Import only the two desktop client fields, and only into the Core on this Mac.
     public func importGmailClient(_ data: Data) async throws {
         guard !relayed, let host = account.address?.host,
@@ -214,7 +207,7 @@ public struct DouClient: Sendable {
         return reply.authUrl
     }
 
-    public func stop(task: Int) async throws -> Bool { try await act("stop", task).ok }
+    public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
 
     public func retry(task: Int) async throws -> Int {
         struct Retried: Decodable { var task: Int }
@@ -223,20 +216,17 @@ public struct DouClient: Sendable {
     }
 
     /// Reverts the task's commit with a new one.
-    public func undo(task: Int) async throws -> Item? { try await act("undo", task).item }
+    public func undo(task: Int) async throws { _ = try await act("undo", task) }
 
     public func job(_ key: String, _ action: JobAction) async throws {
         struct Done: Decodable { var ok: Bool }
         let _: Done = try await call("POST", "/v1/jobs/\(key)/\(action.rawValue)")
     }
 
-    private struct TaskAction: Decodable {
-        let ok: Bool
-        let item: Item?
-    }
-
-    private func act(_ action: String, _ task: Int) async throws -> TaskAction {
-        try await call("POST", "/v1/tasks/\(task)/\(action)")
+    private func act(_ action: String, _ task: Int) async throws -> Bool {
+        struct Done: Decodable { var ok: Bool }
+        let done: Done = try await call("POST", "/v1/tasks/\(task)/\(action)")
+        return done.ok
     }
 
     /// The conversation's changes as they happen, until the connection drops.

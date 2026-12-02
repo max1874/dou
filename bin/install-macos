@@ -3,32 +3,6 @@
 # (the Mac mini, where Max's one Dou runs), Dou serves that workspace from login on, taking its keys from the env file
 # next to its launcher, and is restarted now.
 set -eu
-# After restoring the previous desktop app, restore the legacy host's login
-# and terminal entry points. Leave its live Core, launcher, plugins and keys alone.
-if [ "${1:-}" = --restore-primary ]; then
-    config=${DOU_CONFIG_DIR:-"$HOME/.config/dou"}
-    backup="$config/autostart.before-dou-app"
-    migrated="$config/autostart.primary"
-    [ -f "$backup" ] && [ -f "$migrated" ] || { echo "No migrated primary Mac to restore." >&2; exit 1; }
-    if [ -e "$config/autostart" ] && ! cmp -s "$config/autostart" "$migrated" && ! cmp -s "$config/autostart" "$backup"; then
-        echo "The legacy startup configuration has changed. It was left in place." >&2
-        exit 1
-    fi
-    stage=$(mktemp -d "$config/.dou-restore.XXXXXX")
-    trap 'rm -rf "$stage"' EXIT
-    cp -p "$backup" "$stage/autostart"
-    mv -f "$stage/autostart" "$config/autostart"
-    script=$(sed -n '4p' "$migrated")
-    command="$HOME/.local/bin/dou"
-    if [ -L "$command" ] && [ "$(readlink "$command")" = "${script%/src/client.ts}/bin/dou" ]; then
-        binstage=$(mktemp -d "$HOME/.local/bin/.dou-restore.XXXXXX")
-        trap 'rm -rf "$stage" "$binstage"' EXIT
-        ln -s "$HOME/.local/lib/dou-agent/bin/dou" "$binstage/dou"
-        mv -f "$binstage/dou" "$command"
-    fi
-    rm "$migrated"
-    exit 0
-fi
 cd "$(dirname "$0")/.."
 app=${DOU_HOST_APP:-"$HOME/Applications/Dou Host.app"}
 lib="$HOME/.local/lib/dou-agent"
@@ -36,14 +10,12 @@ bin="$HOME/.local/bin"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 swiftc -O -module-cache-path "$build/modules" host/Dou.swift host/Supervisor.swift -o "$build/Dou"
-swiftc -O -module-cache-path "$build/modules" host/Transcribe.swift -o "$build/dou-transcribe"
 mkdir -p "$app/Contents/MacOS" "$lib" "$bin"
 cp host/Info.plist "$app/Contents/"
 mv "$build/Dou" "$app/Contents/MacOS/Dou"
 rm -rf "$lib/src" "$lib/plugins" "$lib/packages/dou-sdk" "$lib/packages/claude-sdk" "$lib/packages/codex-sdk"
 mkdir -p "$lib/packages"
 cp -R package.json package-lock.json bin src plugins "$lib/"
-mv -f "$build/dou-transcribe" "$lib/bin/dou-transcribe"
 cp -R packages/dou-sdk packages/claude-sdk packages/codex-sdk "$lib/packages/"
 npm ci --omit=dev --no-audit --no-fund --loglevel=error --prefix "$lib"
 ln -sf "$lib/bin/dou" "$bin/dou"

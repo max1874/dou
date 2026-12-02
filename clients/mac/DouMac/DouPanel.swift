@@ -166,7 +166,7 @@ private struct Entry {
         case .unfinished: "没做完"
         case .done:
             unnamed ? "提醒了你"
-                : item.events.first ?? (names.isEmpty ? (item.verbatim ?? Markdown.plainSummary(scheduled.text)).split(separator: "\n").first.map(String.init) ?? ""
+                : item.events.first ?? (names.isEmpty ? (item.verbatim ? item.text : Markdown.plainSummary(scheduled.text)).split(separator: "\n").first.map(String.init) ?? ""
                 : "改了 " + names.joined(separator: "、"))
         }
         icon = switch (item.status, item.kind) {

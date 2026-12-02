@@ -20,7 +20,7 @@ data class Item(
     val status: Status,
     /** The reply so far, or the reason it did not finish. */
     val text: String,
-    /** The full wording the person is asked to review, including literal Markdown characters. */
+    /** Whether [text] is exact tool output, such as a mail draft, to show as written rather than as Markdown. */
     val verbatim: Boolean,
     val steps: List<Step>,
     val citations: List<Citation>,
@@ -56,14 +56,8 @@ data class Item(
     /** Images attached directly to this message (excluding images carried by a quoted Feishu message). */
     val ownImages: List<String> get() = images.drop((quote?.images ?: 0).coerceAtMost(images.size))
 
-    /** On older records, hide the attachment count only when the surviving attachments account for the whole prompt. */
-    val words = sentWords ?: if (images.isEmpty() && files.isEmpty()) prompt else {
-        val attachments = buildList {
-            if (images.isNotEmpty()) add("${images.size} 张图")
-            if (files.isNotEmpty()) add("${files.size} 个文件")
-        }.joinToString("和 ")
-        if (prompt == "（发了 $attachments）") "" else prompt
-    }
+    /** What Max said: the service sends `words` only when the prompt is its stand-in for attachments ("（发了 2 张图）"). */
+    val words get() = sentWords ?: prompt
 
     /** A scheduled task's instruction, without its "定时任务到点了（…）：" wrapper. */
     val scheduleInstruction get() = if (entrance == Entrance.SCHEDULE) prompt.substringAfter('：').trim() else prompt
@@ -81,17 +75,18 @@ data class Item(
             id = json.getString("id"),
             task = if (json.isNull("task")) null else json.getInt("task"),
             kind = named(json.getString("kind")),
-            entrance = if (json.opt("entranceKnown") == false) Entrance.UNKNOWN else named(json.getString("entrance")),
+            // Null for exchanges remembered before they recorded their entrance.
+            entrance = if (json.isNull("entrance")) Entrance.UNKNOWN else named(json.getString("entrance")),
             topic = if (json.isNull("topic")) null else json.optString("topic").ifEmpty { null },
             at = json.getLong("at"),
             prompt = json.getString("prompt"),
             status = json.getString("status").let { label ->
                 Status.entries.firstOrNull { it.label == label } ?: throw JSONException("unknown status $label")
             },
-            text = json.opt("verbatim") as? String ?: json.getString("text"),
-            verbatim = json.opt("verbatim") is String,
+            text = json.getString("text"),
+            verbatim = json.getBoolean("verbatim"),
             steps = json.getJSONArray("steps").objects { Step(it.getString("name"), it.getString("subject")) },
-            citations = (json.optJSONArray("sourceExcerpts") ?: json.getJSONArray("citations")).objects {
+            citations = json.getJSONArray("citations").objects {
                 Citation(it.getString("path"), it.getInt("line"), it.getString("quote"), it.optString("source").ifEmpty { null })
             },
             links = json.getJSONArray("links").objects { WebLink(it.getString("url"), it.getString("title")) },
@@ -133,21 +128,6 @@ data class Topic(val id: String, val name: String) {
 }
 
 data class MailAccount(val alias: String, val email: String, val authorized: Boolean)
-
-data class MailWatch(val subscriptions: List<Subscription>, val messages: List<Message>, val next: String?) {
-    data class Subscription(val account: String, val email: String, val active: Boolean, val status: String)
-    data class Message(val id: String, val from: String, val subject: String, val at: String)
-
-    companion object {
-        fun from(json: JSONObject) = MailWatch(
-            json.getJSONArray("subscriptions").objects {
-                Subscription(it.getString("account"), it.optString("email"), it.getBoolean("active"), it.optString("status"))
-            },
-            json.getJSONArray("messages").objects { Message(it.getString("id"), it.getString("from"), it.getString("subject"), it.getString("at")) },
-            json.optString("next").takeIf { it.isNotEmpty() },
-        )
-    }
-}
 
 data class Snapshot(val feishu: Boolean, val model: String, val items: List<Item>, val topics: List<Topic>) {
     companion object {

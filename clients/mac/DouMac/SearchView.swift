@@ -41,6 +41,10 @@ struct SearchView: View {
         .onChange(of: model.conversation.connection) { _, connection in
             if connection == .online, !query.isEmpty { Task { await search() } }
         }
+        // An undo can change an archived result, which only a new search brings back.
+        .onChange(of: model.conversation.historyChanges) {
+            if !query.isEmpty { Task { await search() } }
+        }
     }
 
     @ViewBuilder private var results: some View {
@@ -73,7 +77,8 @@ struct SearchView: View {
                                 CossSeparator()
                                 ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
                                     if index > 0 { CossSeparator() }
-                                    SearchResultRow(item: model.conversation.updatedHistory(item))
+                                    // A result still in the conversation shows it as it is now, undone or not.
+                                    SearchResultRow(item: model.conversation.items.first { $0.id == item.id } ?? item)
                                 }
                             }
                         }
@@ -206,9 +211,9 @@ private struct SearchResultRow: View {
 
             if !item.text.isEmpty {
                 if expanded || !isLongReply {
-                    ReplyText(text: item.text, verbatim: item.verbatim != nil)
+                    ReplyText(text: item.text, verbatim: item.verbatim)
                 } else {
-                    Text(verbatim: item.verbatim ?? Markdown.inlinePlain(item.text))
+                    Text(verbatim: item.verbatim ? item.text : Markdown.inlinePlain(item.text))
                         .douFont(14.5)
                         .foregroundStyle(.sub)
                         .lineSpacing(4)

@@ -9,13 +9,12 @@ struct SetupView: View {
     @Environment(Model.self) private var model
     @State private var step = Step.choose
     @State private var folder = ""
-    @State private var selected: PrimaryMac.SelectedFolder?
     @State private var apiKey = ""
     @State private var authorName = ""
     @State private var authorEmail = ""
     @State private var link = ""
     @State private var choosingFolder = false
-    @State private var choice: PrimaryMac.FolderChoice?
+    @State private var choice: URL?
     @State private var busy = false
     @State private var error: String?
 
@@ -176,13 +175,11 @@ struct SetupView: View {
 
     @ViewBuilder private var recovery: some View {
         Logo(size: 52).accessibilityHidden(true)
-        if let issue = model.notebookIssue {
-            header("接回你的笔记", issue.hasBinding
-                   ? "原来的笔记文件夹现在无法确认。放回原文件夹，Dou 会自动连接；也可以选择搬移后的笔记或备份。"
-                   : "请确认这份 Dou 一直使用的笔记文件夹。若笔记已经搬家或从备份还原，请选择现在的位置。")
-            if let path = model.primaryWorkspace?.path { folderPath("原来的位置", path) }
+        if let missing = model.notesMissing {
+            header("接回你的笔记", "笔记文件夹不在原来的位置了。请选择它现在的位置。")
+            folderPath("原来的位置", missing.path)
             if let choice {
-                folderPath("即将使用的位置", choice.selected.folder.path)
+                folderPath("即将使用的位置", choice.path)
                 Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
                     .douFont(14).foregroundStyle(.sub).fixedSize(horizontal: false, vertical: true)
                 if model.needsNoteAuthor { authorFields(submit: confirmFolder) }
@@ -230,12 +227,12 @@ struct SetupView: View {
 
     private func selectedFolder(_ url: URL) {
         error = nil
-        if model.isPrimary {
-            do { choice = try PrimaryMac.chooseFolder(url) }
-            catch { choice = nil; self.error = error.localizedDescription }
-        } else {
-            do { let pick = try PrimaryMac.selectFolder(url); selected = pick; folder = pick.folder.path }
-            catch { selected = nil; folder = ""; self.error = error.localizedDescription }
+        do {
+            let picked = try PrimaryMac.selectFolder(url)
+            if model.isPrimary { choice = picked } else { folder = picked.path }
+        } catch {
+            if model.isPrimary { choice = nil } else { folder = "" }
+            self.error = error.localizedDescription
         }
     }
 
@@ -259,8 +256,7 @@ struct SetupView: View {
         Task {
             error = await model.startPrimary(workspace: URL(fileURLWithPath: path, isDirectory: true), apiKey: key,
                                             authorName: model.needsNoteAuthor ? authorName : "",
-                                            authorEmail: model.needsNoteAuthor ? authorEmail : "",
-                                            selected: selected?.folder.path == path ? selected : nil)
+                                            authorEmail: model.needsNoteAuthor ? authorEmail : "")
             busy = false
         }
     }

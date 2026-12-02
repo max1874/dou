@@ -4,6 +4,7 @@ import { rmSync, statSync, utimesSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
+import { when } from "./schedule.ts";
 
 const run = promisify(execFile);
 
@@ -13,7 +14,6 @@ const textExts = new Set([
   ".py", ".go", ".rs", ".swift", ".sh", ".sql", ".css",
 ]);
 const textutilExts = new Set([".doc", ".docx", ".rtf", ".odt", ".webarchive"]);
-const audioExts = new Set([".aac", ".aif", ".aiff", ".amr", ".caf", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm"]);
 const maxInlineFileBytes = 5_500;
 
 export type SavedFile = {
@@ -47,17 +47,6 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-async function publishFile(directory: string, path: string, contents: Buffer | string) {
-  const temporary = join(directory, `.${randomBytes(12).toString("hex")}.tmp`);
-  try {
-    await writeFile(temporary, contents, { mode: 0o600, flag: "wx" });
-    await rename(temporary, path);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
 }
 
 // The images Max sends, kept in the private state by the hash of their bytes, as long as a task or the history refers to
@@ -150,7 +139,7 @@ export class Images {
     let leaf = name;
     if (Buffer.byteLength(leaf) > 255) leaf = Buffer.byteLength("original" + ext) <= 255 ? "original" + ext : "original";
     const filePath = join(directory, leaf);
-    await publishFile(directory, filePath, bytes);
+    await writeFile(filePath, bytes, { mode: 0o600 });
     let extracted = "";
     try {
       if (textExts.has(ext)) {
@@ -183,7 +172,7 @@ export class Images {
       const textDirectory = join(this.#inboxDir, "text");
       await mkdir(textDirectory, { recursive: true, mode: 0o700 });
       textPath = join(textDirectory, hash + ext + ".txt");
-      await publishFile(textDirectory, textPath, extracted + "\n");
+      await writeFile(textPath, extracted + "\n", { mode: 0o600 });
     }
     return { name, path: filePath, size: bytes.length, textPath, preview, truncated };
   }
@@ -195,11 +184,8 @@ export function attachments(files: readonly SavedFile[]): string {
   return files.map(f => {
     const { text: preview, truncated } = truncateUtf8(f.preview, perFileMax);
     const isTruncated = f.truncated || truncated;
-    const source = f.source && `${f.source.quoted ? "引用消息中的附件" : "本条新发的附件"}${f.source.at ? `（北京时间 ${new Date(f.source.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}）` : ""}`;
+    const source = f.source && `${f.source.quoted ? "引用消息中的附件" : "本条新发的附件"}${f.source.at ? `（${when(f.source.at)} 发的）` : ""}`;
     const meta = `（附件：${f.name}，${formatSize(f.size)}${source ? `，${source}` : ""}，原文件：${f.path}${f.textPath ? `，完整纯文本：${f.textPath}` : ""}）`;
-    if (audioExts.has(extname(f.name).toLowerCase())) {
-      return meta + "\n（需要听录音时，用 exec 运行 dou-transcribe \"原文件路径\" [语言]，默认 zh-CN。每行是本机识别的一段，含起止秒数和转写。若输出被截断，可用 sed -n 分段读取。转写失败时说明原因。）";
-    }
     if (!preview) return meta + "\n（未能自动提取纯文本，可用 exec 工具按原文件路径检查内容。）";
     return `${meta}\n<attachment name="${f.name.replace(/"/gu, "'")}">\n${preview}${isTruncated ? "\n…（正文已截断，完整文本见上面的纯文本路径）" : ""}\n</attachment>`;
   }).join("\n\n");

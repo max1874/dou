@@ -68,7 +68,7 @@ private struct TaskView: View {
             }
             if !item.text.isEmpty {
                 Section("回复") {
-                    MarkdownText(item.text, verbatim: item.verbatim != nil).textSelection(.enabled)
+                    MarkdownText(item.text, verbatim: item.verbatim).textSelection(.enabled)
                 }
             }
             if !item.changes.isEmpty {

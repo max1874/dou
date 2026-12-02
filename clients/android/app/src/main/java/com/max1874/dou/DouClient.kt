@@ -53,17 +53,12 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
         MailAccount(it.getString("alias"), it.getString("email"), it.getBoolean("authorized"))
     }
 
-    suspend fun mailWatch(topic: String, before: String?) = MailWatch.from(transport.call("GET",
-        "/v1/plugins/mail/watch?topic=" + URLEncoder.encode(topic, "UTF-8") +
-            (before?.let { "&before=" + URLEncoder.encode(it, "UTF-8") } ?: "")))
-
     suspend fun schedule() = Schedule.from(transport.call("GET", "/v1/schedule"))
 
-    /** A whole note, by its workspace-relative path. */
+    /** A whole note, by its workspace-relative path; a citation's `source` lets the service find it after a rename. */
     suspend fun note(reference: NoteReference): JSONObject {
         fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
-        val citation = reference.source?.let { "&source=" + encode(it) + "&line=" + reference.line + "&quote=" + encode(reference.quote.orEmpty()) }.orEmpty()
-        return transport.call("GET", "/v1/note?path=" + encode(reference.path) + citation)
+        return transport.call("GET", "/v1/note?path=" + encode(reference.path) + reference.source?.let { "&source=" + encode(it) }.orEmpty())
     }
 
     /** One image attached to a message, decoded from its `data:` URL into JPEG bytes. */
@@ -78,14 +73,13 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
      * Sends a message with what was pasted or dropped beside it, pictures in `images` and anything else in `files`; it
      * becomes the task returned, whose progress arrives as events.
      */
-    suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList(), after: String? = null): Int =
+    suspend fun send(text: String, topic: String? = null, attachments: List<Attachment> = emptyList()): Int =
         // Off the main thread: several megabytes of base64 are built, and the relay encrypts them before sending.
         withContext(Dispatchers.Default) {
             fun base64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
             val (pictures, files) = attachments.partition { it.preview != null }
             val body = JSONObject().put("text", text).apply {
                 if (topic != null) put("topic", topic)
-                if (after != null) put("after", after)
                 if (pictures.isNotEmpty()) put("images", JSONArray(pictures.map { base64(it.data) }))
                 if (files.isNotEmpty()) put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("data", base64(it.data)) }))
             }
@@ -97,8 +91,9 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
     suspend fun retry(task: Int) = transport.call("POST", "/v1/tasks/$task/retry").getInt("task")
 
     /** Reverts the task's commit with a new one. */
-    suspend fun undo(task: Int): Item? =
-        transport.call("POST", "/v1/tasks/$task/undo").optJSONObject("item")?.let(Item::from)
+    suspend fun undo(task: Int) {
+        transport.call("POST", "/v1/tasks/$task/undo")
+    }
 
     /** The result arrives as a schedule event and, for a change, a notice in the conversation. */
     suspend fun job(key: String, action: JobAction) {

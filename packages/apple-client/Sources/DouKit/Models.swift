@@ -23,20 +23,19 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The task number, or nil for a notice.
     public var task: Int?
     public var kind: Kind
-    private var wireEntrance: Entrance
-    private var entranceKnown: Bool?
-    public var entrance: Entrance { entranceKnown == false ? .unknown : wireEntrance }
+    public var entrance: Entrance
     /// Persistent topic id (e.g. "mail"); nil means the main Dou thread.
     public var topic: String?
     public var at: Date
     /// What was asked; empty for a notice.
     public var prompt: String
+    /// What Max typed, when the prompt is only the service's stand-in for attachments ("（发了 2 张图）"); empty when he typed nothing.
     private var caption: String?
     public var status: Status
     /// The reply so far, or the reason it did not finish.
     public var text: String
-    /// Exact tool output supplied alongside the Markdown fallback for older apps.
-    public private(set) var verbatim: String?
+    /// Whether `text` is exact tool output, such as a mail draft, to show as written rather than as Markdown.
+    public var verbatim: Bool
     public var steps: [Step]
     public var citations: [Citation]
     /// The web pages the answer cites.
@@ -61,12 +60,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The files sent with the message.
     public var files: [SentFile] = []
 
-    /// Older messages may have only a count. Keep it unless the attachments account for the entire prompt.
-    public var words: String {
-        if let caption { return caption }
-        let counts = [images.isEmpty ? nil : "\(images.count) 张图", files.isEmpty ? nil : "\(files.count) 个文件"].compactMap { $0 }
-        return !counts.isEmpty && prompt == "（发了 \(counts.joined(separator: "和 "))）" ? "" : prompt
-    }
+    /// What Max said, which the bubble shows beside the pictures and files themselves.
+    public var words: String { caption ?? prompt }
 
     /// Images attached directly to this message (excluding images carried by a quoted Feishu message).
     public var ownImages: [String] {
@@ -75,31 +70,26 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entranceKnown, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
-        case wireEntrance = "entrance"
+        case id, task, kind, entrance, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
         case caption = "words"
     }
-
-    private enum ExcerptKeys: String, CodingKey { case sourceExcerpts }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         task = try c.decodeIfPresent(Int.self, forKey: .task)
         kind = try c.decode(Kind.self, forKey: .kind)
-        wireEntrance = try c.decode(Entrance.self, forKey: .wireEntrance)
-        entranceKnown = try c.decodeIfPresent(Bool.self, forKey: .entranceKnown)
+        // Null for exchanges remembered before they recorded their entrance.
+        entrance = try c.decodeIfPresent(Entrance.self, forKey: .entrance) ?? .unknown
         topic = try c.decodeIfPresent(String.self, forKey: .topic)
         at = try c.decode(Date.self, forKey: .at)
         prompt = try c.decode(String.self, forKey: .prompt)
         caption = try c.decodeIfPresent(String.self, forKey: .caption)
         status = try c.decode(Status.self, forKey: .status)
-        verbatim = try c.decodeIfPresent(String.self, forKey: .verbatim)
-        text = try verbatim ?? c.decode(String.self, forKey: .text)
+        text = try c.decode(String.self, forKey: .text)
+        verbatim = try c.decode(Bool.self, forKey: .verbatim)
         steps = try c.decodeIfPresent([Step].self, forKey: .steps) ?? []
-        let excerpts = try decoder.container(keyedBy: ExcerptKeys.self)
-        citations = try excerpts.decodeIfPresent([Citation].self, forKey: .sourceExcerpts)
-            ?? c.decodeIfPresent([Citation].self, forKey: .citations) ?? []
+        citations = try c.decodeIfPresent([Citation].self, forKey: .citations) ?? []
         links = try c.decodeIfPresent([WebLink].self, forKey: .links) ?? []
         quote = try c.decodeIfPresent(Quote.self, forKey: .quote)
         changes = try c.decodeIfPresent([String].self, forKey: .changes) ?? []

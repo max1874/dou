@@ -86,9 +86,8 @@ export type HarnessCallbacks = {
   onModel?: (event: HarnessModelEvent) => void;
   onTool?: (event: HarnessToolEvent) => void;
   beforeCommand?: () => Promise<() => Promise<void>>;
-  /** Prepare the exact edit. Call the returned acknowledgement only after the file has been saved. */
-  beforeFileWrite?: (path: string, original: { text: string; mode: number } | undefined,
-    change: { content: string; edit?: { from: string; to: string } }) => Promise<void | (() => void)>;
+  /** Called with a file's new content before it is saved; throwing refuses the write. */
+  beforeFileWrite?: (path: string, content: string) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };

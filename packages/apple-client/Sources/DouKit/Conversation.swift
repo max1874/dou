@@ -21,12 +21,8 @@ public final class Conversation {
     private var olderCursors: [String: Date] = [:]
     /// Whether older history is currently being fetched.
     public private(set) var loadingOlder = false
-    /// Available archived Beijing dates (`YYYY-MM-DD`, newest first).
-    public private(set) var historyDays: [String] = []
-    /// Cached latest page of full archived history so opening History (`⌘K`) renders immediately.
-    public private(set) var cachedHistory: HistoryPage?
-    /// Undo receipts can reach a search result or an outstanding history page before that row enters the conversation.
-    private var historyEdits: [String: Item] = [:]
+    /// Counts archived items an undo changed, so a view showing history can ask for it again.
+    public private(set) var historyChanges = 0
     /// Persistent topic channels (e.g. Mail), kept current by the stream.
     public private(set) var topics: [Topic] = []
     /// Installed plugins and connected mail accounts, loaded on connect and refreshed on demand.
@@ -58,7 +54,6 @@ public final class Conversation {
 
     public func connect(_ account: Account) {
         loop?.cancel()
-        historyEdits = [:]
         client = nil
         connection = .connecting
         loop = Task { [weak self] in
@@ -71,14 +66,11 @@ public final class Conversation {
                     let schedule = try await client.schedule()
                     let plugins = (try? await client.plugins()) ?? []
                     let mail = try? await client.mailStatus()
-                    let initialHistory = try? await client.history(limit: 100)
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
                     self.items = snapshot.items
                     self.exhaustedTopics = []
                     self.olderCursors = [:]
-                    self.cachedHistory = initialHistory
-                    self.historyDays = initialHistory?.days ?? []
                     self.topics = snapshot.topics
                     self.plugins = plugins
                     self.mail = mail
@@ -132,12 +124,11 @@ public final class Conversation {
     private func apply(_ event: Event) {
         switch event {
         case .item(let item):
-            if let index = items.firstIndex(where: { $0.id == item.id }) {
-                if items[index].undoable && !item.undoable { applyEdit(item) }
-                else { items[index] = item }
-            } else { items.append(item) }
+            if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
         case .historyItem(let item):
-            applyEdit(item)
+            // Only replaced where already loaded: an archived row does not belong at the end of today's conversation.
+            if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
+            historyChanges += 1
         case .remove(let id):
             items.removeAll { $0.id == id }
         case .text(let task, let text):
@@ -149,22 +140,11 @@ public final class Conversation {
         }
     }
 
-    private func applyEdit(_ item: Item) {
-        historyEdits[item.id] = item
-        if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
-        if let index = cachedHistory?.items.firstIndex(where: { $0.id == item.id }) { cachedHistory?.items[index] = item }
-    }
-
-    /// Keeps original messages shown outside the live feed in sync without adding archived rows to today's conversation.
-    public func updatedHistory(_ item: Item) -> Item { historyEdits[item.id] ?? item }
-
     /// Sends a message with what was pasted or dropped beside it; returns a command's reply, or nil when it became a task.
     @discardableResult
     public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        let last = items.last { topic == nil || ($0.topic == topic && $0.kind == .task) }
-        let after = last.flatMap { $0.kind == .task && !$0.isActive ? $0.id : nil } ?? ""
-        return try await client.send(text, attachments: attachments, topic: topic, after: after).reply
+        return try await client.send(text, attachments: attachments, topic: topic).reply
     }
 
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {
@@ -213,9 +193,8 @@ public final class Conversation {
             // Pages the snapshot already holds bring nothing new, so they are passed over until one does.
             while true {
                 let page = try await client.history(before: olderCursors[key], topic: everywhere ? nil : key, limit: 30)
-                historyDays = page.days
                 let existingIds = Set(items.map(\.id))
-                let fresh = page.items.filter { !existingIds.contains($0.id) }.map { historyEdits[$0.id] ?? $0 }
+                let fresh = page.items.filter { !existingIds.contains($0.id) }
                 if !fresh.isEmpty {
                     items = (fresh + items).sorted { $0.at < $1.at }
                 }
@@ -233,9 +212,7 @@ public final class Conversation {
         before: Date? = nil, query: String? = nil, day: String? = nil, topic: String? = nil, limit: Int = 100
     ) async throws -> HistoryPage {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        let page = try await client.history(before: before, query: query, day: day, topic: topic, limit: limit)
-        historyDays = page.days
-        return page
+        return try await client.history(before: before, query: query, day: day, topic: topic, limit: limit)
     }
 
     public func stop(_ item: Item) async throws {
@@ -253,8 +230,7 @@ public final class Conversation {
     public func undo(_ item: Item) async throws {
         guard let task = item.task else { return }
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        let session = loop
-        if let updated = try await client.undo(task: task), loop == session { applyEdit(updated) }
+        try await client.undo(task: task)
     }
 
     /// The result arrives as a schedule event and, for a change, an event line in the conversation.

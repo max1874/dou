@@ -70,12 +70,8 @@ async function saveFile(full: string, content: string, original?: { bytes: Buffe
       }
       await rename(temp, full);
     } else {
-      await link(temp, full).catch(async (error: NodeJS.ErrnoException) => {
-        if (!["EOPNOTSUPP", "ENOSYS", "EPERM"].includes(error.code ?? "")) throw error;
-        // A volume without hard links still needs a complete file to appear in one rename.
-        await requireNewFile(full);
-        await rename(temp, full);
-      });
+      // A hard link appears whole and, unlike a rename, never replaces a note created meanwhile.
+      await link(temp, full);
     }
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -324,11 +320,10 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
       throw new Error(`${rel} is protected and cannot be changed here; tell the user what you would change`);
     }
     await requireNewFile(full);
-    const saved = await ctx.beforeFileWrite?.(rel, undefined, { content: args.content });
+    await ctx.beforeFileWrite?.(rel, args.content);
     ctx.onBeforeWrite?.("write", rel);
     await mkdir(resolve(full, ".."), { recursive: true });
     await saveFile(full, args.content);
-    if (saved) saved();
     const finalRel = relative(rootReal, await realpath(full));
     ctx.readPaths.add(finalRel);
     return { path: finalRel, created: true };
@@ -357,11 +352,9 @@ export async function executeFsTool(name: string, args: Record<string, unknown>,
     }
     const updated = body.replace(args.old_text, () => args.new_text as string);
     const info = await lstat(full);
-    const saved = await ctx.beforeFileWrite?.(rel, { text: body, mode: info.mode },
-      { content: updated, edit: { from: args.old_text, to: args.new_text } });
+    await ctx.beforeFileWrite?.(rel, updated);
     ctx.onBeforeWrite?.("edit", rel);
     await saveFile(full, updated, { bytes, mode: info.mode });
-    if (saved) saved();
     return { path: rel, created: false };
   }
 

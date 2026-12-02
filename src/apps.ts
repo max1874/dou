@@ -13,14 +13,14 @@ import { StateError } from "./state.ts";
 export type Routes = {
   snapshot(): unknown;
   history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
-  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string, after?: string): Promise<unknown>;
+  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
   retry(task: number): unknown;
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
-  note(path: string, source?: string, quote?: string, line?: number): Promise<unknown>;
+  note(path: string, source?: string): Promise<unknown>;
   topics?: {
     list(): unknown;
     create(input: { name: string; icon?: string; instructions?: string }): unknown;
@@ -113,23 +113,21 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     });
     if (handled.found) return handled.data;
   }
-  if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "",
-    searchParams.get("source") ?? undefined, searchParams.get("quote") ?? undefined, Number(searchParams.get("line")));
+  if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "", searchParams.get("source") ?? undefined);
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
     if (!/^[0-9a-f]{32}\.jpg$/u.test(name)) throw new NotFound();
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
-    const { text = "", images = [], files = [], topic, after } = await body() ?? {};
+    const { text = "", images = [], files = [], topic } = await body() ?? {};
     const encoded = (data: unknown) => typeof data === "string" && base64.test(data);
     if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
-      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string") ||
-      (after !== undefined && typeof after !== "string")) {
-      throw new Error("send { text, images?, files?: [{ name, data }], topic?, after? }");
+      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string")) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic? }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")),
-      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic, after);
+      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic);
   }
   if (task) return routes[task[2] as "stop" | "undo" | "retry"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");

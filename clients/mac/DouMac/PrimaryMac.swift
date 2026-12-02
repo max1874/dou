@@ -14,7 +14,6 @@ final class PrimaryMac {
         var baseURL: String
         var model: String
         var hasKey: Bool
-        var keySlot: UUID?
     }
 
     private struct Installation {
@@ -24,21 +23,10 @@ final class PrimaryMac {
         let settings: Settings?
     }
 
-    struct SelectedFolder: Equatable {
-        let folder: URL
-        let identity: NotebookBinding.Identity
-    }
-
-    struct FolderChoice {
-        let selected: SelectedFolder
-        fileprivate let installation: URL
-        fileprivate let previous: NotebookBinding?
-    }
-
-    struct NotebookUnavailable: LocalizedError {
-        let reason: String
-        let hasBinding: Bool
-        var errorDescription: String? { reason }
+    /// The notes are not where this Dou last had them; the owner picks their current place.
+    struct NotesMissing: LocalizedError {
+        let path: String
+        var errorDescription: String? { "找不到笔记文件夹 \(path)。请选择它现在的位置。" }
     }
 
     private static let files = FileManager.default
@@ -47,9 +35,8 @@ final class PrimaryMac {
     private static var config: URL {
         environment["DOU_CONFIG_DIR"].map { URL(filePath: $0) } ?? files.homeDirectoryForCurrentUser.appending(path: ".config/dou")
     }
-    private static var base: URL {
-        environment["DOU_STATE_DIR"].map { URL(filePath: $0) } ?? files.homeDirectoryForCurrentUser.appending(path: ".local/state/dou")
-    }
+    private static var defaultBase: URL { files.homeDirectoryForCurrentUser.appending(path: ".local/state/dou") }
+    private static var base: URL { environment["DOU_STATE_DIR"].map { URL(filePath: $0) } ?? defaultBase }
     private static var saved: URL { config.appending(path: "primary.json") }
     private static var remote: URL { config.appending(path: "remote.json") }
     private static var autostart: URL { config.appending(path: "autostart") }
@@ -63,11 +50,7 @@ final class PrimaryMac {
         return env
     }
     static var configured: Bool { [saved, migrated, autostart].contains { files.fileExists(atPath: $0.path) } }
-    static var workspace: URL? {
-        guard let install = try? installation() else { return nil }
-        if let binding = try? NotebookBinding.read(in: install.state) { return URL(filePath: binding.path) }
-        return install.folder
-    }
+    static var workspace: URL? { (try? installation()).map(notes) }
     static var stateDirectory: URL? { try? installation().state }
     static var managesModelKey: Bool { !files.fileExists(atPath: remote.path) && (try? installation().settings) != nil }
     private var checkedLogin = false
@@ -82,26 +65,35 @@ final class PrimaryMac {
         SHA256.hash(data: Data(folder.path.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func canonicalFolder(_ path: String) throws -> URL {
-        guard let resolved = realpath(path, nil) else { throw message("找不到原来的笔记文件夹，请检查它是否已移动或尚未挂载。") }
+    private static func canonicalFolder(_ path: String) -> URL? {
+        guard let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return URL(filePath: String(cString: resolved))
     }
 
-    static func selectFolder(_ url: URL) throws -> SelectedFolder {
-        let folder = try canonicalFolder(url.path)
+    static func selectFolder(_ url: URL) throws -> URL {
         var directory: ObjCBool = false
-        guard files.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue,
+        guard let folder = canonicalFolder(url.path), files.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue,
               files.isReadableFile(atPath: folder.path), files.isWritableFile(atPath: folder.path) else {
             throw message("请选择一个可以读写的笔记文件夹。")
         }
-        return try SelectedFolder(folder: folder, identity: NotebookBinding.identity(at: folder))
+        return folder
     }
 
-    private static func prepareWorkspace(_ folder: URL, identity: NotebookBinding.Identity, authorName: String, authorEmail: String) async throws {
+    /// Where the notes are now: where the owner last picked them, or the first selection.
+    private static func notes(_ install: Installation) -> URL {
+        NotesLocation.read(in: install.state).map { URL(filePath: $0.path) } ?? install.folder
+    }
+
+    static func notesFolder() throws -> URL {
+        let path = notes(try installation()).path
+        guard let folder = canonicalFolder(path) else { throw NotesMissing(path: path) }
+        return folder
+    }
+
+    private static func prepareWorkspace(_ folder: URL, authorName: String, authorEmail: String) async throws {
         let executable = node
-        let expected = String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
-        let arguments = [script.path, "--prepare-workspace", "--workspace", folder.path, "--expected-notebook=" + expected] +
+        let arguments = [script.path, "--prepare-workspace", "--workspace", folder.path] +
             (authorName.isEmpty ? [] : ["--author-name=" + authorName]) + (authorEmail.isEmpty ? [] : ["--author-email=" + authorEmail])
         let env = launchEnvironment
         let (status, errorText) = try await Task.detached {
@@ -122,9 +114,13 @@ final class PrimaryMac {
         if status != 0 { throw message(reason.isEmpty ? "Dou 无法准备这个笔记文件夹。" : reason, code: Int(status)) }
     }
 
+    // A Mac set up before Dou.app (the Mac mini) starts through its own launcher, which holds its keys.
     private static func installation() throws -> Installation {
         if let file = [migrated, autostart].first(where: { files.fileExists(atPath: $0.path) }) {
-            let lines = try legacyLines(file)
+            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
+            guard lines.count == 5, lines.allSatisfy({ $0.hasPrefix("/") }) else {
+                throw message("原来的 Dou 启动配置不完整，请检查 " + file.path)
+            }
             let folder = URL(filePath: lines[4])
             let state = URL(filePath: lines[1])
             guard state.lastPathComponent == workspaceID(folder) else { throw message("原来的 Dou 启动配置与笔记记录不一致，请检查 " + file.path) }
@@ -135,14 +131,6 @@ final class PrimaryMac {
         }
         let folder = URL(filePath: settings.folder)
         return Installation(folder: folder, state: base.appending(path: workspaceID(folder)), launcher: nil, settings: settings)
-    }
-
-    private static func legacyLines(_ file: URL) throws -> [String] {
-        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
-        guard lines.count == 5, lines.allSatisfy({ $0.hasPrefix("/") }) else {
-            throw message("原来的 Dou 启动配置不完整，请检查 " + file.path)
-        }
-        return lines
     }
 
     private static func roleLock() throws -> Int32 {
@@ -178,98 +166,25 @@ final class PrimaryMac {
         throw message(reason == EWOULDBLOCK ? "Dou 仍在运行。请等当前工作结束、原来的 Dou 停下后，再接回笔记。" : "无法锁定 Dou 的运行记录。", code: Int(reason))
     }
 
-    static func verifiedWorkspace() throws -> URL {
-        let install = try installation()
-        do { return try NotebookBinding.verifiedFolder(original: install.folder, state: install.state) }
-        catch {
-            throw NotebookUnavailable(reason: error.localizedDescription, hasBinding: (try? NotebookBinding.read(in: install.state)) != nil)
-        }
-    }
-
-    static func chooseFolder(_ url: URL) throws -> FolderChoice {
-        let install = try installation()
-        return try FolderChoice(selected: selectFolder(url), installation: install.state, previous: NotebookBinding.read(in: install.state))
-    }
-
-    static func recover(_ choice: FolderChoice, authorName: String, authorEmail: String) async throws {
+    /// Points this Dou at the notes' new place. Its conversation, tasks and pairings stay where they were.
+    static func recover(_ folder: URL, authorName: String, authorEmail: String) async throws {
         let role = try roleLock()
         defer { close(role) }
         let install = try installation()
-        guard !files.fileExists(atPath: remote.path), install.state == choice.installation else {
-            throw message("这台 Mac 的 Dou 设置已经改变，请重新打开 Dou。")
-        }
+        guard !files.fileExists(atPath: remote.path) else { throw message("这台 Mac 已选择连接已有的 Dou。") }
         let host = try hostLock(in: install.state)
         defer { close(host) }
         // A folder can have been opened separately from a terminal before this Mac was set up.
-        let otherState = install.state.deletingLastPathComponent().appending(path: workspaceID(choice.selected.folder))
+        let otherState = install.state.deletingLastPathComponent().appending(path: workspaceID(folder))
         let otherHost = otherState.path != install.state.path && files.fileExists(atPath: otherState.path) ? try hostLock(in: otherState) : nil
         defer { if let otherHost { close(otherHost) } }
-        guard try NotebookBinding.read(in: install.state) == choice.previous else {
-            throw message("笔记位置已经重新确认过，请重新选择。")
-        }
-        try await prepareAndBind(choice.selected, install: install, authorName: authorName, authorEmail: authorEmail)
-    }
-
-    private static func prepareAndBind(_ selection: SelectedFolder, install: Installation, authorName: String, authorEmail: String) async throws {
-        let folder = selection.folder
-        func verifySelection() throws {
-            guard try selectFolder(folder) == selection else {
-                throw message("所选文件夹已经改变。请重新选择，再确认一次。")
-            }
-        }
-        try verifySelection()
-        try await prepareWorkspace(folder, identity: selection.identity, authorName: authorName, authorEmail: authorEmail)
-        try verifySelection()
-        try NotebookBinding(original: install.folder.path, path: folder.path, identity: selection.identity).write(in: install.state)
-    }
-
-    // The shipped old login item reads only "autostart". While it is our only
-    // approved login item, let even that old binary start this app's Core.
-    static func migrateLegacy(loginEnabled: Bool) throws {
-        let bundle = Bundle.main.bundleURL
-        let home = files.homeDirectoryForCurrentUser
-        guard isolated || ["/Applications", home.appending(path: "Applications").path].contains(bundle.deletingLastPathComponent().path) else { return }
-        let lock: Int32
-        do { lock = try roleLock() }
-        catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) { return }
-        defer { close(lock) }
-        let original = files.fileExists(atPath: autostart.path) ? try legacyLines(autostart) : nil
-        let prior = files.fileExists(atPath: migrated.path) ? try legacyLines(migrated) : nil
-        guard var lines = prior ?? original else { return }
-        if let original, [0, 1, 4].contains(where: { original[$0] != lines[$0] }) { throw message("原启动器的笔记位置或设置已经变了，请检查 " + autostart.path) }
-        let backup = config.appending(path: "autostart.before-dou-app")
-        if !files.fileExists(atPath: backup.path) {
-            try Data(contentsOf: autostart).write(to: backup, options: .atomic)
-        }
-        lines[2] = node.path
-        lines[3] = script.path
-        let data = Data((lines.joined(separator: "\n") + "\n").utf8)
-        if lines != prior { try data.write(to: migrated, options: .atomic) }
-        if loginEnabled {
-            if original != nil { try files.removeItem(at: autostart) }
-        } else if lines != original {
-            try data.write(to: autostart, options: .atomic)
-        }
-        // Only claim the exact symlink our old installer made. A hand-installed
-        // command or a Mac without the terminal command is the owner's choice.
-        let commandHome = isolated ? environment["HOME"].map { URL(filePath: $0) } : home
-        guard let commandHome, !isolated || commandHome.standardizedFileURL != home.standardizedFileURL else { return }
-        let command = commandHome.appending(path: ".local/bin/dou")
-        let old = commandHome.appending(path: ".local/lib/dou-agent/bin/dou")
-        guard (try? files.destinationOfSymbolicLink(atPath: command.path)) == old.path else { return }
-        let cli = core.appending(path: "bin/dou")
-        guard files.isExecutableFile(atPath: cli.path) else { throw message("这份 Dou.app 缺少终端入口，请重新安装。") }
-        let temp = command.deletingLastPathComponent().appending(path: ".dou-" + UUID().uuidString)
-        try files.createSymbolicLink(at: temp, withDestinationURL: cli)
-        defer { try? files.removeItem(at: temp) }
-        guard rename(temp.path, command.path) == 0 else { throw message("无法迁移原来的 Dou 终端入口。") }
+        try await prepareWorkspace(folder, authorName: authorName, authorEmail: authorEmail)
+        try NotesLocation(original: install.folder.path, path: folder.path).write(in: install.state)
     }
 
     static func configure(workspace: URL, apiKey: String, baseURL: String = "", model: String = "",
-                          authorName: String = "", authorEmail: String = "", selected: SelectedFolder? = nil) async throws {
-        let selection = try selectFolder(workspace)
-        guard selected == nil || selected == selection else { throw message("所选文件夹已经改变。请重新选择，再启动 Dou。") }
-        let folder = selection.folder
+                          authorName: String = "", authorEmail: String = "") async throws {
+        let folder = try selectFolder(workspace)
         let endpoint = (baseURL.isEmpty && isolated ? environment["DOU_BASE_URL"] ?? "" : baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
         let modelName = (model.isEmpty && isolated ? environment["DOU_MODEL"] ?? "" : model).trimmingCharacters(in: .whitespacesAndNewlines)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,34 +206,20 @@ final class PrimaryMac {
             guard current.launcher == nil, current.folder.path == folder.path else {
                 throw message("这台 Mac 已经有自己的 Dou。请打开原来的笔记文件夹。")
             }
-            _ = try verifiedWorkspace()
         } else {
-            let install = Installation(folder: folder, state: base.appending(path: workspaceID(folder)), launcher: nil, settings: nil)
-            let host = try hostLock(in: install.state)
+            let host = try hostLock(in: base.appending(path: workspaceID(folder)))
             defer { close(host) }
-            let hasBinding = try NotebookBinding.read(in: install.state) != nil
-            if hasBinding {
-                guard try NotebookBinding.verifiedFolder(original: folder, state: install.state).path == folder.path else {
-                    throw message("这份 Dou 的笔记已经移到别处，请打开原来配置的主 Mac。")
-                }
-            }
-            let newState = try files.contentsOfDirectory(atPath: install.state.path).allSatisfy { $0 == "host.lock" || $0 == "host.log" }
-            // A pre-app terminal can have history without a primary.json or a folder identity.
-            // Save the role and let the owner recognize it through the same recovery view as all older installations.
-            if hasBinding || newState {
-                try await prepareAndBind(selection, install: install, authorName: authorName, authorEmail: authorEmail)
-            }
+            try await prepareWorkspace(folder, authorName: authorName, authorEmail: authorEmail)
         }
-        let settings = Settings(folder: folder.path, baseURL: endpoint, model: modelName, hasKey: !key.isEmpty)
-        if key.isEmpty { try JSONEncoder().encode(settings).write(to: saved, options: .atomic) }
-        else { _ = try store(key: key, for: folder, settings: settings) }
+        if !key.isEmpty { try saveKey(key, for: folder) }
+        try JSONEncoder().encode(Settings(folder: folder.path, baseURL: endpoint, model: modelName, hasKey: !key.isEmpty))
+            .write(to: saved, options: .atomic)
     }
 
-    private static func keyItem(for folder: URL, slot: UUID?, adding: Bool = false) throws -> [String: Any] {
-        let account = workspaceID(folder) + (slot.map { "." + $0.uuidString } ?? "")
+    private static func keyItem(for folder: URL, adding: Bool = false) throws -> [String: Any] {
         var item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: "com.max1874.dou.mac.model",
-                                   kSecAttrAccount as String: account]
+                                   kSecAttrAccount as String: workspaceID(folder)]
         if isolated {
             // Isolated instances must never search or write the user's login keychain.
             let path = config.appending(path: "provider.keychain-db").path
@@ -334,72 +235,51 @@ final class PrimaryMac {
         return item
     }
 
-    // Publish the reference only after its new item exists. Replacing a key must
-    // still work when an earlier build's signature owns the old item's ACL.
-    private static func store(key: String, for folder: URL, settings: Settings) throws -> UUID {
-        let slot = UUID()
-        var added = try keyItem(for: folder, slot: slot, adding: true)
-        added[kSecValueData as String] = Data(key.utf8)
-        added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        added[kSecAttrLabel as String] = "Dou 模型服务"
-        let status = SecItemAdd(added as CFDictionary, nil)
+    private static func saveKey(_ key: String, for folder: URL) throws {
+        let value = [kSecValueData as String: Data(key.utf8)]
+        var status = SecItemUpdate(try keyItem(for: folder) as CFDictionary, value as CFDictionary)
+        if status == errSecItemNotFound {
+            var added = try keyItem(for: folder, adding: true).merging(value) { _, new in new }
+            added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            added[kSecAttrLabel as String] = "Dou 模型服务"
+            status = SecItemAdd(added as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw message("API 密钥未能存入这台 Mac 的钥匙串（\(status)）。") }
-        var updated = settings
-        updated.keySlot = slot
-        updated.hasKey = true
-        do { try JSONEncoder().encode(updated).write(to: saved, options: .atomic) }
-        catch { removeKey(for: folder, slot: slot); throw error }
-        if let previous = settings.keySlot { removeKey(for: folder, slot: previous) }
-        return slot
     }
 
-    private static func removeKey(for folder: URL, slot: UUID) {
-        guard var item = try? keyItem(for: folder, slot: slot) else { return }
-        item[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-        SecItemDelete(item as CFDictionary)
-    }
-
-    private static func readKey(for folder: URL, slot: UUID?) throws -> String? {
-        var item = try keyItem(for: folder, slot: slot)
+    private static func readKey(for folder: URL) throws -> String {
+        var item = try keyItem(for: folder)
         item[kSecReturnData as String] = true
         var raw: CFTypeRef?
-        let status = SecItemCopyMatching(item as CFDictionary, &raw)
-        if [errSecInteractionNotAllowed, errSecAuthFailed, errSecItemNotFound].contains(status) { return nil }
-        guard status == errSecSuccess, let data = raw as? Data, let key = String(data: data, encoding: .utf8) else {
+        guard SecItemCopyMatching(item as CFDictionary, &raw) == errSecSuccess, let data = raw as? Data,
+              let key = String(data: data, encoding: .utf8) else {
             throw message("Dou 无法读取模型密钥，请解锁这台 Mac 的钥匙串后重试。")
         }
         return key
     }
 
-    private static func keyNotification(for state: URL) -> String {
-        "com.max1874.dou.model-key." + workspaceID(state)
+    private static func restartNotification(for state: URL) -> String {
+        "com.max1874.dou.restart." + workspaceID(state)
     }
 
-    func replaceModelKey(_ input: String) async throws {
+    /// Saves the key and restarts the Core with it; as after any restart, a task interrupted before it changed anything starts again.
+    static func replaceModelKey(_ input: String) throws {
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.count <= 8192, key.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
-            throw Self.message("请输入完整的模型密钥。")
+            throw message("请输入完整的模型密钥。")
         }
-        let revision: UUID
-        let state: URL
-        do {
-            let lock = try Self.roleLock()
-            defer { close(lock) }
-            let install = try Self.installation()
-            guard !Self.files.fileExists(atPath: Self.remote.path), let settings = install.settings else {
-                throw Self.message("请在最初配置模型密钥的主 Mac 上更换。")
-            }
-            revision = try Self.store(key: key, for: install.folder, settings: settings)
-            state = install.state
+        let lock = try roleLock()
+        defer { close(lock) }
+        let install = try installation()
+        guard !files.fileExists(atPath: remote.path), var settings = install.settings else {
+            throw message("请在最初配置模型密钥的主 Mac 上更换。")
         }
-        try start()
-        notify_post(Self.keyNotification(for: state))
-        let receipt = state.appending(path: "key-applied")
-        for _ in 0..<50 {
-            if (try? String(contentsOf: receipt, encoding: .utf8)) == revision.uuidString { return }
-            try await Task.sleep(for: .milliseconds(100))
+        try saveKey(key, for: install.folder)
+        if !settings.hasKey {
+            settings.hasKey = true
+            try JSONEncoder().encode(settings).write(to: saved, options: .atomic)
         }
-        throw Self.message("新密钥已保存，Dou 还没有载入。若服务在升级前就已运行，请在当前任务结束后重新登录这台主 Mac。")
+        notify_post(restartNotification(for: install.state))
     }
 
     // The same signed executable that saved the item reads it for its fixed,
@@ -408,31 +288,35 @@ final class PrimaryMac {
         SecKeychainSetUserInteractionAllowed(false)
         let install = try installation()
         let folder = install.folder
-        guard !files.fileExists(atPath: remote.path), let settings = install.settings,
+        guard !files.fileExists(atPath: remote.path), install.settings != nil,
               install.state.lastPathComponent == workspaceID(folder) else { throw message("这台 Mac 没有选择在本机运行 Dou。") }
         var env = launchEnvironment
-        if isolated { env["DOU_STATE_DIR"] = base.path }
-        env["DOU_BASE_URL"] = settings.baseURL
-        env["DOU_MODEL"] = settings.model
-        env["DOU_HTTP"] = isolated ? environment["DOU_HTTP"] ?? "127.0.0.1:8686" : "0.0.0.0:8686"
         if isolated {
+            // A test instance keeps to its own folders and to this Mac: loopback addresses, and a relay only on this Mac.
+            env["DOU_STATE_DIR"] = base.path
+            env["DOU_HTTP"] = environment["DOU_HTTP"] ?? "127.0.0.1:8686"
+            env["DOU_LAN"] = environment["DOU_LAN"]
             if let relay = environment["DOU_RELAY"], let host = URLComponents(string: relay)?.host?.lowercased(),
                ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) { env["DOU_RELAY"] = relay }
-            env["DOU_LAN"] = environment["DOU_LAN"]
         } else {
+            env["DOU_HTTP"] = "0.0.0.0:8686"
             env["DOU_RELAY"] = "wss://relay.yourdou.com"
             if let name = SCDynamicStoreCopyLocalHostName(nil) as String? { env["DOU_LAN"] = "http://\(name).local:8686" }
         }
-        try supervise(state: install.state.path, node: node.path, script: script.path, workspace: folder.path, environment: env, providerKey: {
-            guard let current = try installation().settings, current.folder == settings.folder else { throw message("主 Mac 的笔记配置已变更。") }
-            let key = current.hasKey ? try readKey(for: folder, slot: current.keySlot) : nil
-            return (key, key == nil ? nil : current.keySlot?.uuidString)
-        }, changeNotification: keyNotification(for: install.state))
+        // Each start reads the settings and key again, so a restart after a new key uses it.
+        try supervise(state: install.state.path, node: node.path, script: script.path, workspace: folder.path, environment: { [env] in
+            guard let settings = try installation().settings, settings.folder == folder.path else { throw message("主 Mac 的笔记配置已变更。") }
+            var current = env
+            current["DOU_BASE_URL"] = settings.baseURL
+            current["DOU_MODEL"] = settings.model
+            current["DOU_API_KEY"] = try settings.hasKey ? readKey(for: folder) : nil
+            return current
+        }, restartNotification: restartNotification(for: install.state))
     }
 
     func start() throws {
         let install = try Self.installation()
-        _ = try Self.verifiedWorkspace()
+        _ = try Self.notesFolder()
         if !Self.isolated && !checkedLogin {
             checkedLogin = true
             do {
@@ -444,22 +328,17 @@ final class PrimaryMac {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/DouHost")
         guard [node, helper].allSatisfy({ Self.files.isExecutableFile(atPath: $0.path) }),
               Self.files.isReadableFile(atPath: script.path) else { throw Self.message("这份 Dou.app 缺少运行文件，请重新安装。") }
-        if install.launcher != nil {
-            try Self.migrateLegacy(loginEnabled: !Self.isolated && SMAppService.mainApp.status == .enabled)
-        }
         // If the terminal or the previous host already owns this workspace, leave its live work alone.
         // The helper takes this same lock again before spawning Node, closing the race between starters.
         do { close(try Self.hostLock(in: install.state)) }
         catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) { return }
 
-        let inherited = Self.environment
         var env = Self.launchEnvironment
-        // Setting DOU_STATE_DIR also changes the default plugin root. Keep it absent on a normal legacy install.
-        if inherited["DOU_STATE_DIR"] != nil || install.state.deletingLastPathComponent().path != Self.files.homeDirectoryForCurrentUser.appending(path: ".local/state/dou").path {
-            env["DOU_STATE_DIR"] = install.state.deletingLastPathComponent().path
-        }
-        if install.settings != nil && Self.isolated {
-            for key in ["DOU_CONFIG_DIR", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"] { env[key] = inherited[key] }
+        // DOU_STATE_DIR also moves the plugin settings, so it is set only for a state outside the default folder.
+        let stateBase = install.state.deletingLastPathComponent()
+        if stateBase.path != Self.defaultBase.path { env["DOU_STATE_DIR"] = stateBase.path }
+        if Self.isolated {
+            for key in ["DOU_CONFIG_DIR", "DOU_HTTP", "DOU_RELAY", "DOU_LAN"] { env[key] = Self.environment[key] }
         }
         let log = open(install.state.appending(path: "host.log").path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard log >= 0 else { throw Self.message("无法打开 Dou 的运行日志。") }

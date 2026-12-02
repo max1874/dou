@@ -1,9 +1,8 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, link, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./harness.ts";
 import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
@@ -37,14 +36,7 @@ const unknownRevision = "无法在笔记历史里唯一核实这件事的原提�
 const undoConflict = "这之后同一处又改过，没法直接撤销；跟 Dou 说要改回什么";
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
-type TaskCommit = { id: number; status: string; changes: readonly string[]; prompt: string; originals?: string; originalPaths?: readonly string[]; noteWrites?: Record<string, string> };
-
-function originalRef(key: string, path?: string) {
-  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(key)) throw new Error(unknownRevision);
-  return `refs/dou/originals/${key}/${path === undefined ? "commit" : createHash("sha256").update(path).digest("hex")}`;
-}
-
-const pendingCommitRef = (revision: string) => "refs/dou/pending-commits/" + revision;
+type TaskCommit = { id: number; status: string; changes: readonly string[]; prompt: string };
 
 export function taskCommitSubject(task: TaskCommit) {
   const state = task.status === "已完成" ? "" : task.status === "已停止" ? " (stopped)" : " (unfinished)";
@@ -60,11 +52,14 @@ export function isWorkspaceNotePath(path: string): boolean {
 }
 
 function parts(path: string) {
-  const names = path.split("/");
-  if (!isNote(path) || /[\\:\x00-\x1f\x7f]/u.test(path) || names.some(name => !name || name === "." || name === ".." || hidden(name))) {
-    throw new Error("use a workspace-relative Markdown or text path outside hidden and artifact directories");
-  }
-  return names;
+  if (!isWorkspaceNotePath(path)) throw new Error("use a workspace-relative Markdown or text path outside hidden and artifact directories");
+  return path.split("/");
+}
+
+function nextRun(job: Job, now: number) {
+  if (job.paused) return "paused";
+  const time = next(job, now);
+  return time ? when(time, now) : "no further run";
 }
 
 // What a change to the schedule note did, in the words the conversation shows.
@@ -107,24 +102,17 @@ export class Workspace {
     return this.#root;
   }
 
-  // Git's index records names from the worktree root. Dou's receipts and the apps
+  // Git reports names from the worktree root. Dou's receipts and the apps
   // always use names from the notes folder the owner selected.
-  #repoPath(path: string) {
-    if (path.split("/").some(name => !name || name === "." || name === "..")) throw new Error("文件路径不在所选笔记文件夹内。");
-    return this.#prefix + path;
-  }
   #notePath(path: string) { return path.startsWith(this.#prefix) ? path.slice(this.#prefix.length) : undefined; }
 
   get #authorKey() {
     return "dou.notes-" + createHash("sha256").update(this.#prefix).digest("hex") + ".author";
   }
 
-  static async open(directory: string, expected?: Pick<BigIntStats, "dev" | "ino" | "birthtimeNs">) {
+  static async open(directory: string) {
     const root = await realpath(directory);
     const identity = await stat(root, { bigint: true });
-    if (expected && (root !== directory || expected.dev !== identity.dev || expected.ino !== identity.ino || expected.birthtimeNs !== identity.birthtimeNs)) {
-      throw new Error("笔记文件夹刚有变动，请重新打开 Dou。");
-    }
     if (!identity.isDirectory()) throw new Error("工作区必须是目录");
     const workspace = new Workspace(root, identity);
     const top = await workspace.#gitRaw("rev-parse", "--show-toplevel").catch(() => "");
@@ -300,12 +288,12 @@ export class Workspace {
   }
 
   // Creates a note, or with `replace` rewrites an existing one, through a sibling temporary file.
-  async #store(path: string, content: string, replace: boolean, restore = false) {
+  async #store(path: string, content: string, replace: boolean) {
     const names = parts(path);
     if (protectedName(path)) {
       throw new Error("AGENTS.md and CLAUDE.md are instructions for other agents and cannot be changed here; tell the user what you would change");
     }
-    const schedule = !restore && names.length === 1 && names[0] === scheduleNote ? parseSchedule(content) : undefined;
+    const schedule = names.length === 1 && names[0] === scheduleNote ? parseSchedule(content) : undefined;
     if (schedule?.errors.length) {
       throw new Error(`${scheduleNote} would have lines the program cannot read; keep each job in the note's format: ${schedule.errors.join("; ")}`);
     }
@@ -340,10 +328,11 @@ export class Workspace {
     if (!schedule) return result;
     const now = Date.now();
     return { ...result, events: scheduleEvents(before, schedule.jobs),
-      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${job.name ? `「${job.name}」` : ""}：${job.text} → ${job.paused ? "paused" : (time => time ? "next " + when(time, now) : "no further run")(next(job, now))}`) };
+      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${job.name ? `「${job.name}」` : ""}：${job.text} → ${nextRun(job, now)}`) };
   }
 
-  // Recheck this answer's excerpts from the same note against the version just read.
+  // Verifies a verbatim quotation on disk and rechecks this answer's earlier excerpts from the same note against it.
+  // The source is the file's identity on disk, so a card opened later can follow a rename.
   async cite(rawPath: string, rawQuote: string, citations: Citation[]): Promise<Citation> {
     const quote = rawQuote.trim();
     if (!rawPath.trim()) throw new Error("give a workspace-relative note path");
@@ -354,11 +343,7 @@ export class Workspace {
     const matches = matchingLines(quote);
     if (!matches.length) throw new Error("the quote does not appear in this note; copy it exactly");
     if (matches.length > 1) throw new Error(`the quote appears on ${matches.length} lines; quote more of the line`);
-    const revision = await this.#git("rev-parse", "--verify", "HEAD").catch(() => "");
-    const recorded = revision && await this.#gitRaw("show", revision + ":" + this.#repoPath(note.path)).catch(() => undefined);
-    // A task may cite its own edit before its final commit exists. Bind that later receipt to these bytes.
-    const anchor = recorded === note.text && revision ? revision : ":" + createHash("sha256").update(note.text).digest("hex");
-    const source = note.fileId + ":" + anchor;
+    const source = note.fileId;
     const citation = { path: note.path, line: matches[0]!, quote, source };
     const current = citations.flatMap(prior => {
       if (prior.path !== note.path) return [prior];
@@ -375,7 +360,7 @@ export class Workspace {
   // A change the app asks for on one scheduled job, made by the program on that job's line and committed on its own.
   async changeJob(key: string, change: "pause" | "resume" | "delete") {
     const done = await this.#serial(async () => {
-      if (this.#prefix) await this.#assertWriteReady(scheduleNote);
+      await this.#assertWriteReady(scheduleNote);
       const text = (await this.#read(scheduleNote, noteLimit)).text;
       const job = parseSchedule(text).jobs.find(job => job.key === key);
       if (!job) throw new Error("这个定时任务已经不在了");
@@ -392,87 +377,23 @@ export class Workspace {
     return { events: (done.stored as { events: string[] }).events, commit: committed };
   }
 
-  // A whole note, for an app that shows a cited line in place.
-  async note(path: string, source?: string, quote = "", line = 0) {
+  // A whole note, for an app that shows a cited line in place. A citation's source is the cited file's identity on disk,
+  // which a rename keeps. An atomic save replaces it, so otherwise the note at the cited path is shown and the app rechecks the quote.
+  async note(path: string, source?: string) {
     parts(path);
-    const read = (p: string) => this.#read(p, noteLimit);
-    if (source === undefined) {
-      const note = await read(path);
-      return { path: note.path, text: note.text };
-    }
-    const unresolved = (reason: string) => ({ path, text: "", unavailable: reason });
-    const uncertain = "无法确认现在的哪个文件是当时引用的笔记。";
-    const legacy = /^t(\d{1,14})$/.exec(source);
-    const fingerprint = /^([a-f0-9]{64}|):([a-f0-9]{4,64}|)(?::([a-f0-9]{64}))?$/.exec(source);
-    if ((!legacy && !fingerprint) || !quote || quote.length > 500 || !Number.isSafeInteger(line) || line < 1) return unresolved(uncertain);
-    const original = await read(path).catch(() => undefined);
-    const fileId = fingerprint?.[1];
-    if (fileId && original?.fileId === fileId) return { path: original.path, text: original.text };
-    if (fileId) {
-      // A rename or in-place edit preserves the open file's identity, even before a Git commit.
+    const note = await this.#read(path, noteLimit).catch(error => { if (source === undefined) throw error; });
+    // Older sources append a Git anchor to the identity.
+    const fileId = /^[a-f\d]{64}(?=:|$)/u.exec(source ?? "")?.[0];
+    if (fileId && note?.fileId !== fileId) {
       for await (const candidate of this.#walkNotes()) {
-        if (!isWorkspaceNotePath(candidate) || candidate === path) continue;
+        if (candidate === path) continue;
         const info = await lstat(join(this.#root, candidate), { bigint: true }).catch(() => undefined);
         if (!info?.isFile() || fileIdentity(info) !== fileId) continue;
-        const found = await read(candidate).catch(() => undefined);
-        if (found?.fileId !== fileId) continue;
-        if (found.links !== 1n) return unresolved("这篇笔记有多个文件路径，无法确定改名后的位置。");
-        return { path: found.path, text: found.text };
+        const found = await this.#read(candidate, noteLimit).catch(() => undefined);
+        if (found?.fileId === fileId && found.links === 1n) return { path: found.path, text: found.text };
       }
     }
-
-    // Git supplies continuity across atomic saves and checkouts that replace the inode.
-    // A legacy timestamp is only a starting point: require the original words at that line.
-    try {
-      const tip = await this.#git("rev-parse", "HEAD");
-      const base = legacy ? await this.#git("rev-list", "--first-parent", "-1", "--before=" + new Date(Number(legacy[1])).toISOString(), tip)
-        : fingerprint?.[2];
-      if (!base) return unresolved(uncertain);
-      const before = await this.#gitRaw("show", base + ":" + this.#repoPath(path));
-      if (fingerprint?.[3] && createHash("sha256").update(before).digest("hex") !== fingerprint[3]) return unresolved(uncertain);
-      if (!before.split("\n")[line - 1]?.includes(quote) || !await this.#ancestor(base, tip)) return unresolved(uncertain);
-      const current = await this.#followNote(path, base, tip);
-      if (!current) return unresolved("笔记的移动记录不能唯一确定现在的位置。");
-      const note = await read(current);
-      if ((current !== path && note.links !== 1n) || note.text !== await this.#gitRaw("show", tip + ":" + this.#repoPath(current))) return unresolved(uncertain);
-      if (fileId && current === path && before === note.text) return unresolved(uncertain);
-      return { path: note.path, text: note.text };
-    } catch { return unresolved(uncertain); }
-  }
-
-  async #followNote(path: string, base: string, tip: string): Promise<string | undefined> {
-    const revisions = await this.#git("log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--format=%H", base + ".." + tip, "--", path);
-    for (const commit of revisions.split("\n").filter(Boolean)) {
-      const old = await this.#git("rev-parse", commit + "^1:" + this.#repoPath(path));
-      const changes = (await this.#gitRaw("diff-tree", "--no-commit-id", "-r", "--no-relative", "--no-renames", "--raw", "--no-abbrev", "-z", commit + "^1", commit)).split("\0");
-      const additions: string[] = [];
-      let deleted = false;
-      let modified = false;
-      let addedNote = false;
-      for (let i = 0; i + 1 < changes.length; i += 2) {
-        const [, mode, , blob, status] = changes[i]!.split(" ");
-        const repoPath = changes[i + 1]!;
-        const name = this.#notePath(repoPath);
-        if (name === path && status === "T") return;
-        if (name === path && status === "D") deleted = true;
-        if (name === path && status === "M" && blob !== old) modified = true;
-        if (status === "A" && mode?.startsWith("100") && isWorkspaceNotePath(name ?? repoPath)) {
-          addedNote = true;
-          if (name && blob === old) additions.push(name);
-        }
-      }
-      // An edited move with immediate name reuse also appears as M + A. Neither path proves identity.
-      if (modified && addedNote) return;
-      if (!deleted && !additions.length) continue;
-      if (!deleted || additions.length !== 1) return;
-      // Git can pair one of several identical copies arbitrarily. Require a unique blob on both sides.
-      for (const tree of [commit + "^1", commit]) {
-        const entries = (await this.#gitRaw("ls-tree", "--full-tree", "-rz", tree)).split("\0");
-        if (entries.filter(row => row.startsWith("100") && row.slice(0, row.indexOf("\t")).endsWith(" " + old)).length !== 1) return;
-      }
-      return this.#followNote(additions[0]!, commit, tip);
-    }
-    return path;
+    return note ? { path: note.path, text: note.text } : { path, text: "", unavailable: "找不到当时引用的笔记，它可能已改名或删除。" };
   }
 
   // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.
@@ -502,130 +423,41 @@ export class Workspace {
         ...(job.name ? { name: job.name } : {}),
         text: job.text,
         paused: job.paused,
-        next: job.paused ? "paused" : (time => time ? when(time, now) : "no further run")(next(job, now)),
+        next: nextRun(job, now),
       })),
     };
   }
 
-  // Literal pathspecs: a note named `*.md` must not match every note.
   #git(...args: string[]) {
     return this.#gitRaw(...args).then(text => text.trim());
   }
 
+  // Literal pathspecs: a note named `*.md` must not match every note.
   #gitRaw(...args: string[]) {
-    return this.#runGit(args);
-  }
-
-  #filteredBlob(path: string, blob: string) {
-    return this.#gitRaw("cat-file", "--filters", "--path=" + this.#repoPath(path), blob);
-  }
-
-  #gitArgs(args: string[]) {
     // check-ignore takes literal filenames itself and rejects Git's global literal-pathspec magic.
     const flags = args[0] === "check-ignore" ? [] : ["--literal-pathspecs"];
     if (this.#author) flags.push("-c", "user.name=" + this.#author.name, "-c", "user.email=" + this.#author.email);
     if (this.#prefix) flags.push("--git-dir=" + join(this.#repository!, ".git"), "--work-tree=" + this.#repository);
-    return [...flags, "-C", this.#root, ...args];
-  }
-
-  #runGit(args: string[], input?: string | Buffer, index?: string) {
     return new Promise<string>((resolve, reject) => {
-      const child = execFile("git", this.#gitArgs(args), {
+      execFile("git", [...flags, "-C", this.#root, ...args], {
         timeout: 60_000, maxBuffer: noteLimit + (128 << 10),
-        env: { ...process.env, ...(this.#ceiling ? { GIT_CEILING_DIRECTORIES: this.#ceiling } : {}),
-          ...(index ? { GIT_INDEX_FILE: index } : {}) },
+        env: this.#ceiling ? { ...process.env, GIT_CEILING_DIRECTORIES: this.#ceiling } : process.env,
       }, (error, stdout, stderr) => error
         ? reject(Object.assign(new Error(stderr.trim().split("\n").at(-1) || error.message), { code: error.code }))
         : resolve(stdout));
-      if (input !== undefined) {
-        child.stdin?.on("error", () => {}); // The child reports an early exit through its callback.
-        child.stdin?.end(input);
-      }
     });
   }
 
-  // Called with the SDK's actual pre-write text. A private ref keeps that blob through GC
-  // without making it a parent of the public task commit or altering the owner's index.
-  beforeNoteWrite(key: string, path: string, original: { text: string; mode: number } | undefined,
-    change: { content: string; edit?: { from: string; to: string } }, previous?: string, firstAfterKeep = false) {
+  // Before a harness writes a note, refuse what the commit at the end of the task could not take.
+  beforeNoteWrite(path: string, content: string) {
     return this.#serial(async () => {
       parts(path);
       if (path === scheduleNote) {
-        const { errors } = parseSchedule(change.content);
+        const { errors } = parseSchedule(content);
         if (errors.length) throw new Error(`定时任务没有写入：${errors.join("；")}`);
       }
-      if (!await this.#isGitRepo()) return;
       await this.#assertWriteReady(path);
-      const ignored = await this.#git("check-ignore", "--quiet", "--", path).then(() => true, (error: { code: number }) => {
-        if (error.code === 1) return false;
-        throw new Error("无法核对笔记的版本设置，尚未写入");
-      });
-      if (ignored) throw new Error("此文件被 Git 忽略，无法为它保留可撤销的版本，尚未写入");
-      // Apply the next replacement to Dou's last saved version. Unrelated words
-      // added in an editor between tool calls stay in the working copy.
-      let projected = change.content;
-      const prior = previous?.startsWith("0 ") ? undefined : previous;
-      const mode = prior?.split(" ")[0] ?? (original && original.mode & 0o100 ? "100755" : "100644");
-      if ((previous && !prior && original) || (mode !== "100644" && mode !== "100755")) throw new Error("这篇笔记已在别处更换，请核对后再改。");
-      if (prior) {
-        const owned = await this.#filteredBlob(path, prior.split(" ")[1]!);
-        if (!change.edit || !original) throw new Error("这篇笔记已在别处重新创建，请核对后再改。");
-        if (original.text !== owned) {
-          const { from, to } = change.edit;
-          if (!from || owned.split(from).length !== 2) throw new Error("编辑器也改了同一段，已保留现文。");
-          projected = owned.replace(from, () => to);
-          if (path === scheduleNote && parseSchedule(projected).errors.length) throw new Error("两处修改后的定时任务需要一起核对。");
-        }
-      }
-      const blobOf = async (text: string) => {
-        const blob = (await this.#runGit(["hash-object", "-w", "--path=" + path, "--stdin"], text)).trim();
-        if (await this.#filteredBlob(path, blob) !== text) {
-          throw new Error("Git 的格式转换无法还原这篇笔记的原文");
-        }
-        return blob;
-      };
-      const postimage = `${mode} ${await blobOf(projected)}`;
-      if (previous && !firstAfterKeep) return { postimage };
-      try {
-        const entry = (await this.#gitRaw("ls-files", "--stage", "-z", "--", path)).split("\t")[0];
-        // A first SDK edit after keep must undo to what was kept, even if the editor has since saved again.
-        const before = firstAfterKeep ? prior : original ? `${mode} ${await blobOf(original.text)}` : undefined;
-        if (entry === (before ? before + " 0" : "")) return { postimage, saved: false };
-        const tree = (await this.#runGit(["mktree"], before ? before.replace(" ", " blob ") + "\tnote\n" : "")).trim();
-        await this.#git("update-ref", originalRef(key, path), tree);
-        return { postimage, saved: true };
-      } catch {
-        throw new Error("没能保存这篇笔记改动前的原文，尚未写入");
-      }
     });
-  }
-
-  // An empty tree records an absent working file. A missing ref is an error.
-  async #originalEntry(key: string, path: string) {
-    const entry = await this.#git("ls-tree", "--full-tree", originalRef(key, path)).catch(() => undefined);
-    if (entry === "") return;
-    const file = /^(100644|100755) blob ([\da-f]{40}|[\da-f]{64})\tnote$/u.exec(entry ?? "");
-    if (!file) throw new Error("找不到这次改动前保存在本机的原文");
-    return `${file[1]} ${file[2]}`;
-  }
-
-  async #changedFromOriginal(key: string, path: string) {
-    const before = await this.#originalEntry(key, path);
-    const info = await lstat(join(this.#root, path)).catch(error => { if (!missing(error)) throw error; });
-    if (!info) return before !== undefined;
-    if (!info.isFile()) throw new Error("原笔记已被其他文件替换，无法核对这次改动");
-    const blob = await this.#git("hash-object", "--", path);
-    return before !== `${info.mode & 0o100 ? "100755" : "100644"} ${blob}`;
-  }
-
-  async #noteChanged(task: Pick<TaskCommit, "originals" | "originalPaths" | "noteWrites">, path: string) {
-    const saved = task.originalPaths?.includes(path);
-    const after = task.noteWrites && Object.hasOwn(task.noteWrites, path) ? task.noteWrites[path] : undefined;
-    if (after === undefined) return saved && task.originals ? this.#changedFromOriginal(task.originals, path) : true;
-    if (!after) return false;
-    const before = saved && task.originals ? await this.#originalEntry(task.originals, path) :
-      (await this.#gitRaw("ls-files", "--stage", "-z", "--", path)).split(" 0\t")[0];
-    return after.startsWith("0 ") ? !!before : before !== after;
   }
 
   async #isGitRepo() {
@@ -668,47 +500,14 @@ export class Workspace {
     const stranded = await this.stranded();
     const unknown = named.filter(path => !stranded.includes(path));
     if (unknown.length) throw new Error(`no uncommitted change in ${unknown.join(", ")}`);
+    const unreadable = stranded.includes(scheduleNote) && (await this.schedule()).errors.length > 0;
     const asked = [...new Set(named.length ? named : stranded)];
-    const kept = asked.filter(path => !unfinished.includes(path) && !protectedName(path) && !path.split("/").some(hidden));
-    const entries: Record<string, string> = Object.create(null);
-    if (kept.length) await this.#serial(async () => {
-      // Stage only the selected paths in a private index. Git handles binary files, modes and deletions.
-      const temp = await mkdtemp(join(tmpdir(), "dou-keep-"));
-      try {
-        const index = join(temp, "index");
-        const list = ["--stage", "-z", "--", ...kept];
-        await this.#runGit(["update-index", "-z", "--index-info"], await this.#gitRaw("ls-files", "--full-name", ...list), index);
-        await this.#runGit(["add", "--", ...kept], undefined, index);
-        const deleted = "0 " + "0".repeat((await this.#git("hash-object", "/dev/null")).length);
-        for (const path of kept) entries[path] = deleted;
-        const staged = await this.#runGit(["ls-files", ...list], undefined, index);
-        for (const row of staged.split("\0").filter(Boolean)) {
-          const tab = row.indexOf("\t");
-          const path = row.slice(tab + 1);
-          if (!Object.hasOwn(entries, path)) throw new Error("所选的文件已经变为目录，请重新选择要保留的文件。");
-          const [mode, blob] = row.slice(0, tab).split(" ");
-          entries[path] = `${mode} ${blob}`;
-        }
-        const schedule = entries[scheduleNote];
-        if (schedule && schedule !== deleted) {
-          const text = await this.#filteredBlob(scheduleNote, schedule.split(" ")[1]!);
-          if (parseSchedule(text).errors.length) delete entries[scheduleNote];
-        }
-      } finally {
-        await rm(temp, { recursive: true, force: true });
-      }
-    });
-    return { entries, kept: Object.keys(entries), left: asked.filter(path => !Object.hasOwn(entries, path)) };
+    const kept = asked.filter(path => !unfinished.includes(path) && !protectedName(path) && !path.split("/").some(hidden) &&
+      !(path === scheduleNote && unreadable));
+    return { kept, left: asked.filter(path => !kept.includes(path)) };
   }
 
-  async #restore(path: string, untracked: boolean, originals?: string) {
-    if (originals) {
-      const entry = await this.#originalEntry(originals, path);
-      if (!entry) return rm(join(this.#root, path), { force: true });
-      const text = await this.#filteredBlob(path, entry.split(" ")[1]!);
-      await this.#store(path, text, true, true);
-      return;
-    }
+  async #restore(path: string, untracked: boolean) {
     if (untracked) await rm(join(this.#root, path), { force: true });
     else await this.#git("checkout", "--", path);
   }
@@ -716,9 +515,10 @@ export class Workspace {
   // SDK-agnostic post-turn reconciliation: finds all workspace notes changed by ANY harness (`dou-sdk`, `claude-sdk`, `codex-sdk`),
   // reverts any unauthorized edit to protected files (AGENTS.md/CLAUDE.md) or invalid 定时任务.md, and computes schedule events.
   // A file already changed when the task began belongs to someone else, unless the task wrote it itself (`written`): left out, a
-  // note that two tasks edited at once stayed uncommitted, and so did every later edit to it (2026-11-23 to 11-26).
+  // note that two tasks edited at once stayed uncommitted, and so did every later edit to it (2026-11-23 to 11-26). A harness
+  // that reports its writes also says which files its commands touched (`observed`), so an editor's save meanwhile stays out.
   reconcile(baselineDirty: ReadonlySet<string>, beforeSchedule: readonly Job[], written: readonly string[] = [],
-    task?: Pick<TaskCommit, "originals" | "originalPaths" | "noteWrites">, observed?: ReadonlySet<string>): Promise<ReconcileResult> {
+    observed?: ReadonlySet<string>): Promise<ReconcileResult> {
     return this.#serial(async () => {
       const entries = (await this.#statusEntries()).filter(({ path }) =>
         written.includes(path) || (!baselineDirty.has(path) && (!observed || observed.has(path))));
@@ -728,7 +528,6 @@ export class Workspace {
       const invalidSchedule: string[] = [];
 
       for (const entry of entries) {
-        if (task?.noteWrites?.[entry.path] === "") continue;
         const untracked = entry.code === "??";
         if (protectedName(entry.path)) {
           await this.#restore(entry.path, untracked).catch(() => {});
@@ -736,11 +535,9 @@ export class Workspace {
           continue;
         }
         if (entry.path === scheduleNote) {
-          const owned = task?.noteWrites?.[entry.path];
-          const parsed = owned ? parseSchedule(owned.startsWith("0 ") ? "" :
-            await this.#filteredBlob(entry.path, owned.split(" ")[1]!)) : await this.#readSchedule();
+          const parsed = await this.#readSchedule();
           if (parsed.errors.length) {
-            await this.#restore(entry.path, untracked, task?.originalPaths?.includes(entry.path) ? task.originals : undefined);
+            await this.#restore(entry.path, untracked).catch(() => {});
             invalidSchedule.push(...parsed.errors);
             continue;
           }
@@ -749,145 +546,24 @@ export class Workspace {
         // Notes, and files git already tracks outside hidden folders: a script changed with a command lands with its task too.
         if (isWorkspaceNotePath(entry.path) || !untracked && !entry.path.split("/").some(hidden)) changes.push(entry.path);
       }
-
-      // Correcting a local edit back to HEAD is still an actual, undoable change.
-      for (const path of new Set([...(task?.originalPaths ?? []), ...Object.keys(task?.noteWrites ?? {})])) {
-        if (!task || !written.includes(path) || protectedName(path) || (path === scheduleNote && invalidSchedule.length)) continue;
-        const at = changes.indexOf(path);
-        if (await this.#noteChanged(task, path)) {
-          if (at === -1) changes.push(path);
-        } else if (at !== -1) changes.splice(at, 1);
-      }
       return { changes, events, revertedProtected, invalidSchedule };
     });
   }
 
-  #ancestor(commit: string, tip: string) {
-    return this.#git("merge-base", "--is-ancestor", commit, tip).then(() => true, () => false);
-  }
-
-  // Reconstruct Git's three-way result on that parent without touching the worktree or index.
-  #mergedTree(base: string, parent: string, change: string) {
-    return this.#git("merge-tree", "--write-tree", "--no-messages", "--merge-base=" + base, parent, change);
-  }
-
-  async #parent(commit: string) {
-    return await this.#git("show", "-s", "--format=%P", commit) || await this.#git("hash-object", "-t", "tree", "/dev/null");
-  }
-
-  async #appliedToParent(base: string, change: string, candidate: string) {
-    const parent = await this.#parent(candidate);
-    const tree = await this.#mergedTree(base, parent, change).catch(() => "");
-    return tree === await this.#git("rev-parse", candidate + "^{tree}") &&
-      tree !== await this.#git("rev-parse", parent + "^{tree}");
-  }
-
-  async #candidates(text: string) {
-    return (await this.#git("log", "--no-merges", "--fixed-strings", "--grep=" + text, "--format=%H", "HEAD")).split("\n").filter(Boolean);
-  }
-
-  // A rebase can change the object name. Require both its original author/message and
-  // the exact tree Git produces by applying the original change onto the candidate's parent.
-  async #inHistory(original: string) {
-    if (await this.#ancestor(original, "HEAD")) return original;
-    const format = "--format=format:%an%x00%ae%x00%aI%x00%B";
-    const signature = await this.#gitRaw("show", "-s", format, original);
-    const subject = await this.#git("show", "-s", "--format=%s", original);
-    const parent = await this.#parent(original);
-    const sameTree = async (a: string, b: string) => await this.#git("rev-parse", a + "^{tree}") === await this.#git("rev-parse", b + "^{tree}");
-    const empty = await sameTree(original, parent);
-    const matches = [];
-    for (const candidate of await this.#candidates(subject)) {
-      if (await this.#gitRaw("show", "-s", format, candidate) !== signature) continue;
-      if (empty ? await sameTree(candidate, await this.#parent(candidate)) :
-        await this.#appliedToParent(parent, original, candidate)) matches.push(candidate);
-    }
-    return matches.length === 1 ? matches[0] : undefined;
-  }
-
-  // Report this particular commit, even if a later commit is now HEAD.
-  async #committed(written: string, sync = true) {
+  // The commit just made, with what it changed and whether sync published it. A rebase during sync keeps it at the tip.
+  async #committed() {
     const shared = await this.#shared();
-    const failure = shared && sync ? await this.#push() : "";
-    const revision = await this.#inHistory(written) ?? written;
-    const rows = (await this.#git("show", "--numstat", "--format=", revision)).split("\n").map(row => row.split("\t"));
+    const unpushed = await this.#push();
+    const rows = (await this.#git("show", "--numstat", "--format=", "HEAD")).split("\n").map(row => row.split("\t"));
     const sum = (column: number) => rows.reduce((total, row) => total + (Number(row[column]) || 0), 0);
-    const pushed = shared && await this.#ancestor(revision, "@{upstream}");
-    return { hash: await this.#git("rev-parse", "--short", revision), revision, added: sum(0), removed: sum(1), pushed,
-      unpushed: pushed || !shared ? "" : failure || "这次改动还未同步出去" };
+    return { hash: await this.#git("rev-parse", "--short", "HEAD"), revision: await this.#git("rev-parse", "HEAD"),
+      added: sum(0), removed: sum(1), pushed: shared && !unpushed, unpushed };
   }
 
   async #gitBusy() {
     const dir = await this.#git("rev-parse", "--absolute-git-dir");
     const paths = ["REVERT_HEAD", "CHERRY_PICK_HEAD", "MERGE_HEAD", "sequencer", "rebase-merge", "rebase-apply"];
     return (await Promise.all(paths.map(p => lstat(join(dir, p)).then(() => true, e => { if (missing(e)) return false; throw e; })))).some(Boolean);
-  }
-
-  // Give Git exactly Dou's edit to reverse. The real task's parent may have never
-  // contained this note, or may lack an owner's earlier work on another line.
-  async #privateChange(task: TaskCommit, original: string, current: string | undefined) {
-    const paths = task.originalPaths ?? [];
-    if (!paths.length) {
-      if (task.originals && await this.#git("show-ref", "--verify", "--quiet", originalRef(task.originals)).then(() => true, () => false)) throw new Error(unknownRevision);
-      return;
-    }
-    if (!paths.every(path => task.changes.includes(path))) throw new Error(unknownRevision);
-    if (!task.originals) throw new Error(unknownRevision);
-    const source = await this.#git("rev-parse", "--verify", originalRef(task.originals) + "^{commit}").catch(() => "");
-    if (!source || source !== original && (!current || await this.#inHistory(source) !== current)) throw new Error(unknownRevision);
-    const entries = [];
-    for (const path of paths) {
-      const entry = await this.#originalEntry(task.originals, path) ?? `0 ${"0".repeat(source.length)}`;
-      entries.push(`${entry}\t${this.#repoPath(path)}\0`);
-    }
-    const temp = await mkdtemp(join(tmpdir(), "dou-undo-"));
-    try {
-      const index = join(temp, "index");
-      await this.#runGit(["read-tree", await this.#parent(source)], undefined, index);
-      await this.#runGit(["update-index", "-z", "--index-info"], entries.join(""), index);
-      const tree = (await this.#runGit(["write-tree"], undefined, index)).trim();
-      // Reproduce the same object ID on every retry, even after a rebase, changing
-      // the branch or installing on a Mac with a different Git identity or clock.
-      const raw = await this.#gitRaw("cat-file", "commit", source);
-      const [headers, ...body] = raw.split("\n\n");
-      const identity = headers!.split("\n").filter(line => /^(author|committer) /u.test(line)).join("\n");
-      const object = (content: string) => this.#runGit(["hash-object", "-w", "-t", "commit", "--stdin"], content).then(id => id.trim());
-      const parent = await object(`tree ${tree}\n${identity}\n\nOriginal notes before ${source}\n`);
-      const resultTree = await this.#git("rev-parse", source + "^{tree}");
-      return await object(`tree ${resultTree}\nparent ${parent}\n${identity}\n\n${body.join("\n\n")}`);
-    } finally {
-      await rm(temp, { recursive: true, force: true });
-    }
-  }
-
-  async #undoDiskEntry(path: string) {
-    await this.#rooted();
-    let file = this.#root;
-    const names = path.split("/");
-    for (const [i, name] of names.entries()) {
-      file = join(file, name);
-      const info = await lstat(file, { bigint: true }).catch(error => { if (!missing(error)) throw error; });
-      if (!info) return "";
-      if (i < names.length - 1) {
-        if (!info.isDirectory()) throw new Error(undoConflict);
-        continue;
-      }
-      if (!info.isFile() || info.size > BigInt(noteLimit)) throw new Error("无法安全读取这次撤销涉及的工作区文件，请核对笔记");
-      const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      try {
-        if (!sameFile(info, await handle.stat({ bigint: true })) || await realpath(file) !== file) throw new Error(undoConflict);
-        const bytes = await handle.readFile();
-        const end = await handle.stat({ bigint: true });
-        await this.#rooted();
-        if (end.ctimeNs !== info.ctimeNs || !sameFile(end, await lstat(file, { bigint: true })) || await realpath(file) !== file) throw new Error(undoConflict);
-        const blob = (await this.#runGit(["hash-object", "-w", "--path=" + path, "--stdin"], bytes)).trim();
-        if (!bytes.equals(Buffer.from(await this.#filteredBlob(path, blob)))) {
-          throw new Error("Git 无法原样保留这篇笔记的现有内容，未撤销");
-        }
-        return `${info.mode & 0o100n ? "100755" : "100644"} ${blob}`;
-      } finally { await handle.close(); }
-    }
-    throw new Error(undoConflict);
   }
 
   #undoPaths(names: string) {
@@ -898,162 +574,28 @@ export class Workspace {
     });
   }
 
-  // Git's inverse and the working file can differ in both content and permissions,
-  // even when git status is clean. Preserve the owner's working file across retries.
-  async #applyUndo(ref: string, pending: string, head: string, target: string, tree: string, title: string) {
-    const paths = this.#undoPaths(await this.#gitRaw("diff", "--no-relative", "--no-renames", "--name-only", "-z", head, tree));
-    const temp = await mkdtemp(join(tmpdir(), "dou-undo-"));
-    const index = join(temp, "index");
-    const indexed = (args: string[], input?: string) => this.#runGit(args, input, index);
-    const entry = (revision: string, path: string) => this.#git("ls-tree", "--format=%(objectmode) %(objectname)", revision, "--", path);
-    try {
-      const headTree = await this.#git("rev-parse", head + "^{tree}");
-      let undo = pending ? await this.#git("rev-parse", pending + "^1") : "";
-      if (undo && (await this.#parent(undo) !== head || await this.#git("rev-parse", undo + "^{tree}") !== tree)) undo = "";
-      const staged = this.#prefix ? "" : await this.#git("write-tree");
-      const atHead = this.#prefix ? await this.#indexClean(paths, head) : staged === headTree;
-      const atUndo = !!undo && (this.#prefix ? await this.#indexClean(paths, tree) : staged === tree);
-      if (!atHead && !atUndo) throw new Error(halfDone);
-      const publish = async () => {
-        if (this.#prefix) await this.#publishTree(head, undo, title, paths, atUndo);
-        else {
-          if (await this.#git("rev-parse", "HEAD") !== head) throw new Error("笔记历史刚有新提交，请重新撤销");
-          const actual = await this.#git("write-tree");
-          if (actual !== headTree && actual !== tree) throw new Error(halfDone);
-          if (actual !== tree) await this.#git("read-tree", "-i", "-m", head, undo);
-          await this.#git("update-ref", "-m", title, "HEAD", undo, head);
-        }
-        await this.#git("update-ref", "-d", ref, pending);
-      };
-      // The real index is updated only after every working file has been written.
-      // A later owner edit in this window already belongs on top of the undo.
-      if (atUndo) return await publish();
-      const observed = await Promise.all(paths.map(path => this.#undoDiskEntry(path)));
-      const matchesPlan = undo && (await Promise.all(paths.map(async (path, i) =>
-        observed[i] === await entry(pending + "^2", path) || observed[i] === await entry(pending, path)))).every(Boolean);
-      if (!matchesPlan) {
-        // An outside commit or a new save since an interrupted merge can still be
-        // compatible. Build the new plan from today's HEAD and actual file bytes.
-        await indexed(["read-tree", head]);
-        await indexed(["update-index", "-z", "--index-info"], paths.map((path, i) =>
-          `${observed[i] || "0 " + "0".repeat(head.length)}\t${this.#repoPath(path)}\0`).join(""));
-        const local = await this.#git("commit-tree", (await indexed(["write-tree"])).trim(), "-p", head, "-m", "Notes before undo");
-        undo ||= await this.#git("commit-tree", tree, "-p", head, "-m", title, "-m", `This reverts commit ${target}.`);
-        const merged = await this.#mergedTree(head, local, undo).catch(() => "");
-        if (!merged) throw new Error(undoConflict);
-        // First parent is the public receipt. Second parent keeps the owner's input.
-        const next = await this.#git("commit-tree", merged, "-p", undo, "-p", local, "-m", "Pending note undo");
-        await this.#git("update-ref", ref, next, pending);
-        pending = next;
-      }
-      // Materialize through the Git filters before publishing. Renaming out of a
-      // private sibling directory also keeps a 0600 working note private.
-      await indexed(["read-tree", pending]);
-      for (const [i, path] of paths.entries()) {
-        const before = observed[i]!;
-        const after = await entry(pending, path);
-        if (before === after) continue;
-        if (after && !/^100(?:644|755) /.test(after)) throw new Error(undoConflict);
-        const file = join(this.#root, path);
-        let directory = this.#root;
-        for (const name of path.split("/").slice(0, -1)) {
-          directory = join(directory, name);
-          await mkdir(directory).catch(error => { if (error.code !== "EEXIST") throw error; });
-          if (!(await lstat(directory)).isDirectory()) throw new Error(undoConflict);
-        }
-        const staging = await mkdtemp(join(directory, ".dou-undo-"));
-        try {
-          const replacement = join(staging, this.#repoPath(path));
-          if (after) await indexed(["checkout-index", "--prefix=" + staging + "/", "--", path]);
-          const info = await lstat(file).catch(error => { if (!missing(error)) throw error; });
-          if (before !== await this.#undoDiskEntry(path)) throw new Error(undoConflict);
-          if (!after) await rm(file);
-          else if (!info) await link(replacement, file);
-          else {
-            let mode = info.mode & 0o777;
-            if (before.slice(0, 6) !== after.slice(0, 6)) mode = after.startsWith("100755") ? mode | ((mode & 0o444) >> 2) : mode & ~0o111;
-            await chmod(replacement, mode);
-            await rename(replacement, file);
-          }
-        } finally { await rm(staging, { recursive: true, force: true }); }
-      }
-      await publish();
-    } finally { await rm(temp, { recursive: true, force: true }); }
-  }
-
-  // Upgrade a short ID only when it names exactly one object, then verify the actual task commit.
-  revert(hash: string, task: TaskCommit, legacyEdits?: ReadonlyMap<string, (string | { oldText: string; newText: string })[]>) {
+  // Undoes a task's commit with a new commit, so the undo can itself be undone. A short ID is upgraded only when it names one
+  // object, and the commit must carry the task's message and touch only its files. A file changed since is left to the owner.
+  revert(hash: string, task: TaskCommit) {
     return this.#serial(async () => {
       const original = /^[a-f\d]{4,64}$/u.test(hash) ? await this.#git("rev-parse", "--disambiguate=" + hash) : "";
       if (!/^(?:[a-f\d]{40}|[a-f\d]{64})$/u.test(original) || await this.#git("cat-file", "-t", original) !== "commit") throw new Error(unknownRevision);
-      const body = await this.#gitRaw("show", "-s", "--format=format:%B", original);
       const paths = this.#undoPaths(await this.#gitRaw("diff-tree", "--root", "--no-commit-id", "--no-relative", "--no-renames", "--name-only", "-r", "-z", original));
-      if (body !== commitMessage(taskCommitSubject(task), task.prompt) || !paths.every(path => task.changes.includes(path))) throw new Error(unknownRevision);
-      const current = await this.#inHistory(original);
-      const privateChange = await this.#privateChange(task, original, current);
-      if (!paths.length && !privateChange) throw new Error(unknownRevision);
-      // Git writes the ID of the actual (possibly rebased) commit into the receipt.
-      // Match the entire inverse tree, so quoting the message isn't enough evidence.
-      const title = `Revert "${await this.#git("show", "-s", "--format=%s", original)}"`;
-      const receipt = async () => {
-        const matches = [];
-        for (const candidate of await this.#candidates(title)) {
-          const text = await this.#gitRaw("show", "-s", "--format=format:%B", candidate);
-          if (!text.startsWith(title + "\n\n")) continue;
-          const source = /^This reverts commit ([a-f\d]{40}|[a-f\d]{64})\.\n$/u.exec(text.slice(title.length + 2))?.[1];
-          if (!source) continue;
-          if (privateChange ? source !== privateChange : source !== original && source !== current &&
-              (!current || await this.#inHistory(source).catch(() => undefined) !== current)) continue;
-          if (await this.#appliedToParent(source, await this.#parent(source), candidate)) matches.push(candidate);
-        }
-        if (matches.length > 1) throw new Error(unknownRevision);
-        return matches[0];
-      };
-      const existing = await receipt();
-      const planRef = `refs/dou/pending-undo/${original}`;
-      const plan = await this.#git("rev-parse", "--verify", planRef).catch(() => "");
-      if (existing) {
-        if (plan && await this.#git("rev-parse", plan + "^1") === existing) await this.#git("update-ref", "-d", planRef, plan);
-        return this.#committed(existing, false);
-      }
-      if (!current) throw new Error(unknownRevision);
-      if (legacyEdits) {
-        const unsafe = "无法核实这次提交里哪些改动应该撤销，已保留原文件。请核对后再改。";
-        const change = privateChange ?? original;
-        const parent = await this.#parent(change);
-        // A rebase can change the public delta. Check every path in the actual inverse.
-        const affected = privateChange ? this.#undoPaths(await this.#gitRaw("diff", "--no-relative", "--no-renames", "--name-only", "-z", parent, change)) : paths;
-        for (const path of affected) {
-          if (task.noteWrites && Object.hasOwn(task.noteWrites, path) && task.noteWrites[path]) continue;
-          const ops = legacyEdits.get(path);
-          if (!task.changes.includes(path) || !ops?.length) throw new Error(unsafe);
-          const entry = await this.#git("ls-tree", "--format=%(objectmode) %(objectname)", parent, "--", path);
-          const [mode, blob] = entry.split(" ");
-          if (entry && mode !== "100644" && mode !== "100755") throw new Error(unsafe);
-          let text = blob ? await this.#filteredBlob(path, blob) : undefined;
-          for (const op of ops) {
-            if (typeof op === "string") {
-              if (text !== undefined) throw new Error(unsafe);
-              text = op;
-            } else {
-              if (text === undefined || !op.oldText || text.split(op.oldText).length !== 2) throw new Error(unsafe);
-              text = text.replace(op.oldText, () => op.newText);
-            }
-          }
-          const expected = (await this.#runGit(["hash-object", "--path=" + path, "--stdin"], text)).trim();
-          const saved = await this.#git("ls-tree", "--format=%(objectmode) %(objectname)", change, "--", path);
-          if (saved !== `${mode || "100644"} ${expected}`) throw new Error(unsafe);
-        }
-      }
-      if (await this.#gitBusy() || !this.#prefix && !plan && !await this.#git("diff", "--cached", "--quiet").then(() => true, () => false)) throw new Error(`${halfDone}，先处理完才能撤销`);
+      if (await this.#gitRaw("show", "-s", "--format=format:%B", original) !== commitMessage(taskCommitSubject(task), task.prompt) ||
+          !paths.length || !paths.every(path => task.changes.includes(path))) throw new Error(unknownRevision);
+      if (await this.#gitBusy()) throw new Error(`${halfDone}，先处理完才能撤销`);
       const head = await this.#git("rev-parse", "HEAD");
-      const target = privateChange ?? current;
-      const tree = await this.#mergedTree(target, head, await this.#parent(target)).catch(() => "");
+      // Git's three-way result of taking the change back out of HEAD, computed without touching the index or the files.
+      const tree = await this.#git("merge-tree", "--write-tree", "--no-messages", "--merge-base=" + original, head, original + "^").catch(() => "");
       if (!tree || tree === await this.#git("rev-parse", head + "^{tree}")) throw new Error(undoConflict);
-      await this.#applyUndo(planRef, plan, head, target, tree, title);
-      const written = await receipt();
-      if (!written) throw new Error("未能核实这次撤销的提交，请检查笔记历史");
-      return this.#committed(written);
+      const changed = this.#undoPaths(await this.#gitRaw("diff", "--no-relative", "--no-renames", "--name-only", "-z", head, tree));
+      if ((await this.#statusEntries()).some(({ path }) => changed.includes(path))) throw new Error(undoConflict);
+      const title = `Revert "${await this.#git("show", "-s", "--format=%s", original)}"`;
+      const undo = await this.#git("commit-tree", tree, "-p", head, "-m", title, "-m", `This reverts commit ${original}.`);
+      // Only the undone files follow the new HEAD; whatever else the owner has staged stays staged.
+      await this.#git("update-ref", "-m", title, "HEAD", undo, head);
+      await this.#git("restore", "--source=HEAD", "--staged", "--worktree", "--", ...changed);
+      return this.#committed();
     });
   }
 
@@ -1072,19 +614,13 @@ export class Workspace {
   // Says in Max's words why the commit did not reach the remote; git's own reason goes to the log.
   async #push() {
     if (!await this.#shared()) return "";
-    const branch = await this.#git("symbolic-ref", "HEAD");
-    const tracking = await this.#git("for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)", branch);
-    const [remote, ref, pushRemote] = tracking.split("\0");
-    if (!remote || !ref?.startsWith("refs/heads/")) return "这次改动还在主 Mac 上，没有可同步的上游分支";
-    if (pushRemote && pushRemote !== remote) return "已配置的推送目标与上游不同，这次改动留在主 Mac 上";
-    // Only this branch is shared. A repository's mirror or wildcard push configuration
-    // must never publish the original notes kept in refs/dou or other private work.
-    const push = () => this.#git("-c", `remote.${remote}.mirror=false`, "push", "--quiet", "--no-follow-tags", "--", remote, "HEAD:" + ref).then(() => "", errorMessage);
+    const push = () => this.#git("push", "--quiet").then(() => "", errorMessage);
     if (!await push()) return "";
     const unsynced = (error: string) => {
       console.error("Dou could not push ~/AI:", error);
       return "这次改动没同步出去，还在主 Mac 上";
     };
+    // A rebase abort below must never end an operation the owner started.
     if (await this.#gitBusy()) return "笔记历史里还有进行中的操作，这次改动暂未同步";
     try {
       await this.#git("pull", "--rebase", "--quiet");
@@ -1095,147 +631,41 @@ export class Workspace {
     return failed && unsynced(failed);
   }
 
-  #indexClean(paths: readonly string[], revision?: string) {
-    return this.#git("diff", "--cached", "--quiet", "--ita-visible-in-index", ...(revision ? [revision] : []),
-      "--", ...(this.#prefix ? paths : [])).then(() => true, () => false);
+  // Whether the owner has staged any of these paths, which Dou's commit would take along.
+  #indexClean(paths: readonly string[]) {
+    return this.#git("diff", "--cached", "--quiet", "--ita-visible-in-index", "--", ...paths).then(() => true, () => false);
   }
 
+  // What the commit at the end of the task could not take: a note Git ignores, a staged change to it, or a merge in progress.
   async #assertWriteReady(path: string) {
-    if (!await this.#indexClean([path]) || this.#prefix && await this.#gitBusy()) {
-      throw new Error(`${halfDone}，请先处理暂存的改动，这篇笔记尚未写入`);
-    }
-  }
-
-  // Lock HEAD before Git merges just this commit's delta into the live index.
-  // read-tree owns index.lock and preserves staged entries on all unchanged paths.
-  async #publishTree(parent: string, written: string, title: string, paths: readonly string[], alreadyStaged = false,
-    { original, prepared, pinned }: { original?: string; prepared?: () => void; pinned?: boolean } = {}) {
-    const base = parent || await this.#git("hash-object", "-w", "-t", "tree", "/dev/null");
-    const preserve = original ? `create ${originalRef(original)} ${written}\n` : "";
-    const pin = pinned ? pendingCommitRef(written) : "";
-    if (pin) await this.#git("update-ref", pin, written);
-    const mergeIndex = async () => {
-      if (await this.#gitBusy()) throw new Error(halfDone);
-      if (alreadyStaged && await this.#indexClean(paths, written)) return;
-      if (!await this.#indexClean(paths, base)) throw new Error(halfDone);
-      prepared?.();
-      await this.#git("read-tree", "-i", "-m", base, written);
-    };
-    await new Promise<void>((resolve, reject) => {
-      let failure: unknown;
-      const git = execFile("git", this.#gitArgs(["update-ref", "-m", title, "--stdin"]), { timeout: 60_000 },
-        (error, _stdout, stderr) => {
-          if (failure) reject(failure);
-          else if (error) reject(Object.assign(new Error(stderr.trim() || error.message), { code: error.code }));
-          else resolve();
-        });
-      const output = git.stdout!;
-      const input = git.stdin!;
-      let replies = "";
-      const prepared = (chunk: string) => {
-        replies += chunk;
-        if (!replies.includes("prepare: ok\n")) return;
-        output.off("data", prepared);
-        void mergeIndex().then(() => input.end("commit\n"), error => { failure = error; input.end("abort\n"); });
-      };
-      output.setEncoding("utf8").on("data", prepared);
-      input.on("error", () => {}); // An early Git exit is reported by its callback.
-      const release = pin ? `delete ${pin} ${written}\n` : "";
-      input.write(`start\nupdate HEAD ${written} ${parent || "0".repeat(written.length)}\n${preserve}${release}prepare\n`);
-    }).catch(async error => {
-      if (pin) await this.#git("update-ref", "-d", pin, written).catch(() => {});
-      throw error;
+    if (!await this.#isGitRepo()) return;
+    if (await this.#gitBusy() || !await this.#indexClean([path])) throw new Error(`${halfDone}，请先处理暂存的改动，这篇笔记尚未写入`);
+    const ignored = await this.#git("check-ignore", "--quiet", "--", path).then(() => true, (error: { code: number }) => {
+      if (error.code === 1) return false;
+      throw new Error("无法核对笔记的版本设置，尚未写入");
     });
+    if (ignored) throw new Error("此文件被 Git 忽略，无法为它保留可撤销的版本，尚未写入");
   }
 
-  commit(paths: readonly string[], subject: string, body: string,
-    task: Pick<TaskCommit, "originals" | "originalPaths" | "noteWrites"> & { pendingRevision?: string } = {},
-    preparing?: (revision: string, savedPaths: string[]) => void) {
+  // One commit of exactly these paths as they are on disk. Whatever else the owner has staged stays staged.
+  commit(paths: readonly string[], subject: string, body: string) {
     return this.#serial(async () => {
-      if (!paths.length || !await this.#isGitRepo()) {
-        if (task.pendingRevision) throw new Error("找不到重启前保存的笔记版本，请核对笔记历史");
-        return;
-      }
-      if (this.#prefix) for (const path of paths) this.#repoPath(path);
-      if (task.pendingRevision) {
-        const written = task.pendingRevision;
-        if (!this.#prefix || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(written) ||
-            await this.#gitRaw("show", "-s", "--format=format:%B", written).catch(() => undefined) !== commitMessage(subject, body)) {
-          throw new Error("无法核实重启前为这件事准备的笔记版本，请核对笔记历史");
-        }
-        const changed = (await this.#gitRaw("diff-tree", "--root", "--no-commit-id", "--no-renames", "--no-relative", "--name-only", "-r", "-z", written)).split("\0").filter(Boolean);
-        if (changed.some(path => !paths.includes(this.#notePath(path) ?? ""))) throw new Error("这次记录的文件与原任务不符，请核对笔记历史");
-        const head = await this.#git("rev-parse", "--verify", "HEAD").catch(() => "");
-        if (!head || !await this.#ancestor(written, head)) {
-          const parent = await this.#git("show", "-s", "--format=%P", written);
-          if (head !== parent) {
-            await this.#git("update-ref", "-d", pendingCommitRef(written), written).catch(() => {});
-            throw new Error("重启期间笔记已有另一笔提交，已保留现有改动，请核对笔记历史");
-          }
-          await this.#publishTree(parent, written, subject, paths, true, { original: task.originalPaths?.length ? task.originals : undefined, pinned: true });
-        }
-        return { ...await this.#committed(written), originalPaths: [...(task.originalPaths ?? [])] };
-      }
+      if (!paths.length || !await this.#isGitRepo()) return;
       if (!await this.#indexClean(paths)) throw new Error(halfDone);
-      const changed = [];
-      const savedPaths = [];
-      for (const path of paths) {
-        if (!await this.#noteChanged(task, path)) continue;
-        if (task.originalPaths?.includes(path)) savedPaths.push(path);
-        changed.push(path);
-      }
+      const changed = (await this.#statusEntries()).filter(({ path }) => paths.includes(path));
       if (!changed.length) return;
-      const parent = await this.#git("rev-parse", "--verify", "HEAD").catch(() => "");
-      const stage = async (index?: string) => {
-        const writes = task.noteWrites ?? {};
-        const disk = changed.filter(path => !Object.hasOwn(writes, path));
-        if (disk.length) await this.#runGit(["add", "--", ...disk], undefined, index);
-        const entries = changed.filter(path => Object.hasOwn(writes, path)).map(path => `${writes[path]}\t${this.#repoPath(path)}\0`);
-        if (entries.length) await this.#runGit(["update-index", "-z", "--index-info"], entries.join(""), index);
-      };
-      if (this.#prefix) {
-        const temp = await mkdtemp(join(tmpdir(), "dou-commit-"));
-        try {
-          const index = join(temp, "index");
-          const base = parent ? await this.#git("rev-parse", parent + "^{tree}") : await this.#git("hash-object", "-w", "-t", "tree", "/dev/null");
-          await this.#runGit(["read-tree", base], undefined, index);
-          await stage(index);
-          const tree = (await this.#runGit(["write-tree"], undefined, index)).trim();
-          if (!savedPaths.length && tree === base) return;
-          const written = (await this.#runGit(["commit-tree", tree, ...(parent ? ["-p", parent] : [])], commitMessage(subject, body))).trim();
-          await this.#publishTree(parent, written, subject, changed, false, {
-            original: savedPaths.length ? task.originals : undefined, pinned: !!preparing, prepared: preparing && (() => preparing(written, savedPaths)),
-          });
-          return { ...await this.#committed(written), originalPaths: savedPaths };
-        } catch (error) {
-          if (!(error as NodeJS.ErrnoException)?.code) throw error;
-          console.error("Dou could not record its note change:", errorMessage(error));
-          throw new Error("记录改动时出错了，请核对笔记和版本历史");
-        } finally { await rm(temp, { recursive: true, force: true }); }
-      }
+      const untracked = changed.filter(({ code }) => code === "??").map(({ path }) => path);
       try {
-        await stage();
-        if (!savedPaths.length && await this.#indexClean(changed)) return;
-        await this.#git("commit", "--quiet", ...(savedPaths.length ? ["--allow-empty"] : []), "--cleanup=verbatim", "--message", subject, "--message", body);
+        // A commit of named paths takes only files Git knows; intent-to-add makes a new note one of them.
+        if (untracked.length) await this.#git("add", "--intent-to-add", "--", ...untracked);
+        await this.#git("commit", "--quiet", "--only", "--cleanup=verbatim", "--message", subject, "--message", body,
+          "--", ...changed.map(({ path }) => path));
       } catch (error) {
-        await this.#git("reset", "--quiet", "--", ...changed).catch(() => {});
+        if (untracked.length) await this.#git("reset", "--quiet", "--", ...untracked).catch(() => {});
         console.error("Dou could not commit to ~/AI:", errorMessage(error));
         throw new Error("记录改动时出错了，笔记里的改动还在");
       }
-      // A post-commit hook or another editor can have committed again before git returned.
-      const ours = async (candidate: string) => await this.#git("show", "-s", "--format=%P", candidate) === parent &&
-        await this.#gitRaw("show", "-s", "--format=format:%B", candidate) === commitMessage(subject, body);
-      const head = await this.#git("rev-parse", "HEAD");
-      let written = head;
-      if (!await ours(head)) {
-        const matches = [];
-        for (const candidate of await this.#candidates(subject.split("\n")[0]!)) if (await ours(candidate)) matches.push(candidate);
-        if (matches.length !== 1) throw new Error("未能核实这次记录的提交，请检查笔记历史");
-        written = matches[0]!;
-      }
-      // Sync may rebase the task. Keep the version its private preimages were based on.
-      if (savedPaths.length && task.originals) await this.#git("update-ref", originalRef(task.originals), written, "");
-      return { ...await this.#committed(written), originalPaths: savedPaths };
+      return this.#committed();
     });
   }
 }

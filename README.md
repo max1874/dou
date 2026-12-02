@@ -39,13 +39,13 @@ If your notes live inside a larger Git repository, select just the notes folder.
 
 Ask a question whose answer is in your notes. Dou shows the filename, line number and original quotation. Existing `AGENTS.md` and `INDEX.md` guide its search and where it records decisions.
 
-If the model provider rejects your key, open **Dou → 设置** on the Mac where you first entered it. Enter the replacement under **模型 API 密钥** and choose **更换**. Once Dou confirms the change, new model requests use that key, including the next step of a running task. If the failed question offers **再试一次**, you can retry it in the same conversation.
+If the model provider rejects your key, open **Dou → 设置** on the Mac where you first entered it. Enter the replacement under **模型 API 密钥** and choose **更换**. Dou restarts with the new key; as after any restart, a task interrupted before it changed anything starts again. If the failed question offers **再试一次**, you can retry it in the same conversation.
 
 To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's Dou menu, **连接其他设备…** shows a pairing link and a QR code for phones. Every paired device reaches the same conversation and notes.
 
 To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you can import your own Google Desktop app JSON file and authorize the account in your browser. The same mailbox is then available through Dou's other entrances. [Connect your own Gmail account](docs/plugins.md#connect-your-own-gmail-account)
 
-For new-mail reminders, open **新邮件提醒** from the Mac mail plugin or Dou's profile on a phone. Choose a channel and tell Dou which connected mailbox to watch. New senders and subjects appear in that channel until you ask Dou to pause. [Channel mail reminders](docs/plugins.md#new-mail-in-a-channel)
+For new-mail reminders, tell Dou in a channel which connected mailbox to watch. Each new message's sender and subject then appear in that channel until you ask Dou to pause. [Channel mail reminders](docs/plugins.md#new-mail-in-a-channel)
 
 ## In the terminal
 
@@ -90,8 +90,6 @@ For a workspace, install an executable at `~/.config/dou/<workspace-id>/start-ho
 ## Feishu
 
 Feishu reaches the same Dou on the primary Mac. Dou accepts private messages from the users listed in `DOU_FEISHU_USERS`, including text, pictures and file attachments. A reaction acknowledges the message, and the result returns to Feishu in one reply. You can ask Dou to stop work in plain words. When the notes are a git clone with a remote, each task pulls committed updates and pushes its changes.
-
-Attach a recording as a file in the app or Feishu and ask Dou about it. For example, ask which meeting place the speaker finally chose and what your notes say about it. When the words are needed, the primary Mac transcribes the file with an installed Apple speech model. Mandarin is the default. You can name another language in the request. The configured language model receives the resulting text to answer your question.
 
 Existing launcher-based Feishu installations keep their settings when the desktop app takes over. The manual installation below uses a Feishu self-built app with the bot capability and the permissions `im:message.p2p_msg:readonly`, `im:message:send_as_bot` and `im:message.reactions:write_only`. Its launcher reads `~/.config/dou/<workspace-id>/env` (mode 600):
 

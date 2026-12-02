@@ -41,8 +41,6 @@ struct PluginsView: View {
 }
 
 private struct PluginCard: View {
-    @Environment(Model.self) private var model
-    @State private var showingMailWatch = false
     let plugin: PluginInfo
     let mailAccounts: [MailAccountInfo]
 
@@ -114,26 +112,7 @@ private struct PluginCard: View {
             }
 
             if plugin.name == "mail" && plugin.status == "active" {
-                VStack(alignment: .leading, spacing: 10) {
-                    Button("新邮件提醒…") { showingMailWatch = true }
-                        .buttonStyle(.coss(.secondary, size: .sm))
-                    ConnectGmail()
-                }
-                .padding(.leading, 48)
-                .sheet(isPresented: $showingMailWatch) {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("新邮件提醒").font(.title3.bold())
-                            Spacer()
-                            Button("完成") { showingMailWatch = false }.keyboardShortcut(.cancelAction)
-                        }
-                        .padding(20)
-                        Divider()
-                        MailWatchView()
-                    }
-                    .environment(model.conversation)
-                    .frame(width: 510, height: 580)
-                }
+                ConnectGmail().padding(.leading, 48)
             }
         }
         .padding(16)
@@ -219,12 +198,7 @@ private struct ConnectGmail: View {
         defer { busy = false }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let file = try? FileHandle(forReadingFrom: url) else {
-            failure = "文件没能打开，请重新选择。"
-            return
-        }
-        defer { try? file.close() }
-        guard let data = try? file.read(upToCount: 65537), data.count <= 65536 else {
+        guard let data = try? Data(contentsOf: url), data.count <= 65536 else {
             failure = "请选择从 Google 下载的桌面客户端 JSON 文件。"
             return
         }

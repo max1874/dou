@@ -90,7 +90,8 @@ let calls = 0;
 const call = (name: string, args: object) => ({ index: 0, id: `call_${++calls}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 async function script(messages: Message[]): Promise<{ text?: string[]; calls?: object[]; pause?: number; refuse?: true }> {
   const last = messages.findLast(message => message.role === "user")!;
-  const user = text(last.content);
+  // What Max said, without the reply rules the program appends to every message.
+  const user = text(last.content).split("（The program adds what follows")[0]!.trim();
   // Says which images reach the model: this message's, by their declared type, and every one the conversation shows.
   // A message with images that says 坏 stands for a picture the provider refuses: HTTP 400, as DeepSeek answers one,
   // wherever in the request it is.
@@ -116,7 +117,7 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
   }
   if (step === 0) return { calls: [call("grep", { phrase: "Raycast" })] };
   if (step === 1) return { calls: [call("read", { path: "Decisions.md" })] };
-  if (step === 2) return { calls: [call("cite", { path: "Decisions.md", quote: "启动器用 Raycast" })] };
+  if (step === 2) return { calls: [call("exec", { command: "dou-tool cite Decisions.md \"启动器用 Raycast\"", purpose: "记下出处" })] };
   return { text: ["启动器", "用的是 ", "Raycast，", "这是 11 月 1 日", "定下来的。"], pause: 300 };
 }
 const model = createServer(async (request, response) => {

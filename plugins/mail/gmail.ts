@@ -7,13 +7,12 @@ import {
   buildRfc2822Message,
   decodeHeader,
   htmlToSafeText,
-  MailRejected,
   normalizeDraft,
+  NotSent,
   sanitizePlainText,
   wrapUntrustedEmail,
 } from "./sanitize.ts";
 import type { ParsedAttachment } from "./sanitize.ts";
-export { MailRejected } from "./sanitize.ts";
 
 export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
@@ -36,12 +35,11 @@ export type MailSummary = {
   draft?: true;
 };
 
+// What arrived in the inbox after `cursor`. `reset` says the provider could not tell, so the cursor starts over from now.
 export type InboxChanges = {
   cursor: string;
-  messages: { id: string; from: string; subject: string; at?: number }[];
-  more: boolean;
+  messages: { id: string; from: string; subject: string }[];
   reset?: true;
-  uncertainStart?: true;
 };
 
 class GmailApiError extends Error {
@@ -113,20 +111,11 @@ export async function writeAtomicJson(file: string, data: unknown): Promise<void
   await rename(tmp, file);
 }
 
+// A token belongs to the address that authorized it, so an alias given to another address cannot use it.
 async function readGmailToken(file: string, email: string): Promise<StoredToken> {
   const token = JSON.parse(await readFile(file, "utf8")) as StoredToken;
-  // Older installations assigned an alias to one address without storing it in the token.
   if (token.email !== undefined && token.email.toLowerCase() !== email.toLowerCase()) throw new Error("Gmail 账号需要重新授权。");
   return token;
-}
-
-// Pin an old token before changing who owns this alias. If no account owns an orphaned token, no address may use it.
-export async function bindLegacyGmailToken(dataDir: string, alias: string, previousEmail?: string): Promise<void> {
-  const file = join(dataDir, "tokens", `${alias}.json`);
-  let token: StoredToken;
-  try { token = JSON.parse(await readFile(file, "utf8")) as StoredToken; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-  if (token.email === undefined) await writeAtomicJson(file, { ...token, email: previousEmail ?? "" });
 }
 
 type GmailPart = {
@@ -255,11 +244,7 @@ export class GmailDriver {
   }
 
   async #api<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const sending = method === "POST" && path === "/drafts/send";
-    const token = await this.#accessToken(signal).catch(error => {
-      if (sending) throw new MailRejected("未能取得邮箱授权，邮件尚未提交给 Gmail。");
-      throw error;
-    });
+    const token = await this.#accessToken(signal);
     const res = await fetch(`${this.#apiBase}${path}`, {
       method,
       redirect: method === "GET" ? "follow" : "error",
@@ -271,12 +256,6 @@ export class GmailDriver {
       signal,
     });
     if (!res.ok) {
-      if (sending) {
-        if ([400, 401, 403, 404, 413, 422, 429].includes(res.status)) {
-          throw new MailRejected(`Gmail 拒绝了这次发送请求（HTTP ${res.status}）。`);
-        }
-        throw new Error(`Gmail 未确认发送结果（HTTP ${res.status}）。`);
-      }
       const text = await res.text().catch(() => "");
       throw new GmailApiError(res.status, `Gmail API ${method} ${path} failed (${res.status}): ${text.slice(0, 240)}`);
     }
@@ -295,96 +274,34 @@ export class GmailDriver {
     return profile.historyId!;
   }
 
-  // Save the history watermark before listing. Arrivals during the scan are also
-  // covered by history, and the channel's transaction deduplicates their IDs.
-  async inboxStart(since: number, signal?: AbortSignal): Promise<string> {
-    return `since:${since}:${await this.inboxCursor(signal)}`;
-  }
-
-  async #inboxHeaders(ids: Iterable<string>, signal?: AbortSignal, since?: number) {
+  // Gmail keeps the change history for about a week; past that, or on any history it no longer has, start again from now.
+  async inboxChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
+    const ids = new Set<string>();
+    let next = cursor, pageToken: string | undefined;
+    do {
+      const query = new URLSearchParams({ startHistoryId: cursor, historyTypes: "messageAdded", labelId: "INBOX", maxResults: "100" });
+      if (pageToken) query.set("pageToken", pageToken);
+      let page: { history?: { messagesAdded?: { message: { id: string } }[] }[]; nextPageToken?: string; historyId: string };
+      try { page = await this.#api("GET", "/history?" + query, undefined, signal); }
+      catch (error) {
+        if (error instanceof GmailApiError && error.status === 404) return { cursor: await this.inboxCursor(signal), messages: [], reset: true };
+        throw error;
+      }
+      for (const change of page.history ?? []) for (const added of change.messagesAdded ?? []) ids.add(added.message.id);
+      next = page.historyId;
+      pageToken = page.nextPageToken;
+    } while (pageToken);
     const messages: InboxChanges["messages"] = [];
     for (const id of ids) {
-      const path = "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,labelIds,internalDate,payload/headers";
+      const path = "/messages/" + encodeURIComponent(id) + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,labelIds,payload/headers";
       let mail: GmailMessage;
       try { mail = await this.#api("GET", path, undefined, signal); }
       catch (error) { if (error instanceof GmailApiError && error.status === 404) continue; throw error; }
-      if (mail.id !== id) throw new Error("Gmail 返回了不同的邮件。");
-      if (!mail.labelIds?.includes("INBOX") || mail.labelIds.includes("DRAFT")) continue;
-      const at = /^\d+$/u.test(mail.internalDate ?? "") ? Number(mail.internalDate) : NaN;
-      if (since !== undefined) {
-        if (!Number.isSafeInteger(at)) throw new Error("Gmail 没有返回邮件的接收时间。");
-        if (at < since) continue;
+      if (mail.labelIds?.includes("INBOX") && !mail.labelIds.includes("DRAFT")) {
+        messages.push({ id, from: headerOf(mail, "From"), subject: headerOf(mail, "Subject") });
       }
-      messages.push({ id, from: headerOf(mail, "From"), subject: headerOf(mail, "Subject"),
-        ...(Number.isSafeInteger(at) ? { at } : {}) });
     }
-    return messages;
-  }
-
-  async inboxChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
-    if (cursor.startsWith("since:")) {
-      const match = /^since:(\d+)(?::(\d+)(?::([^:]+))?)?$/u.exec(cursor);
-      if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error("Gmail 的起始收件时间无法读取。");
-      const since = Number(match[1]), history = match[2], token = match[3];
-      if (!history) return { cursor: await this.inboxStart(since, signal), messages: [], more: true };
-      // Gmail search uses seconds; include the preceding second and check exact
-      // provider milliseconds in metadata rather than the sender's Date header.
-      const q = "after:" + Math.max(0, Math.floor(since / 1000) - 1);
-      const query = new URLSearchParams({ labelIds: "INBOX", q, maxResults: "20", fields: "messages/id,nextPageToken" });
-      if (token) query.set("pageToken", decodeURIComponent(token));
-      let page: { messages?: { id: string }[]; nextPageToken?: string };
-      try { page = await this.#api("GET", "/messages?" + query, undefined, signal); }
-      catch (error) {
-        if (token && error instanceof GmailApiError && [400, 404].includes(error.status)) {
-          return { cursor: await this.inboxStart(since, signal), messages: [], more: true };
-        }
-        throw error;
-      }
-      const messages = await this.#inboxHeaders(new Set((page.messages ?? []).map(m => m.id)), signal, since);
-      const next = page.nextPageToken ? `since:${since}:${history}:${encodeURIComponent(page.nextPageToken)}` : `handoff:${since}:${history}`;
-      if (next === cursor) throw new Error("Gmail 的邮件分页没有继续。");
-      return { cursor: next, messages, more: true };
-    }
-    // Keep the subscription boundary even after a successful history sync. Gmail can
-    // expire a healthy watch's history later. Its remaining inbox messages can still
-    // be recovered by date and deduplicated by provider ID in the channel transaction.
-    const handoff = /^handoff:(\d+):(.+)$/u.exec(cursor);
-    // Old numeric cursors carry no subscription date. Preserve their history and
-    // save the recovery boundary before a failed or interrupted first request.
-    if (!handoff) return { cursor: `handoff:${Date.now()}:${cursor}`, messages: [], more: true };
-    const [, since, history] = handoff;
-    const page = await this.#historyChanges(history!, signal);
-    if (page.reset) return { ...page, cursor: `since:${since}:${page.cursor}`, more: true };
-    return { ...page, cursor: `handoff:${since}:${page.cursor}` };
-  }
-
-  async #historyChanges(cursor: string, signal?: AbortSignal): Promise<InboxChanges> {
-    // Between pages, keep Google's page token and the last fully examined record.
-    // If the page token expires, that record is a durable place from which to continue.
-    const [start, checkpoint, token] = cursor.split(":");
-    if (!start || !/^\d+$/u.test(start) || (checkpoint !== undefined && !/^\d+$/u.test(checkpoint))) {
-      throw new Error("Gmail 的收件进度无法读取。");
-    }
-    const query = new URLSearchParams({ startHistoryId: start, historyTypes: "messageAdded", labelId: "INBOX", maxResults: "20" });
-    if (token) query.set("pageToken", decodeURIComponent(token));
-    type History = { id: string; messagesAdded?: { message: { id: string } }[] };
-    let page: { history?: History[]; nextPageToken?: string; historyId: string };
-    try {
-      page = await this.#api("GET", "/history?" + query, undefined, signal);
-    } catch (error) {
-      if (!(error instanceof GmailApiError)) throw error;
-      if (token && checkpoint && [400, 404].includes(error.status)) return this.#historyChanges(checkpoint, signal);
-      if (error.status !== 404) throw error;
-      return { cursor: await this.inboxCursor(signal), messages: [], more: false, reset: true };
-    }
-    const history = page.history ?? [];
-    const ids = new Set(history.flatMap(change => (change.messagesAdded ?? []).map(added => added.message.id)));
-    const messages = await this.#inboxHeaders(ids, signal);
-    const end = page.nextPageToken ? history.at(-1)?.id ?? checkpoint ?? start : page.historyId;
-    if (typeof end !== "string" || !/^\d+$/u.test(end)) throw new Error("Gmail 没有返回下一次收件的进度。");
-    const next = page.nextPageToken ? [start, end, encodeURIComponent(page.nextPageToken)].join(":") : end;
-    if (page.nextPageToken && next === cursor) throw new Error("Gmail 的邮件分页没有继续。");
-    return { cursor: next, messages, more: Boolean(page.nextPageToken) };
+    return { cursor: next, messages };
   }
 
   async #listByQuery(q: string | undefined, limit: number, signal?: AbortSignal): Promise<MailSummary[]> {
@@ -495,68 +412,26 @@ export class GmailDriver {
     return { ...draft, account: this.account.alias, draftId: created.id, threadId: created.message?.threadId ?? threadId };
   }
 
-  async getDraft(draftId: string, signal?: AbortSignal): Promise<MailDraftResult> {
-    const { id, message } = await this.#api<{ id: string; message: GmailMessage }>("GET", `/drafts/${encodeURIComponent(draftId)}?format=full`, undefined, signal)
-      .catch(() => { throw new Error("无法从 Gmail 读回这封草稿。请检查邮箱中的草稿，或重新起草。"); });
-    const part = message.payload;
-    const headers = (part?.headers ?? []).map(h => h.name?.toLowerCase() ?? "");
-    const extraHeaders = headers.some(h => /^(bcc|sender|reply-to|content-disposition|resent-.*)$/u.test(h));
-    const duplicateFields = ["from", "to", "cc", "subject", "content-type", "in-reply-to", "references"]
-      .some(h => headers.indexOf(h) !== headers.lastIndexOf(h));
-    const charset = /;\s*charset\s*=\s*"?([^;"\s]+)/iu.exec(headerOf(message, "Content-Type"))?.[1] ?? "utf-8";
-    if (id !== draftId || part?.mimeType?.toLowerCase() !== "text/plain" || part.filename || part.parts?.length ||
-        part.body?.attachmentId || typeof part.body?.data !== "string" || !/^(utf-8|us-ascii)$/iu.test(charset) || extraHeaders || duplicateFields) {
-      throw new Error("这封旧草稿无法完整展示，可能含有密送、附件或不支持的格式。请重新起草后再确认。");
-    }
-    let body: string;
-    try {
-      const bytes = Buffer.from(part.body.data, "base64url");
-      if (bytes.toString("base64url") !== part.body.data.replace(/=+$/u, "")) throw new Error();
-      body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    } catch { throw new Error("旧草稿的正文无法完整还原，请重新起草。"); }
-    const draft = normalizeDraft({
-      account: this.account.alias,
-      draftId,
-      threadId: message.threadId,
-      from: headerOf(message, "From"),
-      to: headerOf(message, "To"),
-      cc: headerOf(message, "Cc"),
-      subject: headerOf(message, "Subject"),
-      body,
-      inReplyTo: headerOf(message, "In-Reply-To") || undefined,
-      references: headerOf(message, "References") || undefined,
-    });
-    if (draft.from !== this.account.email) throw new Error("这封旧草稿的发件人与当前邮箱不符，请重新起草。");
-    return draft;
-  }
-
-  async updateDraft(draftId: string, opts: { to?: string; cc?: string; subject?: string; body: string }, signal?: AbortSignal): Promise<MailDraftResult> {
-    const existing = await this.getDraft(draftId, signal);
-    const draft = normalizeDraft({
-      ...existing,
-      to: opts.to?.trim() || existing.to,
-      cc: opts.cc?.trim() ?? existing.cc,
-      subject: opts.subject?.trim() || existing.subject,
-      body: opts.body,
-    });
-    const updated = await this.#api<{ id: string; message?: { threadId?: string } }>("PUT", `/drafts/${encodeURIComponent(draftId)}`, {
-      id: draftId,
+  // Dou's own record of the draft is what Max approves; Gmail's copy only mirrors it.
+  async updateDraft(draft: MailDraftResult, signal?: AbortSignal) {
+    await this.#api("PUT", `/drafts/${encodeURIComponent(draft.draftId)}`, {
+      id: draft.draftId,
       message: { raw: base64Url(buildRfc2822Message(draft)), threadId: draft.threadId },
     }, signal);
-    if (updated.id !== draftId) throw new Error("Gmail returned a different draft ID");
-    return { ...draft, threadId: updated.message?.threadId ?? draft.threadId };
   }
 
-  async sendDraft(draft: MailDraftResult, signal?: AbortSignal): Promise<{ account: string; draftId: string; messageId: string; threadId?: string }> {
-    if (draft.account !== this.account.alias || draft.from !== this.account.email) throw new MailRejected("发件人与当前邮箱不符，邮件尚未提交。");
+  async sendDraft(draft: MailDraftResult, signal?: AbortSignal) {
+    if (draft.from !== this.account.email) throw new NotSent("发件人与当前邮箱不符");
+    // A token refresh that fails happens before the send request; the request then finds the refreshed token stored.
+    await this.#accessToken(signal).catch(error => { throw new NotSent(error.message); });
     const deadline = AbortSignal.timeout(60_000);
-    // Gmail keeps the draft id across edits. Supply the approved content in the send request itself.
-    const sent = await this.#api<{ id: string; threadId?: string }>("POST", "/drafts/send", {
+    // The message in the request replaces the stored draft before it is sent, so Gmail sends the approved content
+    // ("you can provide updates in the send request", developers.google.com/workspace/gmail/api/guides/drafts).
+    const sent = await this.#api<{ id?: string }>("POST", "/drafts/send", {
       id: draft.draftId,
       message: { raw: base64Url(buildRfc2822Message(normalizeDraft(draft))), threadId: draft.threadId },
     }, signal ? AbortSignal.any([signal, deadline]) : deadline);
-    if (typeof sent.id !== "string" || !sent.id.trim()) throw new Error("Gmail 没有返回已发送邮件的编号。");
-    return { account: this.account.alias, draftId: draft.draftId, messageId: sent.id, threadId: sent.threadId };
+    if (!sent.id?.trim()) throw new Error("Gmail 没有返回已发送邮件的编号。");
   }
 }
 

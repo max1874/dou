@@ -45,8 +45,7 @@ const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =
 export class Model {
   readonly #endpoint: string;
   readonly #name: string;
-  readonly #key: () => string;
-  readonly #local: boolean;
+  readonly #key: string;
   readonly #deepseek: boolean;
   // The provider's own web search exists only on deepseek-flash: deepseek-v4-pro refuses every request that carries it (2026-11-26).
   readonly #searches: boolean;
@@ -54,7 +53,7 @@ export class Model {
   // The model's name as the provider knows it, e.g. deepseek-flash.
   get name() { return this.#name; }
 
-  constructor(base = "", name = "", key: string | (() => string) = "") {
+  constructor(base = "", name = "", key = "") {
     let url: URL;
     try {
       url = new URL(base || "https://api.deepseek.com");
@@ -66,17 +65,17 @@ export class Model {
       throw new Error("DOU_BASE_URL must be an API base URL without credentials, query or fragment");
     }
     const host = url.hostname;
-    this.#local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-    if (url.protocol !== "https:" && !(this.#local && url.protocol === "http:")) {
+    const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
       throw new Error("the model endpoint must use HTTPS or be on localhost");
     }
     this.#deepseek = host === "api.deepseek.com";
     this.#name = name || (this.#deepseek ? "deepseek-flash" : "");
     this.#searches = this.#deepseek && this.#name === "deepseek-flash";
     if (!this.#name) throw new Error("set DOU_MODEL for your model endpoint");
-    this.#key = typeof key === "function" ? key : () => key;
-    if (typeof key === "string" && !key && !this.#local) throw new Error("set DOU_API_KEY or select a local model endpoint");
+    if (!key && !local) throw new Error("set DOU_API_KEY or select a local model endpoint");
     this.#endpoint = url.href.replace(/\/+$/u, "") + "/chat/completions";
+    this.#key = key;
   }
 
   // Nothing has reached the caller yet, so a rate limit, a server error or a dropped connection is safe to send again. A
@@ -89,8 +88,6 @@ export class Model {
     for (;;) {
       const request = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
       let failure: unknown;
-      const key = this.#key();
-      if (!key && !this.#local) throw new Error("Dou 读不到模型密钥，请在主 Mac 的设置里重新填写。");
       try {
         const response = await fetch(this.#endpoint, {
           method: "POST",
@@ -99,7 +96,7 @@ export class Model {
           headers: {
             "Content-Type": "application/json",
             Accept: "text/event-stream",
-            ...(key ? { Authorization: "Bearer " + key } : {}),
+            ...(this.#key ? { Authorization: "Bearer " + this.#key } : {}),
           },
           body,
         });

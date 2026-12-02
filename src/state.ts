@@ -18,17 +18,15 @@ export type State = {
   history: Turn[];
   nextID: number;
   tasks: Task[];
-  // Task number and time of a requested undo, until both Git and conversation have recorded it.
-  pendingUndos?: Record<number, number>;
   // Persistent topic channels on the same Dou (e.g. "mail"); absent/undefined means the main Dou thread.
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
   // marked) for the apps' run history.
-  schedule: Record<string, { checked: number; paused?: boolean; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
+  schedule: Record<string, { checked: number; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
   // Scheduled messages recorded before they are sent, until Feishu has taken them.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
-  notices: { key: string; at: number; text: string; entrance?: "app"; topic?: string }[];
+  notices: { key: string; at: number; text: string; entrance?: "app" | null; topic?: string }[];
   // The changed, uncommitted files Dou last found with nothing running, so each is reported once.
   stranded: string[];
   // The last Feishu message Dou took; after a time offline, what Max said after it is read from the chat.

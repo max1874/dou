@@ -1,14 +1,14 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { openSync, closeSync, constants } from "node:fs";
-import { access, lstat, readFile, realpath, stat } from "node:fs/promises";
+import { access, lstat, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 import { connect, location, receive, workspaceState, write } from "./local.ts";
-import type { Event, FolderStat, Location, NotebookIdentity, Output } from "./local.ts";
+import type { Event, Location, Output } from "./local.ts";
 import { errorMessage } from "./harness.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
 
@@ -18,45 +18,17 @@ const clean = (text: string) => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-
 const coreDirectory = fileURLToPath(new URL("../", import.meta.url));
 const embedded = coreDirectory.endsWith("/Contents/Resources/DouCore/");
 
-async function notebookIdentity(path: string, info: FolderStat): Promise<NotebookIdentity> {
-  // The bundled helper obtains the persistent volume UUID from Foundation.
-  // An unpackaged development Core can also run on a machine without Dou.app.
-  if (process.platform === "darwin") {
-    const helpers = embedded ? [fileURLToPath(new URL("../../../Helpers/DouHost", import.meta.url))] : [
-      join(dirname(process.execPath), "DouHost"),
-      join(process.env.DOU_HOST_APP || join(homedir(), "Applications/Dou Host.app"), "Contents/MacOS/Dou"),
-    ];
-    for (const helper of helpers) {
-      const result = await promisify(execFile)(helper, ["--notebook-identity", path], { timeout: 5000 }).catch(error => {
-        if (embedded) throw new Error("无法核对笔记文件夹，请在主 Mac 打开 Dou。", { cause: error });
-      });
-      if (!result) continue;
-      const value = JSON.parse(result.stdout) as NotebookIdentity;
-      if (!value.volume || value.inode !== String(info.ino) || value.birth !== String(info.birthtimeNs)) {
-        throw new Error("笔记文件夹刚有变动，请重新打开 Dou。");
-      }
-      return value;
-    }
+// What `work` finds, or nothing when the path it looks at does not exist.
+async function unlessMissing<T>(work: Promise<T>) {
+  try { return await work; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  return { volume: "dev:" + info.dev, inode: String(info.ino), birth: String(info.birthtimeNs) };
 }
+const executable = async (path: string) => Boolean(await unlessMissing(access(path, constants.X_OK).then(() => true)));
 
 async function configuredLauncher(path: string) {
   if (process.env.DOU_API_KEY || process.env.DOU_BASE_URL || process.env.DOU_MODEL) return false;
-  try {
-    await access(path, constants.X_OK);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-}
-
-async function optionalFile(path: string) {
-  try { return await readFile(path, "utf8"); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
+  return executable(path);
 }
 
 type Primary = "desktop" | "legacy";
@@ -65,8 +37,10 @@ function configDirectory() {
   return process.env.DOU_CONFIG_DIR || join(homedir(), ".config/dou");
 }
 
+// The launcher install-macos --autostart wrote, and the Mac app's copy of it: the Mac mini starts this way, its keys in the
+// env file beside the launcher.
 async function legacyInstallation(config: string, workspace?: string) {
-  const saved = await optionalFile(join(config, "autostart.primary")) ?? await optionalFile(join(config, "autostart"));
+  const saved = await unlessMissing(readFile(join(config, "autostart.primary"), "utf8")) ?? await unlessMissing(readFile(join(config, "autostart"), "utf8"));
   if (saved === undefined) return;
   const lines = saved.trimEnd().split("\n");
   if (workspace && lines[4] !== workspace) return;
@@ -77,50 +51,34 @@ async function legacyInstallation(config: string, workspace?: string) {
 async function selectedTerminal(requested?: string): Promise<{ place: Location; primary?: Primary }> {
   const config = configDirectory();
   // An unreadable or expired pairing still means this Mac is a client. Never read its credentials here.
-  const remote = await lstat(join(config, "remote.json")).catch(error => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  if (remote) throw new Error("这台 Mac 是副 Mac。请在 Dou.app 连接主 Mac，或在主 Mac 的终端使用 dou。");
-
+  if (await unlessMissing(lstat(join(config, "remote.json")))) {
+    throw new Error("这台 Mac 是副 Mac。请在 Dou.app 连接主 Mac，或在主 Mac 的终端使用 dou。");
+  }
   const legacy = await legacyInstallation(config);
   let folder: unknown = legacy?.folder;
   if (!legacy) {
-    const settings = await optionalFile(join(config, "primary.json"));
+    const settings = await unlessMissing(readFile(join(config, "primary.json"), "utf8"));
     if (settings === undefined) {
       if (!requested) throw new Error("请先在 Dou.app 选择主 Mac 或配对已有的 Dou。开发工作区可用 --workspace 指定。");
-      return { place: await location(requested, notebookIdentity) };
+      return { place: await location(requested) };
     }
     try { folder = JSON.parse(settings)?.folder; } catch { /* Report the configuration, never its contents. */ }
   }
   if (typeof folder !== "string" || !isAbsolute(folder)) throw new Error("Dou 的主 Mac 笔记位置无效，请打开 Dou.app 查看。");
-  const place = await location(folder, notebookIdentity, legacy?.state ?? workspaceState(folder));
+  const place = await location(folder, legacy?.state ?? workspaceState(folder));
   if (requested && await realpath(requested) !== place.workspace) throw new Error("这台主 Mac 已选择笔记文件夹：" + place.workspace);
   return { place, primary: legacy ? "legacy" : "desktop" };
 }
 
+// Supervisors name the state. Those built before DOU_HOST_STATE pass the workspace their launcher names.
 async function serveLocation(directory: string) {
-  let expected = process.env.DOU_HOST_STATE;
-  if (!expected && isAbsolute(directory)) {
-    // Older supervisors pass the original canonical workspace. A legacy launcher
-    // can override the inherited state base after installation saved the lock path.
-    expected = (await legacyInstallation(configDirectory(), directory))?.state;
-    if (!expected) {
-      const previous = workspaceState(directory);
-      const lock = await lstat(join(previous, "host.lock")).catch(error => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (lock) expected = previous;
-    }
-  }
-  return location(directory, notebookIdentity, expected, true);
+  return location(directory, process.env.DOU_HOST_STATE || (await legacyInstallation(configDirectory(), directory))?.state);
 }
 
 async function desktopBundle() {
   if (embedded) return fileURLToPath(new URL("../../../../", import.meta.url));
   for (const app of ["/Applications/Dou.app", join(homedir(), "Applications/Dou.app")]) {
-    try { await access(join(app, "Contents/Helpers/DouHost"), constants.X_OK); return app; } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    if (await executable(join(app, "Contents/Helpers/DouHost"))) return app;
   }
 }
 
@@ -189,17 +147,7 @@ async function terminal(place: Location, primary?: Primary) {
   let busy: number | undefined;
   let closing = false;
   const results: Output[] = [];
-  // A slow stdout callback can confirm only its own screen, even if another message has since been typed.
-  let screen: { presentation?: number } = {};
-  const display = (event: Output) => {
-    const text = clean(event.text);
-    const here: typeof screen | undefined = text.trim() ? (screen = {}) : undefined;
-    process.stdout.write(event.type === "text" ? text : "\n" + text + "\n", error => {
-      if (error) return;
-      if (here) here.presentation = event.presentation;
-      if (event.receipt !== undefined) write(socket, { received: event.receipt });
-    });
-  };
+  const display = (event: Output) => print(event.type === "text" ? clean(event.text) : "\n" + clean(event.text) + "\n");
   const disconnect = () => {
     if (closing) return;
     closing = true;
@@ -258,8 +206,7 @@ async function terminal(place: Location, primary?: Primary) {
         if (busy === undefined) print(prompt);
         continue;
       }
-      write(socket, { line, after: screen.presentation ?? null });
-      screen = {};
+      write(socket, { line });
     }
   } finally {
     disconnect();
@@ -282,7 +229,6 @@ async function main() {
     help: { type: "boolean", short: "h" },
     serve: { type: "boolean" },
     "prepare-workspace": { type: "boolean" },
-    "expected-notebook": { type: "string" },
     "author-name": { type: "string" },
     "author-email": { type: "string" },
   } });
@@ -297,16 +243,7 @@ async function main() {
   }
   if (values["prepare-workspace"]) {
     const { prepareWorkspace } = await import("./service.ts");
-    const folder = await realpath(values.workspace ?? ".");
-    const root = await stat(folder, { bigint: true });
-    if (values["expected-notebook"]) {
-      const selected = JSON.parse(values["expected-notebook"]) as NotebookIdentity;
-      const current = await notebookIdentity(folder, root);
-      if (current.volume !== selected?.volume || current.inode !== selected.inode || current.birth !== selected.birth) {
-        throw new Error("所选的笔记文件夹刚有变动，请重新选择。");
-      }
-    }
-    await prepareWorkspace(folder, values["author-name"], values["author-email"], root);
+    await prepareWorkspace(values.workspace ?? ".", values["author-name"], values["author-email"]);
     return;
   }
   if (values.serve) {

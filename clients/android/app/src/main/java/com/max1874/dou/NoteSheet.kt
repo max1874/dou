@@ -68,11 +68,10 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var movedPath by remember(reference) { mutableStateOf<String?>(null) }
-    var lastRead by remember(reference) { mutableStateOf<NoteReading.Current?>(null) }
-    var reading by remember(reference, client) { mutableStateOf<NoteReading?>(null) }
+    // Kept while the connection drops, and read again once it is back.
+    var reading by remember(reference) { mutableStateOf<NoteReading?>(null) }
     val current = reading as? NoteReading.Current
     val error = (reading as? NoteReading.Unavailable)?.reason
-    val shown = current ?: lastRead?.takeIf { error == null }
     val quoteStatus = if (current != null) current.mismatch else error ?:
         if (client == null) "还没连上 Dou，暂时无法核对现在的笔记。" else "正在核对现在的笔记…"
     val list = rememberLazyListState()
@@ -83,23 +82,19 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             val note = client.note(reference)
             if (note.has("unavailable")) {
                 movedPath = null
-                lastRead = null
                 reading = NoteReading.Unavailable(note.getString("unavailable"))
                 return@LaunchedEffect
             }
             movedPath = note.getString("path").takeIf { it != reference.path }
-            val loaded = reference.resolve(note.getString("text"))
-            lastRead = loaded
-            reading = loaded
+            reading = reference.resolve(note.getString("text"))
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
             movedPath = null
-            lastRead = null
             reading = NoteReading.Unavailable(if (reference.quote != null) "暂时打不开这条笔记。" else failure.reason())
         }
     }
-    LaunchedEffect(current, shown) {
+    LaunchedEffect(current) {
         if (reference.quote != null && quoteStatus != null) {
             list.scrollToItem(0)
             return@LaunchedEffect
@@ -119,10 +114,7 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
                 Text(reference.path.noteName, style = MaterialTheme.typography.titleMedium)
                 // The note's folder, if it is not at the top of ~/AI, and the cited line.
                 val line = if (reference.quote == null) reference.line else current?.line
-                val stale = if (reference.quote == null && current == null && shown != null) {
-                    if (client == null) "已离线 · 上次读取的笔记" else "上次读取的笔记 · 正在重新读取…"
-                } else null
-                val subtitle = listOfNotNull(reference.path.folder.ifEmpty { null }, line?.takeIf { stale == null }?.let { "第 $it 行" }, stale).joinToString(" · ")
+                val subtitle = listOfNotNull(reference.path.folder.ifEmpty { null }, line?.let { "第 $it 行" }).joinToString(" · ")
                 if (subtitle.isNotEmpty()) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -132,12 +124,12 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
             }
         }
         movedPath?.let {
-            Text((if (client == null) "上次读取的位置：" else "现在的位置：") + it,
+            Text("现在的位置：$it",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val missing = when {
-            reference.quote != null || shown != null -> null
+            reference.quote != null || current != null -> null
             error != null -> "打不开这条笔记" to error
             // Reconnecting: say so, rather than spin with no reason.
             client == null -> "还没连上 Dou" to "连上就会打开。"
@@ -148,12 +140,11 @@ fun NoteSheet(reference: NoteReference, client: DouClient?, dismiss: () -> Unit)
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                     if (reference.quote != null && quoteStatus != null) item {
                         SavedQuote(reference.quote, quoteStatus)
-                        if (shown != null) {
-                            Text(if (current == null) "上次读取的笔记" else "现在的笔记",
-                                Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
+                        if (current != null) {
+                            Text("现在的笔记", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
                         }
                     }
-                    itemsIndexed(shown?.lines.orEmpty()) { index, line -> NoteLine(index + 1, line, cited = index + 1 == current?.line) }
+                    itemsIndexed(current?.lines.orEmpty()) { index, line -> NoteLine(index + 1, line, cited = index + 1 == current?.line) }
                 }
             }
         }

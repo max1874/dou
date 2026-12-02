@@ -34,15 +34,14 @@ final class Model {
     var requiresPairing: Bool { role == .secondary && account == nil }
     private(set) var primaryWorkspace: URL?
     private(set) var primaryError: String?
-    private(set) var notebookIssue: PrimaryMac.NotebookUnavailable?
-    @ObservationIgnored private var waitingForNotes: Task<Void, Never>?
+    private(set) var notesMissing: PrimaryMac.NotesMissing?
     private(set) var needsNoteAuthor = false
     private let primary = PrimaryMac()
     private var starting = false
     var loginNotice: String? { primary.loginNotice }
     var canReplaceModelKey: Bool { isPrimary && PrimaryMac.managesModelKey }
-    func replaceModelKey(_ key: String) async throws {
-        try await primary.replaceModelKey(key)
+    func replaceModelKey(_ key: String) throws {
+        try PrimaryMac.replaceModelKey(key)
         if account == nil { retryPrimary() }
     }
     var pairingLink: String? {
@@ -118,13 +117,12 @@ final class Model {
 
     func revealed() { revealing = nil }
 
-    func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "",
-                      selected: PrimaryMac.SelectedFolder? = nil) async -> String? {
+    func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "") async -> String? {
         guard !starting, !Account.hasRemotePairing else { return "这台 Mac 已经选择了 Dou。" }
         starting = true
         defer { starting = false }
         do {
-            try await PrimaryMac.configure(workspace: workspace, apiKey: apiKey, authorName: authorName, authorEmail: authorEmail, selected: selected)
+            try await PrimaryMac.configure(workspace: workspace, apiKey: apiKey, authorName: authorName, authorEmail: authorEmail)
             selectPrimary()
             needsNoteAuthor = false
             try await connectPrimary()
@@ -164,12 +162,12 @@ final class Model {
         if account != nil, case .offline = connection { retryPrimary() }
     }
 
-    func recoverNotes(_ choice: PrimaryMac.FolderChoice, authorName: String, authorEmail: String) async -> String? {
-        guard isPrimary, notebookIssue != nil, !starting else { return "Dou 正在连接，请稍后重试。" }
+    func recoverNotes(_ folder: URL, authorName: String, authorEmail: String) async -> String? {
+        guard isPrimary, notesMissing != nil, !starting else { return "Dou 正在连接，请稍后重试。" }
         starting = true
         defer { starting = false }
         do {
-            try await PrimaryMac.recover(choice, authorName: authorName, authorEmail: authorEmail)
+            try await PrimaryMac.recover(folder, authorName: authorName, authorEmail: authorEmail)
             needsNoteAuthor = false
             try await connectPrimary()
             return nil
@@ -182,30 +180,16 @@ final class Model {
 
     private func primaryFailed(_ error: Error) {
         primaryError = error.localizedDescription
-        guard let issue = error as? PrimaryMac.NotebookUnavailable else { return }
-        notebookIssue = issue
+        guard let missing = error as? PrimaryMac.NotesMissing else { return }
+        notesMissing = missing
         if account != nil { conversation.disconnect(); account = nil }
-        guard issue.hasBinding, waitingForNotes == nil else { return }
-        waitingForNotes = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                guard !Task.isCancelled, let self, self.notebookIssue != nil else { return }
-                if !self.starting, (try? PrimaryMac.verifiedWorkspace()) != nil {
-                    self.waitingForNotes = nil
-                    self.retryPrimary()
-                    return
-                }
-            }
-        }
     }
 
     private func connectPrimary() async throws {
         primaryError = nil
         primaryWorkspace = PrimaryMac.workspace
         try primary.start()
-        notebookIssue = nil
-        waitingForNotes?.cancel()
-        waitingForNotes = nil
+        notesMissing = nil
         let state = PrimaryMac.stateDirectory
         for _ in 0..<100 {
             if let local = Account.local(in: state), (try? await DouClient.verify(local)) != nil {

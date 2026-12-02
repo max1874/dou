@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { connect as tcpConnect } from "node:net";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import {
   buildRfc2822Message,
-  MailRejected,
   normalizeDraft,
+  NotSent,
   parseMimeMessage,
   wrapUntrustedEmail,
 } from "./sanitize.ts";
@@ -176,18 +176,17 @@ async function sendViaSmtp(opts: {
   signal?: AbortSignal;
 }): Promise<void> {
   if (!opts.useTls && opts.host !== "127.0.0.1" && opts.host !== "localhost") {
-    throw new MailRejected("SMTP 配置不允许向这台服务器明文发送，邮件尚未提交。");
+    throw new NotSent("Plaintext SMTP is only permitted on localhost");
   }
   const deadline = AbortSignal.timeout(60_000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
-  if (signal.aborted) throw new MailRejected("邮件在连接 SMTP 前已停止。");
   const socket = await new Promise<Socket>((resolve, reject) => {
     const timer = setTimeout(() => { s.destroy(); reject(new Error(`SMTP connect timeout (${opts.host}:${opts.port})`)); }, 20_000);
     const s = opts.useTls
       ? tlsConnect({ host: opts.host, port: opts.port, servername: opts.host, signal }, () => { clearTimeout(timer); resolve(s); })
       : tcpConnect({ host: opts.host, port: opts.port, signal }, () => { clearTimeout(timer); resolve(s); });
     s.once("error", err => { clearTimeout(timer); reject(err); });
-  }).catch(() => { throw new MailRejected("无法连接 SMTP 服务器，邮件尚未提交。"); });
+  }).catch(error => { throw new NotSent(error.message); });
 
   let buf = "";
   let waiters: (() => void)[] = [];
@@ -216,13 +215,13 @@ async function sendViaSmtp(opts: {
   async function cmd(line: string, expect: number[]): Promise<void> {
     socket.write(line + "\r\n");
     const code = await readReply();
-    if (!expect.includes(code)) throw new MailRejected(`SMTP 服务器拒绝了提交正文前的请求（${code}）。`);
+    if (!expect.includes(code)) throw new Error(`SMTP error (${code}) after ${line.split(" ")[0]}`);
   }
 
+  // Until the message itself goes out, a failure means the server never had it.
   let submitted = false;
   try {
-    const greet = await readReply();
-    if (greet !== 220) throw new MailRejected(`SMTP 服务器未接受连接（${greet}）。`);
+    if (await readReply() !== 220) throw new Error("Unexpected SMTP greeting");
     await cmd("EHLO dou.local", [250]);
     await cmd("AUTH LOGIN", [334]);
     await cmd(Buffer.from(opts.username, "utf8").toString("base64"), [334]);
@@ -232,18 +231,16 @@ async function sendViaSmtp(opts: {
       await cmd(`RCPT TO:<${rcpt}>`, [250, 251]);
     }
     await cmd("DATA", [354]);
+    submitted = true;
     // RFC 5321 dot-stuffing.
     const stuffed = opts.rawMessage.replace(/\r?\n/gu, "\r\n").replace(/^\./gmu, "..");
-    submitted = true;
     socket.write(stuffed + "\r\n.\r\n");
     const code = await readReply();
-    if (code >= 400 && code < 600) throw new MailRejected(`SMTP 服务器明确拒绝了这封邮件（${code}）。`);
-    if (code !== 250) throw new Error(`SMTP 未确认发送结果（${code}）。`);
+    if (code !== 250) throw new Error(`SMTP DATA rejected (${code})`);
     // The final DATA reply is the acceptance receipt, even when the peer never answers QUIT.
     socket.write("QUIT\r\n");
   } catch (error) {
-    if (!submitted && !(error instanceof MailRejected)) throw new MailRejected("提交邮件正文前，SMTP 连接已中断。");
-    throw error;
+    throw submitted || !(error instanceof Error) ? error : new NotSent(error.message);
   } finally {
     socket.destroy();
   }
@@ -263,64 +260,20 @@ function parseSearchUids(lines: string[]): number[] {
 }
 
 async function examineInbox(client: ImapClient) {
-  const { lines } = await client.command("EXAMINE INBOX");
-  const response = lines.join("\n");
+  const response = (await client.command("EXAMINE INBOX")).lines.join("\n");
   const validity = /\[UIDVALIDITY ([1-9]\d*)\]/iu.exec(response)?.[1];
   const next = Number(/\[UIDNEXT (\d+)\]/iu.exec(response)?.[1]);
   if (!validity || !Number.isSafeInteger(next) || next <= 0) throw new Error("IMAP 没有返回收件箱的 UIDVALIDITY 和 UIDNEXT。");
-  const exists = Number(/^\* (\d+) EXISTS$/imu.exec(response)?.[1]);
-  return { validity, next, exists };
-}
-
-// IMAP4rev1 returns SEARCH; rev2 can return compact UID ranges in ESEARCH instead.
-function firstInboxUids(lines: string[], first: number, end: number) {
-  const search = lines.find(line => /^\* SEARCH(?:\s|$)/iu.test(line));
-  if (search) return parseSearchUids([search.toUpperCase()]).filter(uid => uid >= first && uid < end).sort((a, b) => a - b).slice(0, 21);
-  const esearch = lines.find(line => /^\* ESEARCH\b.*\bUID(?:\s|$)/iu.test(line));
-  if (!esearch) throw new Error("IMAP 没有返回收件箱的搜索结果。");
-  const all = /\bALL ([\d,:]+)/iu.exec(esearch)?.[1];
-  if (!all) return [];
-  const ranges = all.split(",").map(range => {
-    const [a, b = a] = range.split(":").map(Number);
-    return [Math.min(a!, b!), Math.max(a!, b!)] as const;
-  }).sort((a, b) => a[0] - b[0]);
-  const uids = new Set<number>();
-  for (const [a, b] of ranges) {
-    for (let uid = Math.max(first, a); uid <= b && uid < end && uids.size < 21; uid++) uids.add(uid);
-    if (uids.size === 21) break;
-  }
-  return [...uids];
-}
-
-// A plain SEARCH can send every matching UID in one line. Keep each initial search bounded;
-// on large mailboxes ESEARCH MIN skips old UIDs without enumerating years of messages.
-async function initialInboxWindow(client: ImapClient, first: number, end: number, exists: number, since: number) {
-  const window = 4096;
-  // SEARCH SINCE ignores the stored timezone. An arrival since the instant may still have yesterday's local date.
-  const date = new Date(since - 86_400_000).toUTCString().slice(5, 16).replaceAll(" ", "-");
-  const filter = ` SINCE ${date}`;
-  if (end - first <= window || exists <= window) return { first, end, filter };
-  const capabilities = (await client.command("CAPABILITY")).lines.join(" ");
-  if (/\b(?:ESEARCH|IMAP4rev2)\b/iu.test(capabilities)) {
-    const { lines } = await client.command(`UID SEARCH RETURN (MIN) UID ${first}:${end - 1}${filter}`);
-    const result = lines.find(line => /^\* ESEARCH\b.*\bUID\b/iu.test(line));
-    if (!result) throw new Error("IMAP 没有返回收件箱的搜索结果。");
-    const min = Number(/\bMIN (\d+)\b/iu.exec(result)?.[1] ?? end);
-    if (min < first || min > end) throw new Error("IMAP 返回了范围外的邮件。");
-    first = min;
-  }
-  return { first, end: Math.min(first + window, end), filter };
+  return { validity, next };
 }
 
 export class ImapDriver {
   readonly account: ImapAccountConfig;
   readonly #secretFile: string;
-  readonly #draftsDir: string;
 
   constructor(account: ImapAccountConfig, dataDir: string) {
     this.account = account;
     this.#secretFile = join(dataDir, "tokens", `${account.alias}.json`);
-    this.#draftsDir = join(dataDir, "drafts");
   }
 
   async hasSecret(): Promise<boolean> {
@@ -376,52 +329,22 @@ export class ImapDriver {
     }, signal);
   }
 
-  async inboxStart(since: number, signal = AbortSignal.timeout(60_000)): Promise<string> {
-    if (!Number.isSafeInteger(since) || since < 0 || !Number.isFinite(new Date(since).getTime())) throw new Error("无法读取开始提醒的时间。");
-    // Freeze UIDNEXT before acknowledging the watch. Later UIDs do not need a second-precision date comparison.
-    return `${await this.inboxCursor(signal)}:${since}:1`;
-  }
-
+  // The cursor is UIDVALIDITY:UIDNEXT. A new UIDVALIDITY renumbers the mailbox, so the cursor starts over from now.
   async inboxChanges(cursor: string, signal = AbortSignal.timeout(60_000)): Promise<InboxChanges> {
-    const pending = /^since:(\d+)$/u.exec(cursor);
-    if (pending) return { cursor: await this.inboxStart(Number(pending[1]), signal), messages: [], more: true };
-    // Live: validity:next. Initial scan: validity:frozenNext:requestTime:firstUnscanned.
-    const position = /^([1-9]\d*):([1-9]\d*)(?::(\d+):([1-9]\d*))?$/u.exec(cursor);
-    if (!position) throw new Error("IMAP 的收件进度无法读取。");
-    const since = position[3] === undefined ? undefined : Number(position[3]);
-    const first = Number(position[4] ?? position[2]);
+    const [known, from] = cursor.split(":");
     return this.#withImap(async client => {
-      const { validity, next, exists } = await examineInbox(client);
-      if (position[1] !== validity) return { cursor: `${validity}:${next}`, messages: [], more: false, reset: true };
-      const end = since === undefined ? next : Number(position[2]);
-      if (first > end || end > next) throw new Error("IMAP 的收件进度早于上次记录。");
-      const page = since !== undefined && first < end ? await initialInboxWindow(client, first, end, exists, since) : { first, end, filter: "" };
-      // Use a fixed upper bound: in IMAP a range ending in * can include the last OLD message.
-      const uids = page.first < page.end ? firstInboxUids(
-        (await client.command(`UID SEARCH UID ${page.first}:${page.end - 1}${page.filter}`)).lines, page.first, page.end,
-      ) : [];
+      const { validity, next } = await examineInbox(client);
+      if (validity !== known) return { cursor: `${validity}:${next}`, messages: [], reset: true };
+      // A fixed upper bound: a range ending in * also matches the last old message.
+      const uids = Number(from) < next ? parseSearchUids((await client.command(`UID SEARCH UID ${from}:${next - 1}`)).lines) : [];
       const messages: InboxChanges["messages"] = [];
-      let uncertainStart = false;
-      for (const uid of uids.slice(0, 20)) {
-        const fetched = await client.command(`UID FETCH ${uid} (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`);
-        const header = fetched.literals[0];
+      for (const uid of uids.filter(uid => uid >= Number(from) && uid < next)) {
+        const header = (await client.command(`UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`)).literals[0];
         if (!header) continue; // Expunged after SEARCH.
-        const attrs = fetched.lines.join(" ");
-        if (!new RegExp(`\\bUID ${uid}\\b`, "iu").test(attrs)) throw new Error("IMAP 返回了不同的邮件。");
-        const at = Date.parse(/\bINTERNALDATE "([\d A-Za-z:+-]+)"/iu.exec(attrs)?.[1] ?? "");
-        if (since !== undefined) {
-          if (!Number.isFinite(at)) throw new Error("IMAP 没有返回有效的收信时间。");
-          if (at < since) {
-            if (since - at < 1000) uncertainStart = true;
-            continue;
-          }
-        }
-        const { from, subject } = parseMimeMessage(header.toString("utf8") + "\r\n\r\n");
-        messages.push({ id: `${validity}:${uid}`, from, subject, ...(Number.isFinite(at) && { at }) });
+        const { from: sender, subject } = parseMimeMessage(header.toString("utf8") + "\r\n\r\n");
+        messages.push({ id: `${validity}:${uid}`, from: sender, subject });
       }
-      const resume = uids.length > 20 ? uids[19]! + 1 : page.end;
-      const prefix = since !== undefined && resume < end ? `${validity}:${end}:${since}` : validity;
-      return { cursor: `${prefix}:${resume}`, messages, more: resume < next, ...(uncertainStart && { uncertainStart: true }) };
+      return { cursor: `${validity}:${next}`, messages };
     }, signal);
   }
 
@@ -547,9 +470,8 @@ export class ImapDriver {
     if (!to) throw new Error("draft requires recipient --to (or --reply-to <messageId>)");
     if (!subject) throw new Error("draft requires --subject");
 
-    const draftId = `d_${randomBytes(6).toString("hex")}`;
     const draft = normalizeDraft({
-      draftId,
+      draftId: `d_${randomBytes(6).toString("hex")}`,
       account: this.account.alias,
       from: this.account.email,
       to,
@@ -559,7 +481,6 @@ export class ImapDriver {
       inReplyTo,
       references,
     });
-    await writeAtomicJson(this.#draftFile(draftId), { ...draft, createdAt: Date.now() });
 
     // Best-effort copy into IMAP Drafts folder so the user can also inspect it in their mail client.
     const raw = buildRfc2822Message(draft);
@@ -572,41 +493,10 @@ export class ImapDriver {
     return draft;
   }
 
-  #draftFile(draftId: string): string {
-    if (!/^d_[0-9a-f]{12}$/u.test(draftId)) throw new MailRejected("找不到这个本地草稿编号，请重新起草。");
-    return join(this.#draftsDir, `${this.account.alias}-${draftId}.json`);
-  }
-
-  async getDraft(draftId: string, signal?: AbortSignal): Promise<MailDraftResult> {
-    let saved: MailDraftResult;
-    try {
-      saved = JSON.parse(await readFile(this.#draftFile(draftId), { encoding: "utf8", signal }));
-    } catch { throw new Error("无法从本地记录读回这封草稿，请重新起草。"); }
-    if (!saved || saved.draftId !== draftId || saved.account !== this.account.alias || saved.from !== this.account.email ||
-        Object.keys(saved).some(k => !["draftId", "account", "from", "to", "cc", "subject", "body", "inReplyTo", "references", "createdAt"].includes(k))) {
-      throw new Error("无法从这封旧草稿完整还原待发送的内容，请重新起草。");
-    }
-    return normalizeDraft(saved);
-  }
-
-  async updateDraft(draftId: string, opts: { to?: string; cc?: string; subject?: string; body: string }, signal?: AbortSignal): Promise<MailDraftResult> {
-    const existing = await this.getDraft(draftId, signal);
-    const updated = normalizeDraft({
-      ...existing,
-      to: opts.to?.trim() || existing.to,
-      cc: opts.cc?.trim() ?? existing.cc,
-      subject: opts.subject?.trim() || existing.subject,
-      body: opts.body,
-    });
-    await writeAtomicJson(this.#draftFile(draftId), updated);
-    return updated;
-  }
-
-  async sendDraft(approved: MailDraftResult, signal?: AbortSignal): Promise<{ account: string; draftId: string }> {
+  async sendDraft(approved: MailDraftResult, signal?: AbortSignal) {
     const draft = normalizeDraft(approved);
-    const file = this.#draftFile(draft.draftId);
-    if (draft.account !== this.account.alias || draft.from !== this.account.email) throw new MailRejected("发件人与当前邮箱不符，邮件尚未提交。");
-    const password = await this.#password().catch(() => { throw new MailRejected("无法取得 SMTP 邮箱授权，邮件尚未提交。"); });
+    if (draft.from !== this.account.email) throw new NotSent("发件人与当前邮箱不符");
+    const password = await this.#password().catch(error => { throw new NotSent(error.message); });
     const recipients = [...new Set([draft.to, draft.cc].filter(Boolean).flatMap(list => list.split(", ")))];
     await sendViaSmtp({
       host: this.account.smtpHost,
@@ -619,7 +509,5 @@ export class ImapDriver {
       rawMessage: buildRfc2822Message(draft),
       signal,
     });
-    await unlink(file).catch(() => {});
-    return { account: this.account.alias, draftId: draft.draftId };
   }
 }

@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defaultPluginRoot, PluginHost } from "../src/plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
-import { bindLegacyGmailToken, GmailDriver, startGmailLoopbackAuth } from "../plugins/mail/gmail.ts";
+import { GmailDriver, startGmailLoopbackAuth } from "../plugins/mail/gmail.ts";
 import { ImapDriver } from "../plugins/mail/imap.ts";
 
 function fail(message) {
@@ -135,17 +135,14 @@ if (sub === "add-gmail") {
     alias,
     dataDir: mailDataDir,
     loginHint: typeof flags.email === "string" ? flags.email.trim() : undefined,
+    // Read the settings again: a running Dou may have changed them while the browser was open.
     async saveAccount({ email }) {
       const latest = await loadStored(configFile);
       const config = latest.plugins.mail?.config ?? {};
       const previous = (config.accounts ?? []).find(account => account.alias.toLowerCase() === alias);
-      const reconnecting = previous?.provider === "gmail" && previous.email.toLowerCase() === email.toLowerCase();
-      if (reconnecting && latest.plugins.mail?.enabled !== false) return true;
-      if (!reconnecting) await bindLegacyGmailToken(mailDataDir, alias, previous?.provider === "gmail" ? previous.email : undefined);
-      const accounts = upsertAccount(config.accounts ?? [], { alias, email, provider: "gmail" });
-      latest.plugins.mail = { enabled: true, config: { ...config, accounts } };
+      latest.plugins.mail = { enabled: true, config: { ...config, accounts: upsertAccount(config.accounts ?? [], { alias, email, provider: "gmail" }) } };
       await saveStored(configFile, latest);
-      return Boolean(reconnecting);
+      return previous?.provider === "gmail" && previous.email.toLowerCase() === email.toLowerCase();
     },
   });
   console.log(`Open this URL in your browser to authorize "${alias}":\n${session.authUrl}\n`);

@@ -18,21 +18,20 @@ export type ConfigSchema = {
   properties: Record<string, ConfigField>;
 };
 
-export type PresentedReply = { text: string; version?: string; earlier?: boolean };
-
 export type PluginActionContext = {
   taskId: number;
-  requestedAt(part?: unknown): number;
   topic?: string;
   signal: AbortSignal;
+  // Set only when the Core bound the owner's own yes or no to the proposal just shown (see matchReply).
   confirmedReply?: true;
-  present(text: string, onPresent?: () => string | void): void;
+  // Replaces the model's reply with `text`, shown exactly as written. A `version` makes it a proposal the owner can answer.
+  present(text: string, version?: string): void;
   recordSideEffect(summary: string): void;
 };
 
-type ReplyAction = { action: string; args: Record<string, unknown>; receipt?: string };
-export type LegacyReply = { preview?: string };
-type ReplyMatcher = (text: string, at: number, previousReply?: string, legacy?: LegacyReply, anchor?: PresentedReply) => ReplyAction | undefined;
+type ReplyAction = { action: string; args: Record<string, unknown> };
+// Turns the owner's bare answer to the proposal `version`, the last thing said in that topic, into an action.
+type ReplyMatcher = (text: string, version: string) => ReplyAction | undefined;
 export type PluginReply = ReplyAction & { plugin: string };
 
 export type PluginActionSpec = {
@@ -57,7 +56,8 @@ export type PluginContext = {
   readonly name: string;
   readonly dataDir: string;
   readonly workspace: string;
-  readonly channels?: { stateDir: string; hasTopic(id: string): boolean };
+  // The running Core's channels. `notify` says `text` in a channel's conversation once per `key`, in the apps and on Feishu.
+  readonly channels?: { stateDir: string; hasTopic(id: string): boolean; notify(topic: string, key: string, text: string): void };
   action(name: string, spec: PluginActionSpec): void;
   matchReply(match: ReplyMatcher): void;
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
@@ -341,11 +341,6 @@ export class PluginHost {
       const reply = entry.matchReply?.(...args);
       if (reply) return { ...reply, plugin };
     }
-  }
-
-  hasReceipt(plugin: string, action: string) {
-    const entry = this.#mounted.get(plugin);
-    return entry?.status === "active" && entry.actions.get(action)?.readonly === true;
   }
 
   async invoke(pluginName: string, actionName: string, args: Record<string, unknown>, callCtx: PluginActionContext): Promise<unknown> {

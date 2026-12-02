@@ -3,41 +3,15 @@ import { Readable } from "node:stream";
 
 // Longer replies are cut by the program rather than split by the model; Feishu takes a post of up to 30 KB.
 const maxReply = 6000;
-const maxPostBytes = 30 << 10;
+// A literal text is never cut: it goes in parts of this many characters, each at most 7 bytes after both layers of JSON.
+const literalPart = 4000;
 const rateLimited = 99991400;
-
-function* postBodies(text: string, key: string, full: boolean, receiveId?: string) {
-  const body = (part: string, index: number) => ({
-    msg_type: "post" as const, uuid: index ? key + "-" + index : key,
-    content: JSON.stringify({ zh_cn: { content: [[{ tag: full ? "text" : "md", text: part }]] } }),
-    ...receiveId ? { receive_id: receiveId } : {},
-  });
-  if (!full && text.length > maxReply) text = text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，省略了。）";
-  const whole = body(text, 0);
-  if (!full || Buffer.byteLength(JSON.stringify(whole)) <= maxPostBytes) {
-    yield whole;
-    return;
-  }
-  // Pack complete Unicode characters up to the actual byte limit, including both layers of JSON escaping.
-  const characters = Array.from(text);
-  for (let start = 0, index = 0; start < characters.length; index++) {
-    let low = start + 1, high = Math.min(characters.length, start + maxPostBytes);
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2);
-      const candidate = body(characters.slice(start, mid).join(""), index);
-      if (Buffer.byteLength(JSON.stringify(candidate)) <= maxPostBytes) low = mid;
-      else high = mid - 1;
-    }
-    yield body(characters.slice(start, low).join(""), index);
-    start = low;
-  }
-}
 
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
+// `owner` is set when the first listed user, Max, said it.
 export type Attachment = { name: string; data: Buffer; source: { message: string; at?: number; quoted?: true } };
-type DeliveredReply = { text: string; version?: string; at: number };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; ownerReplyAt?: number; previousReply?: DeliveredReply };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; owner?: boolean };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -112,10 +86,6 @@ export class Feishu {
   // Who receives what Dou starts itself, such as a scheduled reminder: the first listed user.
   readonly #user: string;
   readonly #reactions = new Map<string, Promise<string | undefined>>();
-  readonly #ownerMessages = new Set<string>();
-  #previous?: DeliveredReply;
-  #sequence = 0;
-  #posting = 0;
 
   private constructor(client: lark.Client, socket: lark.WSClient, user: string) {
     this.#client = client;
@@ -182,7 +152,6 @@ export class Feishu {
         if (seen.has(id)) return;
         seen.add(id);
         if (seen.size > 1000) seen.delete(seen.values().next().value!);
-        const previous = channel.#takePrevious(id, sender === owner, at);
         return queue = queue.then(async () => {
           let taken: Message;
           try {
@@ -208,11 +177,8 @@ export class Feishu {
           if (Number.isFinite(at) && at > 0) {
             taken.said = at;
             if (offline) taken.offline = true;
-            if (sender === owner && type === "text" && !parent) {
-              taken.ownerReplyAt = at;
-              taken.previousReply = previous;
-            }
           }
+          if (sender === owner) taken.owner = true;
           await receive(taken);
         }).catch(error => console.error("Dou could not take a Feishu message:", reason(error)));
       };
@@ -250,11 +216,10 @@ export class Feishu {
       };
       const socket = new lark.WSClient({ appId, appSecret, logger, loggerLevel: lark.LoggerLevel.warn, handshakeTimeoutMs: 15_000,
         onReconnected: () => void catchUp() });
-      const channel = new Feishu(client, socket, owner);
       await socket.start({ eventDispatcher: dispatcher });
       void catchUp();
       console.error(`Dou is on Feishu as ${bot.app_name}.`);
-      return channel;
+      return new Feishu(client, socket, owner);
     } catch (error) {
       if (unreachable(error)) throw new Error(reason(error));
       console.error("Dou's Feishu entrance is off:", reason(error));
@@ -262,48 +227,26 @@ export class Feishu {
   }
 
   // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, or
-  // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later.
-  reply(to: string, text: string, key: string, full = false, version?: string) {
-    return this.#post(text, key, full, to, version);
+  // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later. A literal
+  // text, such as an email to approve, is sent whole as plain text rather than Markdown.
+  reply(to: string, text: string, key: string, literal = false) {
+    return this.#post(text, key, literal, to);
   }
 
   // Starts a message to the user, under the same rules as a reply.
-  send(text: string, key: string, full = false) {
-    return this.#post(text, key, full);
+  send(text: string, key: string, literal = false) {
+    return this.#post(text, key, literal);
   }
 
-  // A bare answer in Feishu can refer only to a complete preview actually accepted in the
-  // owner's DM. Concurrent deliveries have no proven order. Named decisions need no adjacency.
-  #takePrevious(id: string, owner: boolean, at: number) {
-    const previous = this.#previous;
-    this.#previous = undefined;
-    this.#sequence++;
-    if (!owner) return;
-    this.#ownerMessages.add(id);
-    return previous && previous.at <= at ? previous : undefined;
-  }
-
-  async #post(text: string, key: string, full: boolean, to?: string, version?: string) {
-    const sequence = ++this.#sequence;
-    this.#previous = undefined;
-    const alone = this.#posting++ === 0;
-    try {
-      const refused = await this.#deliver(text, key, full, to);
-      if (!refused && alone && sequence === this.#sequence && full && to && this.#ownerMessages.has(to)) {
-        this.#previous = { text, version, at: Date.now() };
-      }
-      return refused;
-    } catch (error) {
-      // A later acknowledgement for a retry cannot establish the original message's position.
-      if (to) this.#ownerMessages.delete(to);
-      throw error;
-    } finally { this.#posting--; }
-  }
-
-  async #deliver(text: string, key: string, full: boolean, to?: string) {
+  async #post(text: string, key: string, literal: boolean, to?: string) {
+    const characters = Array.from(text);
+    const parts = literal
+      ? Array.from({ length: Math.ceil(characters.length / literalPart) || 1 }, (_, i) => characters.slice(i * literalPart, (i + 1) * literalPart).join(""))
+      : [text.length > maxReply ? text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，全文见 Dou app。）" : text];
     let refused: string | undefined;
     try {
-      for (const data of postBodies(text, key, full, to ? undefined : this.#user)) {
+      for (const [index, part] of parts.entries()) {
+        const data = { msg_type: "post", uuid: index ? `${key}-${index}` : key, content: JSON.stringify({ zh_cn: { content: [[{ tag: literal ? "text" : "md", text: part }]] } }) };
         const { code, msg } = to
           ? await this.#client.im.v1.message.reply({ path: { message_id: to }, data })
           : await this.#client.im.v1.message.create({ params: { receive_id_type: "open_id" }, data: { ...data, receive_id: this.#user } });
@@ -330,7 +273,6 @@ export class Feishu {
   }
 
   done(to: string) {
-    this.#ownerMessages.delete(to);
     const reaction = this.#reactions.get(to);
     this.#reactions.delete(to);
     void reaction?.then(id => id && this.#client.im.v1.messageReaction.delete({ path: { message_id: to, reaction_id: id } }))

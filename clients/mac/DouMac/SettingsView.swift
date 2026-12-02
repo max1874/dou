@@ -4,7 +4,7 @@ import SwiftUI
 /// 设置 (⌘,): how large the words are, and how this Mac reaches Dou. The primary Mac pairs the others; another Mac can let
 /// go of it.
 struct SettingsView: View {
-    private enum KeyChange: Equatable { case idle, saving, saved, failed(String) }
+    private enum KeyChange: Equatable { case idle, saved, failed(String) }
 
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -54,15 +54,14 @@ struct SettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 170)
                                 .onSubmit(replaceKey)
-                            Button(keyChange == .saving ? "正在更换…" : "更换", action: replaceKey)
+                            Button("更换", action: replaceKey)
                                 .disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                        .disabled(keyChange == .saving)
                     }
                     switch keyChange {
-                    case .saved: Text("模型密钥已更换。").foregroundStyle(.secondary)
+                    case .saved: Text("新密钥已保存，Dou 重新启动后就用它。").foregroundStyle(.secondary)
                     case .failed(let message): Text(message).foregroundStyle(.dangerFg)
-                    case .idle, .saving: EmptyView()
+                    case .idle: EmptyView()
                     }
                 }
             }
@@ -72,23 +71,18 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onDisappear {
             newKey = ""
-            if keyChange != .saving { keyChange = .idle }
+            keyChange = .idle
         }
         .capture(.settings)
     }
 
     private func replaceKey() {
-        let key = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, keyChange != .saving else { return }
-        keyChange = .saving
-        Task {
-            do {
-                try await model.replaceModelKey(key)
-                newKey = ""
-                keyChange = .saved
-            } catch {
-                keyChange = .failed(error.localizedDescription)
-            }
+        do {
+            try model.replaceModelKey(newKey)
+            newKey = ""
+            keyChange = .saved
+        } catch {
+            keyChange = .failed(error.localizedDescription)
         }
     }
 }
