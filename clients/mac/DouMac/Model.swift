@@ -217,7 +217,7 @@ final class Model {
     }
 
     func toggleSchedule() {
-        if showsInspector, opened.last == .schedule { showsInspector = false } else { open(.schedule) }
+        if showsInspector { showsInspector = false } else { open(.schedule) }
     }
 
     func back() {

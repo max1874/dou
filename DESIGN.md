@@ -16,6 +16,7 @@ write each new verdict here with its date and his words.
 | 2026-12-02 | "感觉也有点丑" (Mac timetable: a rule above and below every row, a job listed twice, ragged times, chevrons) | Rejected. One list ordered by what comes next, two lines a row, no rules or chevrons. |
 | 2026-12-02 | "不一定只有这两屏" | A fault found on one screen is looked for on every screen of its kind. No page beside the conversation is a system grouped form. |
 | 2026-12-02 | "把一个使用频率不高的功能放到这样的地方我觉得不是好的设计实践，你看过 apple 出的 apple design 吗" (Mac: a search field in the centre of the toolbar) | Rejected. Search is rare: at rest it is a magnifier beside the clock at the trailing edge, where the HIG keeps a Mac's search, and opens into its field there. A control's place follows how often it is used, and is checked against the HIG page for it before it is drawn. |
+| 2026-12-02 | "简直低级到不能再低级的错误" (Mac: with the panel open the clock was gone and a cross in the window's corner closed it) | Rejected. What opens a thing closes it, from the same place: the clock stays in the toolbar and toggles the panel, as the HIG's trailing-edge inspector button does. No close cross on a Mac panel. |
 
 Standing from before, in `AGENTS.md`: Dou is someone Max talks to, so there are no chats to start or switch and no
 commands; a change lands on the Mac, the iPhone and Android together; every UI change is looked at as a picture, light
@@ -35,7 +36,7 @@ Tokens hold only what is Dou's own. Everything else is the platform's: semantic 
 
 | Part | What it is |
 | --- | --- |
-| Window | The conversation, and nothing else until asked. Mac: the system toolbar with Dou's face at the leading edge and, at the trailing edge, a magnifier that opens into the search field and 定时任务; the timetable, a job or a note opens in the system inspector. iPhone and Android: they push over the conversation. |
+| Window | The conversation, and nothing else until asked. Mac: the system toolbar with Dou's face at the leading edge and, at the trailing edge, a magnifier that opens into the search field and 定时任务; the timetable, a job or a note opens in the system inspector, under the toolbar, and the clock closes it again. iPhone and Android: they push over the conversation. |
 | Dou's words | Reading text without a box: 15 pt on the Mac (scaled by ⌘+/⌘-), the body text style on phones. |
 | Max's words | A quiet bubble on the right (`bubble`). |
 | Sources | The quoted note line under a highlighter band (`marked`), the one colour in the conversation, with the note and line under it; pressing it opens the note at that line. |

@@ -34,8 +34,9 @@ struct MainView: View {
                 ToolbarItem { Button("重新配对…", action: model.disconnectRemote) }
             }
             // Search and the timetable sit together at the trailing edge, where a Mac toolbar keeps search (HIG, Search
-            // fields). The field comes out of its magnifier when asked for, and goes back when left empty. Both icons are
-            // gone while the panel is open: the panel's own head takes this row, and closes it.
+            // fields). The field comes out of its magnifier when asked for, and goes back when left empty. The clock opens
+            // the panel and closes it from the same place, as a Mac toolbar's inspector button does: on 2026-12-02 it
+            // vanished when the panel opened and a cross in the window's corner closed it instead.
             if searchOpen {
                 ToolbarItem {
                     HStack(spacing: 6) {
@@ -54,15 +55,13 @@ struct MainView: View {
                     }
                     .padding(.horizontal, 10)
                 }
-            } else if !model.showsInspector {
+            } else {
                 ToolbarItem {
                     Button("搜索说过的话", systemImage: "magnifyingglass") { model.searching = true }.help("搜索说过的话")
                 }
             }
-            if !model.showsInspector {
-                ToolbarItem {
-                    Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help("定时任务")
-                }
+            ToolbarItem {
+                Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help(model.showsInspector ? "收起" : "定时任务")
             }
         }
         .inspector(isPresented: $model.showsInspector) {
@@ -135,12 +134,11 @@ private struct Inspector: View {
                         Text(reference.path.noteFolder).text(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     }
                 }
-                Spacer(minLength: 8)
-                Button("关闭", systemImage: "xmark") { model.showsInspector = false }.labelStyle(.iconOnly)
+                Spacer(minLength: 0)
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 20)
-            .frame(height: 52)
+            .frame(height: 44)
             Group {
                 switch current {
                 case .schedule, nil: ScheduleList()
@@ -151,7 +149,6 @@ private struct Inspector: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .id(current)
         }
-        .ignoresSafeArea(.container, edges: .top)
     }
 
     private func title(_ opened: Opened?) -> String {
