@@ -24,7 +24,7 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 - `POST /v1/tasks/<n>/stop` → `{ ok }`. `POST /v1/tasks/<n>/retry` → `{ task }`: a failed task's words and channel, started again; only fresh user input can authorize a pending proposal.
 - `POST /v1/tasks/<n>/undo` → `{ ok, item }` with the updated task, for recent and archived changes alike. A conflict with a later edit or local changes leaves the note untouched.
 - `GET /v1/image?name=<name>` → `{ url }`, the JPEG the model received. It stays with the message after the task leaves recent history; repeated attachments share one stored JPEG.
-- `POST /v1/jobs/<key>/pause | resume | delete` → `{ ok }`: the program marks the job's line `（停）`, unmarks it, or removes it, and commits that alone; the change appears in the conversation as an app notice and in the agent's memory. `POST /v1/jobs/<key>/run` sends the job now, marked （试跑）; refused when Feishu is off. A job's time and text are changed by asking Dou (Max, 2026-11-19, mockup v2).
+- `POST /v1/jobs/<key>/pause | resume | delete` → `{ ok }`: the program marks the job's line `（停）`, unmarks it, or removes it, and commits that alone; the change appears in the conversation as an app notice and in the agent's memory. `POST /v1/jobs/<key>/run` sends the job now, marked （试跑）; refused when Feishu is off. A job's time and text are changed by asking Dou (Max, 2026-11-19).
 - `GET /v1/schedule` → `{ sends, errors, jobs: [{ key, line, when, action, text, paused, next, fired, runs }] }`: `sends` is whether this Dou sends jobs (its Feishu is on); `runs` the latest ten runs `{ at, due, test? }`; times are ms since the epoch or null.
 - `GET /v1/note?path=<path>` → `{ path, text }`, a whole Markdown or text note inside the workspace, the same paths the agent may read. A citation can add its saved `source`, `line` and `quote`; the returned `path` then names the note found, or `unavailable` explains why none could be.
 - A refused request answers `{ error }` with status 400 (401 without the token, 404 for an unknown route).
@@ -42,7 +42,7 @@ An **item** is one entry of the conversation, with these fields always present: 
 
 ## Look
 
-Mockup v2, agreed by Max on 2026-11-19 ("可以，不错"): `~/AI/Artifacts/Dou/UI/08-v2-Mac.png`, `09-v2-手机.png`, from `~/AI/Artifacts/Dou/UI/Mockups/dou-v2.html` (`?d=mac|iphone|android&t=light|dark&s=conv|think|routine`). One Dou and one conversation, after Grok Bot and Meta's Muse ("personal agent 就没有多 chat 的概念了，我还是给偏向 grok bot，muse"); the Feishu avatar is the product's logo and app icon ("飞书的头像就是我们的产品logo/icon"). Each screen of each app is accepted only beside its mockup in one image: v1 was built from DESIGN.md's words and reviewed against them, and drifted far from the mockup unnoticed.
+The look and the decisions behind it are in [DESIGN.md](../DESIGN.md). The colours, sizes and durations that are Dou's own live in `design/tokens.json`; `node scripts/tokens.ts` writes them out for Swift and Kotlin. The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
 
 ## Away from home
 
