@@ -125,12 +125,11 @@ public struct JobDetail: View {
                     Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
                     Text(job.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-                Part("执行记录") {
-                    if job.runs.isEmpty {
-                        Row("还没跑过").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(job.runs.reversed(), id: \.self) { Row($0.line).monospacedDigit() }
-                    }
+                // Rules frame a record; a job that has not run has none to frame.
+                if job.runs.isEmpty {
+                    Text("还没跑过").font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Part("执行记录") { ForEach(job.runs.reversed(), id: \.self) { Row($0.line).monospacedDigit() } }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 22) {
