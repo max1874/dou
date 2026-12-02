@@ -22,12 +22,12 @@ import SwiftUI
 ///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
-/// - `DOU_CAPTURE_SECTION=schedule|plugins|search` opens that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_SECTION=schedule` opens the timetable beside the conversation; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
-/// - `DOU_CAPTURE_PLAY=inspector|rail|idle` plays that change once the window is ready: it opens and closes the inspector,
-///   walks the pages, or changes nothing (the baseline), printing `step` before each change and
+/// - `DOU_CAPTURE_PLAY=inspector|idle` plays that change once the window is ready: it opens and closes the inspector,
+///   or changes nothing (the baseline), printing `step` before each change and
 ///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
     #if DEBUG
@@ -80,7 +80,7 @@ private struct CaptureModifier: ViewModifier {
         let environment = Capture.environment
         // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
         let asked = environment["DOU_CAPTURE_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
-        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1120, height: 800)
+        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 860, height: 760)
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
             if model.account != nil {
@@ -88,18 +88,13 @@ private struct CaptureModifier: ViewModifier {
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             if environment["DOU_CAPTURE_SETTINGS"] != nil { return openSettings() }
-            if let section = environment["DOU_CAPTURE_SECTION"] {
-                model.select(["schedule": .schedule, "plugins": .plugins, "search": .search][section] ?? .dou)
-            }
-            if let text = environment["DOU_CAPTURE_SEARCH"] {
-                model.select(.search)
-                model.search = text
-            }
+            if environment["DOU_CAPTURE_SECTION"] == "schedule" { model.open(.schedule) }
+            if let text = environment["DOU_CAPTURE_SEARCH"] { model.search = text }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
-                model.inspect(.job(job.id))
+                model.open(.job(job.id))
             }
             if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
-                model.inspect(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
+                model.open(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
             }
         }
         for _ in 0..<(environment["DOU_CAPTURE_OLDER"].flatMap(Int.init) ?? 0) {
@@ -158,7 +153,7 @@ private struct CaptureModifier: ViewModifier {
                 }
             }
             try? await Task.sleep(for: .milliseconds(400))
-            print("clicked \(point) \(model.section)")
+            print("clicked \(point)")
             fflush(stdout)
         }
         guard Capture.mode != "stay" else { return }
@@ -180,9 +175,7 @@ private struct CaptureModifier: ViewModifier {
     private func play(_ change: String, in window: NSWindow) async {
         let steps: [() -> Void] = switch change {
         case "inspector":
-            [{ model.inspect(.job(model.conversation.schedule?.jobs.first?.id ?? "")) }, { model.showsInspector = false }]
-        case "rail":
-            [{ model.select(.schedule) }, { model.select(.plugins) }, { model.select(.dou) }]
+            [{ model.open(.schedule) }, { model.showsInspector = false }]
         default: [{}, {}]
         }
         try? await Task.sleep(for: .seconds(1))

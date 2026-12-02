@@ -1,0 +1,209 @@
+import SwiftUI
+
+/// Something that failed on this device (a send, a stop, an undo): shown here only, never kept by Dou.
+public struct LocalLine: Identifiable, Sendable {
+    public let id = UUID()
+    public let at = Date.now
+    public var text: String
+
+    public init(text: String) { self.text = text }
+}
+
+/// Dou's one conversation, everything said from every entrance: one reading column that keeps to its end as replies
+/// arrive, with the time centred above whatever was said after a while, on another day or from another entrance, and
+/// older pages loading as the top comes near. The composer floats over its foot.
+public struct ConversationList<Composer: View>: View {
+    @Environment(Conversation.self) private var conversation
+    private let lines: [LocalLine]
+    private let dismiss: (LocalLine) -> Void
+    private let composer: Composer
+
+    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var viewport = CGFloat.zero
+    /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
+    @State private var newest: String?
+    /// Whether the column keeps to its end: until Max scrolls up away from it.
+    @State private var following = true
+    @State private var atEnd = true
+    /// Finishes following once the thread stops changing: a scroll asked for while rows and pictures still arrive can stop short.
+    @State private var settle: Task<Void, Never>?
+
+    /// Every 频道 at once: there is one Dou, and one conversation with him.
+    private let everywhere = Conversation.everywhere
+
+    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in }, @ViewBuilder composer: () -> Composer) {
+        self.lines = lines
+        self.dismiss = dismiss
+        self.composer = composer()
+    }
+
+    private enum Row: Identifiable {
+        case item(Item), line(LocalLine)
+
+        var id: String {
+            switch self {
+            case .item(let item): item.id
+            case .line(let line): line.id.uuidString
+            }
+        }
+        var at: Date {
+            switch self {
+            case .item(let item): item.at
+            case .line(let line): line.at
+            }
+        }
+        var entrance: Item.Entrance {
+            if case .item(let item) = self { item.entrance } else { .app }
+        }
+    }
+
+    private var rows: [Row] {
+        var lines = lines[...]
+        var rows: [Row] = []
+        for item in conversation.items {
+            while let line = lines.first, line.at < item.at {
+                rows.append(.line(line))
+                lines.removeFirst()
+            }
+            rows.append(.item(item))
+        }
+        return rows + lines.map(Row.line)
+    }
+
+    public var body: some View {
+        let rows = rows
+        ScrollView {
+            VStack(alignment: .leading, spacing: Tokens.exchangeGap) {
+                if conversation.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
+                        TimeLine(at: row.at, entrance: row.entrance)
+                    }
+                    switch row {
+                    case .item(let item): ItemView(item: item)
+                    case .line(let line): Failure(line: line) { dismiss(line) }
+                    }
+                }
+            }
+            .scrollTargetLayout()
+            .frame(maxWidth: Tokens.column)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: viewport, alignment: .bottom)
+        }
+        .scrollPosition($position)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+        .scrollEdgeEffectStyle(.hard, for: .top)
+        .onScrollGeometryChange(for: Extent.self) {
+            Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
+                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
+        } action: { old, new in
+            viewport = new.viewport
+            atEnd = new.end >= new.content - 24
+            if new.content == old.content && new.viewport == old.viewport {
+                // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
+                // back at the end follows again.
+                if atEnd { following = true } else if new.end < old.end { following = false }
+            } else if following {
+                follow(rows)
+            }
+            // Near the top, or a thread too short to scroll, which would otherwise never ask for what came before.
+            let nearTop = new.content > new.viewport + 80 && new.top < 80 && old.top >= 80
+            if nearTop || (new.content > 0 && new.content <= new.viewport),
+               conversation.hasMoreHistory(in: everywhere), !conversation.loadingOlder {
+                Task { await conversation.loadOlder(in: everywhere) }
+            }
+        }
+        .overlay {
+            if rows.isEmpty {
+                if conversation.connection == .online {
+                    VStack(spacing: 6) {
+                        Face(size: 72).padding(.bottom, 10)
+                        Text("Dou").text(.title)
+                        Text("跟 Dou 说点什么，或者让他记下来。").text(.callout).foregroundStyle(.secondary)
+                    }
+                } else {
+                    ProgressView("正在连接 Dou…").controlSize(.small)
+                }
+            }
+        }
+    }
+
+    /// Rows arrived, a reply grew, or the composer grew: keep to the end.
+    private func follow(_ rows: [Row]) {
+        let last = rows.last?.id
+        let glide = last != newest && rows.contains { $0.id == newest }
+        newest = last
+        Task { @MainActor in
+            if glide { withMotion(.panel) { position.scrollTo(edge: .bottom) } } else { position.scrollTo(edge: .bottom) }
+        }
+        settle?.cancel()
+        settle = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled, following, !atEnd { position.scrollTo(edge: .bottom) }
+        }
+    }
+
+    /// Whether the conversation picks up again at `row`: the first thing shown, a new day, an hour or more of quiet, or
+    /// something said from another entrance.
+    private static func resumes(_ row: Row, after previous: Row?) -> Bool {
+        guard row.at.timeIntervalSince1970 > 0 else { return false }
+        guard let previous else { return true }
+        return row.at.beijingDay != previous.at.beijingDay
+            || row.at.timeIntervalSince(previous.at) >= 3600
+            || row.entrance != previous.entrance
+    }
+}
+
+private struct Extent: Equatable {
+    var content: CGFloat
+    var top: CGFloat
+    var end: CGFloat
+    var viewport: CGFloat
+}
+
+/// When the conversation picked up again: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".
+private struct TimeLine: View {
+    let at: Date
+    let entrance: Item.Entrance
+
+    var body: some View {
+        let day = at.dayHeading
+        let named = day.name == "今天" || day.name == "昨天"
+        Text("\(day.name)\(named ? "" : " " + day.detail) \(at.clock)\(entrance.place.map { " · " + $0 } ?? "")")
+            .text(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct Failure: View {
+    let line: LocalLine
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label(line.text, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger).textSelection(.enabled)
+            Button("关掉", systemImage: "xmark", action: dismiss).labelStyle(.iconOnly).buttonStyle(.borderless)
+        }
+        .text(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transition(.opacity)
+    }
+}
+
+public extension Date {
+    /// "08:00", in the time zone Dou's days are counted in.
+    var clock: String { Self.clockFormat.string(from: self) }
+
+    private static let clockFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+}

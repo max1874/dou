@@ -1,0 +1,250 @@
+import DouKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The first window on a Mac without a Dou: it either runs the one Dou that keeps the notes, or connects to it. On the
+/// primary Mac it is also where Dou says he is starting, why he did not, and asks where the notes went.
+struct SetupView: View {
+    private enum Step { case choose, primary, secondary }
+    @Environment(Model.self) private var model
+    @State private var step = Step.choose
+    @State private var folder = ""
+    @State private var apiKey = ""
+    @State private var authorName = ""
+    @State private var authorEmail = ""
+    @State private var link = ""
+    @State private var choosingFolder = false
+    @State private var choice: URL?
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if model.requiresPairing {
+                    secondary
+                } else if model.isPrimary {
+                    recovery
+                } else {
+                    switch step {
+                    case .choose: roles
+                    case .primary: primary
+                    case .secondary: secondary
+                    }
+                }
+            }
+            .frame(maxWidth: 420)
+            .padding(32)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical, alignment: .center)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(minWidth: 480, minHeight: 420)
+        .controlSize(.large)
+        .textFieldStyle(.roundedBorder)
+        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url): selectedFolder(url)
+            case .failure(let cause):
+                if (cause as NSError).code != NSUserCancelledError { error = cause.localizedDescription }
+            }
+        }
+    }
+
+    private func header(_ title: String, _ detail: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if let detail { Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.subheadline.weight(.medium))
+            content()
+        }
+        .disabled(busy)
+    }
+
+    @ViewBuilder private var roles: some View {
+        Face(size: 64)
+        header("设置你的 Dou")
+        VStack(spacing: 0) {
+            role(.primary, "desktopcomputer", "在这台 Mac 上运行 Dou", "用这里的笔记，供你的其他设备连接。")
+            Divider().padding(.leading, 56)
+            role(.secondary, "link", "连接已有的 Dou", "使用另一台 Mac 上的 Dou 和笔记。")
+        }
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+    }
+
+    private func role(_ next: Step, _ icon: String, _ title: String, _ detail: String) -> some View {
+        Button { step = next } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title2).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).fontWeight(.medium)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var primary: some View {
+        header("在这台 Mac 上运行 Dou", "选择一个笔记文件夹，Dou 会在里面查找和保存笔记。")
+        field("笔记文件夹") {
+            HStack {
+                TextField("笔记文件夹路径", text: $folder, prompt: Text("选择或输入文件夹路径")).labelsHidden()
+                Button("选择…") { choosingFolder = true }
+            }
+        }
+        field("DeepSeek API 密钥") {
+            SecureField("DeepSeek API 密钥", text: $apiKey, prompt: Text("输入 API 密钥")).labelsHidden().onSubmit(startPrimary)
+            Text("对话和用到的笔记内容会发给 DeepSeek，费用由你的 API 账号承担。[获取密钥](https://platform.deepseek.com/api_keys)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if model.needsNoteAuthor { authorFields(submit: startPrimary) }
+        actions("启动 Dou", waiting: "正在启动…", enabled: !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: startPrimary)
+    }
+
+    private func authorFields(submit: @escaping () -> Void) -> some View {
+        field("笔记版本署名") {
+            HStack {
+                TextField("署名姓名", text: $authorName, prompt: Text("姓名")).labelsHidden()
+                TextField("署名邮箱", text: $authorEmail, prompt: Text("邮箱")).labelsHidden().onSubmit(submit)
+            }
+            Text("仅用于这个文件夹的笔记版本记录。").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var secondary: some View {
+        header("连接已有的 Dou", "在主 Mac 的 Dou 菜单里选「连接其他设备…」，拷贝配对链接。")
+        field("配对链接") {
+            SecureField("配对链接", text: $link, prompt: Text("粘贴配对链接")).labelsHidden().onSubmit(connect)
+        }
+        actions("连接", waiting: "正在连接…", enabled: !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: connect)
+    }
+
+    private func actions(_ title: String, waiting: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let error { Text(error).foregroundStyle(Tokens.danger).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if !model.requiresPairing {
+                    Button("返回") {
+                        (apiKey, link, error, step) = ("", "", nil, .choose)
+                    }
+                    .disabled(busy)
+                }
+                Spacer()
+                Button(busy ? waiting : title, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(busy || !enabled)
+            }
+        }
+    }
+
+    @ViewBuilder private var recovery: some View {
+        Face(size: 52)
+        if let missing = model.notesMissing {
+            header("接回你的笔记", "笔记文件夹不在原来的位置了。请选择它现在的位置。")
+            folderPath("原来的位置", missing.path)
+            if let choice {
+                folderPath("即将使用的位置", choice.path)
+                Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.needsNoteAuthor { authorFields(submit: confirmFolder) }
+            }
+            if let error { Text(error).foregroundStyle(Tokens.danger) }
+            HStack(spacing: 12) {
+                if choice == nil {
+                    Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(.borderedProminent)
+                } else {
+                    Button("重新选择…", action: chooseRecoveryFolder)
+                    Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder).buttonStyle(.borderedProminent)
+                }
+            }
+            .disabled(busy)
+        } else {
+            header(model.primaryError == nil ? "正在启动 Dou…" : "Dou 没有启动", model.primaryWorkspace?.path)
+            if let reason = model.primaryError {
+                Text(reason).foregroundStyle(Tokens.danger)
+                Button("重新启动") { model.retryPrimary() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            } else {
+                ProgressView().controlSize(.small).accessibilityLabel("正在启动 Dou")
+            }
+        }
+    }
+
+    private func folderPath(_ label: String, _ path: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(verbatim: path).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func chooseRecoveryFolder() {
+        #if DEBUG
+        if Capture.mode != nil, Capture.environment["DOU_CONFIG_DIR"] != nil, Capture.environment["DOU_STATE_DIR"] != nil,
+           let path = Capture.environment["DOU_CAPTURE_NOTEBOOK"] {
+            selectedFolder(URL(filePath: path))
+            return
+        }
+        #endif
+        choosingFolder = true
+    }
+
+    private func selectedFolder(_ url: URL) {
+        error = nil
+        do {
+            let picked = try PrimaryMac.selectFolder(url)
+            if model.isPrimary { choice = picked } else { folder = picked.path }
+        } catch {
+            if model.isPrimary { choice = nil } else { folder = "" }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func confirmFolder() {
+        guard let choice, !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            error = await model.recoverNotes(choice, authorName: authorName, authorEmail: authorEmail)
+            busy = false
+        }
+    }
+
+    private func startPrimary() {
+        let path = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+        guard !busy, !path.isEmpty else { return }
+        guard path.hasPrefix("/") else { error = "请选择笔记文件夹，或输入完整路径。"; return }
+        busy = true
+        error = nil
+        Task {
+            error = await model.startPrimary(workspace: URL(fileURLWithPath: path, isDirectory: true),
+                                            apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                                            authorName: model.needsNoteAuthor ? authorName : "",
+                                            authorEmail: model.needsNoteAuthor ? authorEmail : "")
+            busy = false
+        }
+    }
+
+    private func connect() {
+        let pairing = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, !pairing.isEmpty else { return }
+        busy = true
+        error = nil
+        Task {
+            error = await model.pair(with: pairing)
+            busy = false
+        }
+    }
+}

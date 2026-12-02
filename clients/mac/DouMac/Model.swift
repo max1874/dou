@@ -2,28 +2,7 @@ import DouKit
 import Foundation
 import Observation
 
-/// What occupies the middle column: the conversation, or one of the pages the rail opens.
-enum Section: Hashable {
-    case dou
-    case schedule
-    case plugins
-    case search
-}
-
-/// What the inspector shows.
-enum Focus: Hashable {
-    case note(NoteReference)
-    case job(Schedule.Job.ID)
-}
-
-/// Something that failed in this window (a send, a stop, an undo): shown here only, never kept by Dou.
-struct LocalLine: Identifiable {
-    let id = UUID()
-    let at = Date.now
-    var text: String
-}
-
-/// The window's state around Dou's one conversation, its two pages, search and inspector.
+/// The window's state around Dou's one conversation: what is open beside it, the search, and what Max is typing.
 @Observable @MainActor
 final class Model {
     private enum Role { case primary, secondary, development }
@@ -48,14 +27,9 @@ final class Model {
         isLocalAccount ? Account.localPairing(in: PrimaryMac.stateDirectory) : account?.pairingLink
     }
     private(set) var conversation = Conversation()
-    var section: Section = .dou
-    private(set) var focus: Focus?
-    /// What the inspector showed before, for its back button.
-    private(set) var previous: Focus?
+    /// What is open beside the conversation, newest last: the inspector shows the last and goes back through the rest.
+    private(set) var opened: [Opened] = []
     var showsInspector = false
-    /// Whether the right column (Dou, or what was opened) is out: the head's display button and its × toggle it, and opening
-    /// a note or a job brings it out. It starts put away, leaving the rail and the conversation (Max, 2026-11-30).
-    var showsPanel = false
     var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
@@ -64,10 +38,10 @@ final class Model {
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// The search page's query over everything said.
+    /// What Max is searching everything said for; its results stand in for the conversation.
     var search = ""
-    /// Set by ⌘F and the rail until the search page's field, which may only now be appearing, has taken the cursor.
-    var focusesSearch = false
+    /// Set by ⌘F until the toolbar's search field has taken the cursor.
+    var searching = false
     /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
     var textScale: CGFloat = {
         let saved = UserDefaults.standard.double(forKey: "dou.textScale")
@@ -97,25 +71,6 @@ final class Model {
         textScale = clamped
         UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
     }
-
-    /// ⌘F: the search page, with the cursor in its field.
-    func find() {
-        if section == .search { focusesSearch = true } else { select(.search) }
-    }
-
-    /// An item for the conversation to scroll to, from the panel; a new value each time, so the same row works twice.
-    private(set) var revealing: Reveal?
-    struct Reveal: Equatable {
-        let id: String
-        let token = UUID()
-    }
-
-    func reveal(_ item: Item) {
-        select(.dou)
-        revealing = Reveal(id: item.id)
-    }
-
-    func revealed() { revealing = nil }
 
     func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "") async -> String? {
         guard !starting, !Account.hasRemotePairing else { return "这台 Mac 已经选择了 Dou。" }
@@ -235,27 +190,22 @@ final class Model {
         if let account { conversation.connect(account) }
     }
 
-    func select(_ next: Section) {
-        section = next
-        search = ""
-        if next == .search { focusesSearch = true }
-        if next == .plugins {
-            Task { await conversation.refreshPlugins() }
-        }
-    }
-
-    func inspect(_ focus: Focus) {
-        if focus != self.focus { previous = self.focus }
-        self.focus = focus
+    /// Opens something beside the conversation. From a closed inspector it starts over; from an open one it goes on top, so
+    /// a job's note comes back to the job.
+    func open(_ item: Opened) {
+        if !showsInspector { opened = [] }
+        if opened.last != item { opened.append(item) }
         inspection += 1
         showsInspector = true
-        showsPanel = true
+    }
+
+    func toggleSchedule() {
+        if showsInspector, opened.last == .schedule { showsInspector = false } else { open(.schedule) }
     }
 
     func back() {
-        guard let previous else { return }
-        self.previous = nil
-        focus = previous
+        guard opened.count > 1 else { return }
+        opened.removeLast()
         inspection += 1
     }
 
@@ -287,9 +237,8 @@ final class Model {
     func act(on job: Schedule.Job, _ action: JobAction) async -> String? {
         do {
             try await conversation.act(on: job, action)
-            if action == .delete, focus == .job(job.id) {
-                focus = nil
-                showsInspector = false
+            if action == .delete, opened.last == .job(job.id) {
+                if opened.count > 1 { back() } else { showsInspector = false }
             }
             return nil
         } catch {

@@ -38,9 +38,7 @@ struct DouMacApp: App {
             .environment(model)
             .onAppear { delegate.model = model }
         }
-        // No title bar: as in Grok Bot, the traffic lights sit in the sidebar and each column draws its own 44-point head.
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1024, height: 768)
+        .defaultSize(width: 860, height: 760)
         .commands {
             CommandGroup(after: .appInfo) {
                 if model.account != nil { PairButton() }
@@ -49,15 +47,12 @@ struct DouMacApp: App {
                 }
             }
             CommandGroup(after: .sidebar) {
-                Button("搜索说过的话") { model.find() }
+                Button("搜索说过的话") { model.searching = true }
                     .keyboardShortcut("f", modifiers: .command)
-                    .disabled(model.viewing != nil)
-                // The right column shows Dou unless a note or job is open there.
-                if model.showsInspector || model.focus != nil {
-                    Button(model.showsInspector ? "回到 Dou" : "显示刚才看的") { model.showsInspector.toggle() }
-                        .keyboardShortcut("i", modifiers: [.command, .option])
-                        .disabled(model.viewing != nil)
-                }
+                    .disabled(model.account == nil || model.viewing != nil)
+                Button("定时任务", action: model.toggleSchedule)
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.account == nil || model.viewing != nil)
                 Divider()
                 Button("放大字体") { model.zoomIn() }
                     .keyboardShortcut("=", modifiers: .command)
