@@ -7,6 +7,8 @@ struct MainView: View {
     @Environment(Model.self) private var model
 
     @FocusState private var searchFocused: Bool
+    /// Whether the search field is out: searching is rare, so at rest it is a magnifier beside the clock.
+    @State private var searchOpen = false
 
     private var query: String { model.search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -31,30 +33,36 @@ struct MainView: View {
             if model.conversation.connection == .unpaired {
                 ToolbarItem { Button("重新配对…", action: model.disconnectRemote) }
             }
-            // Gone while the panel is open: the panel's own head takes this row, and closes it.
+            // Search and the timetable sit together at the trailing edge, where a Mac toolbar keeps search (HIG, Search
+            // fields). The field comes out of its magnifier when asked for, and goes back when left empty. Both icons are
+            // gone while the panel is open: the panel's own head takes this row, and closes it.
+            if searchOpen {
+                ToolbarItem {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("搜索说过的话", text: $model.search)
+                            .textFieldStyle(.plain)
+                            .focused($searchFocused)
+                            .onExitCommand { (model.search, searchOpen) = ("", false) }
+                            .frame(width: 200)
+                        if !model.search.isEmpty {
+                            Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                }
+            } else if !model.showsInspector {
+                ToolbarItem {
+                    Button("搜索说过的话", systemImage: "magnifyingglass") { model.searching = true }.help("搜索说过的话")
+                }
+            }
             if !model.showsInspector {
                 ToolbarItem {
                     Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help("定时任务")
                 }
-            }
-            // A field of its own width, over the conversation it searches: the system's searchable field takes all the room
-            // a wide window has, and a trailing one would sit over the panel like a second head for it.
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索说过的话", text: $model.search)
-                        .textFieldStyle(.plain)
-                        .focused($searchFocused)
-                        .onExitCommand { (model.search, searchFocused) = ("", false) }
-                        .frame(width: 200)
-                    if !model.search.isEmpty {
-                        Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 10)
             }
         }
         .inspector(isPresented: $model.showsInspector) {
@@ -75,7 +83,15 @@ struct MainView: View {
         .environment(\.textScale, model.textScale)
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .onChange(of: model.searching) { _, asked in
-            if asked { (searchFocused, model.searching) = (true, false) }
+            guard asked else { return }
+            (searchOpen, model.searching) = (true, false)
+            Task { searchFocused = true }
+        }
+        .onChange(of: searchFocused) { _, focused in
+            if !focused, model.search.isEmpty { searchOpen = false }
+        }
+        .onChange(of: model.search) { _, text in
+            if !text.isEmpty { searchOpen = true }
         }
     }
 
