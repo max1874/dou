@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             useDevelopmentAccount()
             pair(intent)
+            // Debug builds only: `--es show schedule|job:<text>|note:<path>:<line>|search:<text>|account` opens that screen.
+            if (debuggable) intent.getStringExtra("show")?.let { screens.rehearse(it, conversation) }
         }
         // Debug builds only: `--es theme dark|light` forces the app's theme, so both themes can be checked without
         // changing the phone's settings.

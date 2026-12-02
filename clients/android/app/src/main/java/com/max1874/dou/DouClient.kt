@@ -39,10 +39,14 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
 
     suspend fun snapshot() = Snapshot.from(transport.call("GET", "/v1/snapshot"))
 
-    /** A page of the whole conversation, archived days included, oldest first: the [limit] items before [before], or the latest. */
-    suspend fun history(before: Long?, limit: Int, topic: String? = null) =
+    /**
+     * A page of the whole conversation, archived days included, oldest first: the [limit] items before [before], or the
+     * latest; only those that match [query] when there is one.
+     */
+    suspend fun history(before: Long?, limit: Int, topic: String? = null, query: String? = null) =
         HistoryPage.from(transport.call("GET", "/v1/history?limit=$limit" + (before?.let { "&before=$it" } ?: "") +
-            (topic?.let { "&topic=" + URLEncoder.encode(it, "UTF-8") } ?: "")))
+            (topic?.let { "&topic=" + URLEncoder.encode(it, "UTF-8") } ?: "") +
+            (query?.let { "&q=" + URLEncoder.encode(it, "UTF-8") } ?: "")))
 
     suspend fun createTopic(name: String): Topic {
         val body = JSONObject().put("name", name).put("icon", "envelope").put("instructions", "")
