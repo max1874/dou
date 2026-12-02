@@ -3,52 +3,67 @@ import SwiftUI
 /// The note that holds the scheduled jobs (src/schedule.ts).
 public let scheduleNote = "定时任务.md"
 
-/// Dou's scheduled jobs as a timetable: what still comes today first, then every job under how often it comes, the hour
-/// leading each row so a group reads down like a timetable. A row opens the job.
+/// Dou's scheduled jobs as one list, whatever comes next first and the paused ones last: a job's name, how often it
+/// comes and what it does under it, and when it comes next at the trailing edge. A row opens the job.
 public struct ScheduleList: View {
     @Environment(Conversation.self) private var conversation
-    @Environment(\.conversationActions) private var actions
 
     public init() {}
 
     public var body: some View {
-        let jobs = conversation.schedule?.jobs ?? []
+        let jobs = (conversation.schedule?.jobs ?? []).sorted {
+            ($0.paused ? .distantFuture : $0.next ?? .distantFuture) < ($1.paused ? .distantFuture : $1.next ?? .distantFuture)
+        }
         if jobs.isEmpty {
             ContentUnavailableView("还没有定时任务", systemImage: "clock", description: Text("跟 Dou 说一声，比如「每天早上八点提醒我喝水」。"))
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(conversation.schedule?.errors ?? [], id: \.self) { error in
-                        Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Tokens.danger)
+                        Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Tokens.danger).padding(12)
                     }
-                    let today = Schedule.today(jobs)
-                    if !today.isEmpty {
-                        Part("今天还会到") { ForEach(today) { job in row(job, day: "", time: job.next?.clock ?? "") } }
-                    }
-                    ForEach(Schedule.timetable(jobs)) { block in
-                        Part(block.cadence.title) { ForEach(block.rows) { row($0.job, day: $0.slot.day, time: $0.slot.time) } }
-                    }
+                    ForEach(jobs) { JobRow(job: $0) }
                 }
-                .padding(20)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
         }
     }
+}
 
-    @ViewBuilder private func row(_ job: Schedule.Job, day: String, time: String) -> some View {
+private struct JobRow: View {
+    @Environment(\.conversationActions) private var actions
+    let job: Schedule.Job
+    @State private var hovered = false
+
+    var body: some View {
         Button { actions.open(.job(job.id)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(day.isEmpty ? time : "\(day) \(time)").monospacedDigit().foregroundStyle(.secondary)
-                Text(job.title).lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(job.title).fontWeight(.medium).lineLimit(1)
+                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer(minLength: 8)
-                Text(job.paused ? "已暂停" : job.sends ? "提醒你" : "交给 Dou 做").font(.subheadline).foregroundStyle(.tertiary)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.quaternary)
+                Text(job.paused ? "已暂停" : job.next.map(Self.coming) ?? "").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             }
             .opacity(job.paused ? 0.5 : 1)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(.quaternary.opacity(hovered ? 0.6 : 0), in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        Divider()
+        .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
+    }
+
+    /// "今天 22:00", "明天 08:00", then the date alone: further off, the hour is in the line under the name.
+    private static func coming(_ next: Date) -> String {
+        let day = next.beijingDay
+        if day == Date.now.beijingDay { return "今天 " + next.clock }
+        if day == Date.now.addingTimeInterval(86_400).beijingDay { return "明天 " + next.clock }
+        let date = Calendar.current.dateComponents([.month, .day], from: next)
+        return "\(date.month!) 月 \(date.day!) 日"
     }
 }
 
@@ -108,7 +123,6 @@ public struct JobDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
-                    if let name = job.name { Text(name).fontWeight(.semibold) }
                     Text(job.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 Part("执行记录") {

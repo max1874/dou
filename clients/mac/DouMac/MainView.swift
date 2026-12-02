@@ -108,7 +108,7 @@ private struct Inspector: View {
                     Button("返回", systemImage: "chevron.left", action: model.back).labelStyle(.iconOnly)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title(current)).text(.headline).lineLimit(1)
+                    Text(title(current)).font(.title3.weight(.semibold)).lineLimit(1)
                     if case .note(let reference) = current, !reference.path.noteFolder.isEmpty {
                         Text(reference.path.noteFolder).text(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     }
@@ -117,9 +117,9 @@ private struct Inspector: View {
                 Button("关闭", systemImage: "xmark") { model.showsInspector = false }.labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            Divider()
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
             Group {
                 switch current {
                 case .schedule, nil: ScheduleList()
