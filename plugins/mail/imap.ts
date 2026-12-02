@@ -411,6 +411,15 @@ export class ImapDriver {
     });
   }
 
+  async markRead(ids: string[]) {
+    const uids = ids.map(Number);
+    if (!uids.every(uid => Number.isSafeInteger(uid) && uid > 0)) throw new Error(`invalid IMAP message id: ${ids.join(",")}`);
+    await this.#withImap(async client => {
+      await client.command("SELECT INBOX");
+      await client.command(`UID STORE ${uids.join(",")} +FLAGS.SILENT (\\Seen)`);
+    });
+  }
+
   async read(id: string, maxChars = 12_000): Promise<MailDetail> {
     const uid = Number(id);
     if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error(`invalid IMAP message id: ${id}`);

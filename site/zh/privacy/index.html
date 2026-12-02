@@ -43,10 +43,9 @@
     </ul>
 
     <h2>2. Google 账号与 Gmail API 数据（Dou Mail）</h2>
-    <p>当你主动把 Gmail 账号接入 Dou 的可选 Mail 插件时，Dou 仅申请完成邮件协助所需的最小 OAuth 2.0 权限：</p>
+    <p>当你主动把 Gmail 账号接入 Dou 的可选 Mail 插件时，Dou 只申请覆盖邮件协助的一项 OAuth 2.0 权限：</p>
     <ul>
-      <li><code>https://www.googleapis.com/auth/gmail.readonly</code> — 用于列出、搜索和读取你要求 Dou 查看的邮件。</li>
-      <li><code>https://www.googleapis.com/auth/gmail.compose</code> — 用于创建或更新回复草稿，且仅在你后续轮次明确确认后才发送草稿。</li>
+      <li><code>https://www.googleapis.com/auth/gmail.modify</code> — 用于列出、搜索和读取你要求 Dou 查看的邮件，在你要求时把邮件标为已读，以及创建或更新回复草稿，且仅在你后续轮次明确确认后才发送草稿。这项权限不能永久删除邮件。</li>
     </ul>
     <p><strong>Google 用户数据的使用与保护承诺：</strong></p>
     <ul>

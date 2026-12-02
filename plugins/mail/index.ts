@@ -204,6 +204,20 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       },
     });
 
+    ctx.action("mark-read", {
+      description: "Mark emails as read in the mailbox",
+      usage: "dou-tool mail mark-read --account <alias> --id <messageId>[,<messageId>…]",
+      readonly: false,
+      async execute(args, callCtx) {
+        const driver = resolveAccount(args.account);
+        const ids = (str(args.id) || str(args._)).split(",").map(id => id.trim()).filter(Boolean);
+        if (!ids.length) throw new Error("mark-read requires --id <messageId>");
+        callCtx.recordSideEffect(`把 ${driver.account.email} 的 ${ids.length} 封邮件标为已读`);
+        await (driver instanceof GmailDriver ? driver.markRead(ids, callCtx.signal) : driver.markRead(ids));
+        return { account: driver.account.alias, read: ids };
+      },
+    });
+
     ctx.action("draft-reply", {
       description: "Create a threaded reply draft (never sends; show the draft to the user for confirmation)",
       usage: 'dou-tool mail draft-reply --account <alias> --id <messageId> --body "<reply text>" [--cc <addr>]',

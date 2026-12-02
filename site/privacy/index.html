@@ -43,10 +43,9 @@
     </ul>
 
     <h2>2. Google Account &amp; Gmail API Data (Dou Mail)</h2>
-    <p>If you choose to connect a Gmail account to Dou’s optional Mail plugin, Dou requests only the minimum OAuth 2.0 scopes needed for email assistance:</p>
+    <p>If you choose to connect a Gmail account to Dou’s optional Mail plugin, Dou requests the one OAuth 2.0 scope that covers its email assistance:</p>
     <ul>
-      <li><code>https://www.googleapis.com/auth/gmail.readonly</code> — to list, search, and read email messages you ask Dou to inspect.</li>
-      <li><code>https://www.googleapis.com/auth/gmail.compose</code> — to create or update reply drafts and send a draft only after your explicit confirmation in a subsequent turn.</li>
+      <li><code>https://www.googleapis.com/auth/gmail.modify</code> — to list, search, and read email messages you ask Dou to inspect; to mark messages as read when you ask; and to create or update reply drafts and send a draft only after your explicit confirmation in a subsequent turn. This scope does not allow permanent deletion.</li>
     </ul>
     <p><strong>How Google user data is used and stored:</strong></p>
     <ul>

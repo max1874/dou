@@ -14,10 +14,8 @@ import {
 } from "./sanitize.ts";
 import type { ParsedAttachment } from "./sanitize.ts";
 
-export const GMAIL_SCOPES = [
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/gmail.compose",
-];
+// Reading, drafting, sending and changing labels (marking read) in one scope; it cannot delete permanently.
+export const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.modify"];
 
 export type MailSummary = {
   account: string;
@@ -413,6 +411,18 @@ export class GmailDriver {
   }
 
   // Dou's own record of the draft is what Max approves; Gmail's copy only mirrors it.
+  async markRead(ids: string[], signal?: AbortSignal) {
+    try {
+      for (const id of ids) await this.#api("POST", `/messages/${encodeURIComponent(id)}/modify`, { removeLabelIds: ["UNREAD"] }, signal);
+    } catch (error) {
+      // An account connected before 2026-12-02 holds a read-only grant.
+      if (error instanceof GmailApiError && error.status === 403) {
+        throw new Error(`${this.account.email} 的授权还不能修改邮件。请在主 Mac 的 Dou 里重新连接这个 Gmail 账号。`);
+      }
+      throw error;
+    }
+  }
+
   async updateDraft(draft: MailDraftResult, signal?: AbortSignal) {
     await this.#api("PUT", `/drafts/${encodeURIComponent(draft.draftId)}`, {
       id: draft.draftId,

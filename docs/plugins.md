@@ -59,7 +59,7 @@ Active plugins appear in a concise system-prompt block listing each plugin's `do
 
 ## Mail
 
-The `mail` plugin (`plugins/mail/`) connects several accounts: Gmail through its REST API (OAuth2 PKCE with `gmail.readonly` and `gmail.compose`) and any IMAP/SMTP server (QQ, 163, iCloud, Fastmail, self-hosted). External mail content is marked untrusted.
+The `mail` plugin (`plugins/mail/`) connects several accounts: Gmail through its REST API (OAuth2 PKCE with `gmail.modify`, which reads, drafts, sends and marks mail read but cannot delete it permanently; an account connected before 2026-12-02 holds the earlier read-only grant until it is connected again) and any IMAP/SMTP server (QQ, 163, iCloud, Fastmail, self-hosted). External mail content is marked untrusted.
 
 ### Sending a draft
 
