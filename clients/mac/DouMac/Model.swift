@@ -9,7 +9,12 @@ final class Model {
     private var role: Role?
     private(set) var account: Account?
     var isPrimary: Bool { role == .primary }
-    var isLocalAccount: Bool { account != nil && (isPrimary || role == .development) }
+    var isLocalAccount: Bool {
+        #if DEBUG
+        if Capture.environment["DOU_CAPTURE_AS"] == "secondary" { return false }
+        #endif
+        return account != nil && (isPrimary || role == .development)
+    }
     var requiresPairing: Bool { role == .secondary && account == nil }
     private(set) var primaryWorkspace: URL?
     private(set) var primaryError: String?
@@ -18,7 +23,12 @@ final class Model {
     private let primary = PrimaryMac()
     private var starting = false
     var loginNotice: String? { primary.loginNotice }
-    var canReplaceModelKey: Bool { isPrimary && PrimaryMac.managesModelKey }
+    var canReplaceModelKey: Bool {
+        #if DEBUG
+        if Capture.environment["DOU_CAPTURE_AS"] == "primary" { return true }
+        #endif
+        return isPrimary && PrimaryMac.managesModelKey
+    }
     func replaceModelKey(_ key: String) throws {
         try PrimaryMac.replaceModelKey(key)
         if account == nil { retryPrimary() }
@@ -56,6 +66,9 @@ final class Model {
         if ProcessInfo.processInfo.environment["DOU_ACCOUNT_FILE"] != nil {
             role = .development
             use(Account.local(in: nil))
+            #if DEBUG
+            if Capture.environment["DOU_CAPTURE_AS"] == "primary" { primaryWorkspace = URL(filePath: NSHomeDirectory()).appending(path: "AI") }
+            #endif
         } else if Account.hasRemotePairing {
             role = .secondary
             use(Account.savedRemote())

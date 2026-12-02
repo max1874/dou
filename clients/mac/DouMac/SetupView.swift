@@ -150,44 +150,64 @@ struct SetupView: View {
         .padding(.top, 6)
     }
 
-    @ViewBuilder private var recovery: some View {
-        Face(size: 52)
-        if let missing = model.notesMissing {
-            header("接回你的笔记", "笔记文件夹不在原来的位置了。请选择它现在的位置。")
-            folderPath("原来的位置", missing.path)
-            if let choice {
-                folderPath("即将使用的位置", choice.path)
-                Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if model.needsNoteAuthor { authorFields(submit: confirmFolder) }
-            }
-            if let error { Text(error).foregroundStyle(Tokens.danger) }
-            HStack(spacing: 12) {
-                if choice == nil {
-                    Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(InkButtonStyle())
-                } else {
-                    Button("重新选择…", action: chooseRecoveryFolder).buttonStyle(QuietCapsuleButtonStyle())
-                    Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder).buttonStyle(InkButtonStyle())
+    /// Dou on the primary Mac when he is not up: starting, why he did not, or asking where the notes went. Set as first
+    /// run is: his face, what is the matter, the one thing to do.
+    private var recovery: some View {
+        VStack(spacing: 0) {
+            Face(size: 76)
+            if let missing = model.notesMissing {
+                head("接回你的笔记", "笔记文件夹不在原来的位置了。\n请选择它现在的位置。")
+                folderPath("原来的位置", missing.path)
+                if let choice {
+                    folderPath("即将使用的位置", choice.path)
+                    Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 18)
+                    if model.needsNoteAuthor { authorFields(submit: confirmFolder).padding(.top, 22) }
                 }
-            }
-            .disabled(busy)
-        } else {
-            header(model.primaryError == nil ? "正在启动 Dou…" : "Dou 没有启动", model.primaryWorkspace?.path)
-            if let reason = model.primaryError {
-                Text(reason).foregroundStyle(Tokens.danger)
-                Button("重新启动") { model.retryPrimary() }.buttonStyle(InkButtonStyle()).keyboardShortcut(.defaultAction)
+                if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger).multilineTextAlignment(.center).padding(.top, 14) }
+                VStack(spacing: 10) {
+                    if choice == nil {
+                        Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(InkButtonStyle())
+                    } else {
+                        Button(busy ? "正在接回…" : "使用这份笔记", action: confirmFolder).buttonStyle(InkButtonStyle())
+                        Button("重新选择…", action: chooseRecoveryFolder).buttonStyle(QuietCapsuleButtonStyle())
+                    }
+                }
+                .disabled(busy)
+                .padding(.top, choice == nil ? 30 : 26)
+            } else if let reason = model.primaryError {
+                head("Dou 没有启动", reason)
+                if let path = model.primaryWorkspace?.path { folderPath("笔记文件夹", path) }
+                Button("重新启动") { model.retryPrimary() }.buttonStyle(InkButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 30)
             } else {
-                ProgressView().controlSize(.small).accessibilityLabel("正在启动 Dou")
+                head("正在启动 Dou…", nil)
+                ProgressView().controlSize(.small).padding(.top, 18).accessibilityLabel("正在启动 Dou")
             }
         }
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func head(_ title: String, _ detail: String?) -> some View {
+        VStack(spacing: 6) {
+            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 14)
     }
 
     private func folderPath(_ label: String, _ path: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-            Text(verbatim: path).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 3) {
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(verbatim: path).font(.subheadline).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.top, 20)
     }
 
     private func chooseRecoveryFolder() {

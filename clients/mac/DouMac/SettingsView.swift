@@ -65,8 +65,10 @@ private struct ThisMac: View {
                 Row("模型密钥", detail: keyNote) {
                     SecureField("新的模型 API 密钥", text: Binding(get: { newKey }, set: { newKey = $0; keyChange = .idle }), prompt: Text("输入新密钥"))
                         .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 150)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 8)
+                        .frame(width: 150, height: 24)
+                        .background(Tokens.bubble, in: .rect(cornerRadius: 6))
                         .onSubmit(replaceKey)
                     Button("更换", action: replaceKey).disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

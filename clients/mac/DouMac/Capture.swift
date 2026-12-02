@@ -12,7 +12,8 @@ import SwiftUI
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
-/// - `DOU_CAPTURE_SETTINGS=1` opens the Settings window and takes that instead.
+/// - `DOU_CAPTURE_SETTINGS=1` opens the Settings window and takes that instead; `DOU_CAPTURE_AS=primary|secondary` shows the
+///   rows that Mac would have, over the development service.
 /// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
 ///   for the pairing link a development Dou does not have; `DOU_SHOW=photo` opens the conversation's last picture.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
