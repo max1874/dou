@@ -192,6 +192,8 @@ private struct Thumbnail: View {
                         .scaledToFill()
                         .frame(width: size.height > 0 ? min(height * 1.5, max(height * 0.56, height * size.width / size.height)) : height * 0.75, height: height)
                         .clipShape(shape)
+                        // A screenshot is often the page's own colour; the edge says where it ends.
+                        .overlay(shape.strokeBorder(.primary.opacity(0.1)))
                         .contentShape(shape)
                 }
                 .buttonStyle(.plain)

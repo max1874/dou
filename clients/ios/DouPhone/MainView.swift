@@ -150,14 +150,20 @@ private struct Search: View {
     var body: some View {
         Group {
             if query.isEmpty {
-                ContentUnavailableView("搜索说过的话", systemImage: "magnifyingglass", description: Text("你说的、Dou 回的，还有他改过的笔记。"))
+                // One quiet line: the field above already says what this page is.
+                Text("你说的、Dou 回的，还有他改过的笔记。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 40)
             } else {
                 SearchResults(query: query)
             }
         }
         .navigationTitle("搜索")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $text, isPresented: $focused, prompt: "搜索说过的话")
+        // At the top, in the bar: at the foot the field floats over the results and their words show through it.
+        .searchable(text: $text, isPresented: $focused, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索说过的话")
     }
 }
 

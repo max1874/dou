@@ -96,6 +96,7 @@ struct ConnectView: View {
                 Task { await check(account) }
             }
             .presentationDetents([.medium])
+            .presentationBackground(.background)
         }
     }
 
@@ -154,16 +155,15 @@ private struct Typed: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("手动输入地址").font(.title3.weight(.semibold)).padding(.bottom, 4)
             Group {
-                TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                SecureField("口令", text: $token)
+                field("地址") {
+                    TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                }
+                field("口令") { SecureField("口令", text: $token, prompt: Text("主 Mac 上 Dou 给的口令")) }
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding(.horizontal, 16)
-            .frame(minHeight: 50)
-            .background(Tokens.bubble, in: .rect(cornerRadius: 14))
             if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
             Button("连接", action: submit)
                 .buttonStyle(InkButtonStyle())
@@ -173,6 +173,16 @@ private struct Typed: View {
         }
         .padding(24)
         .padding(.top, 8)
+    }
+
+    /// Typed on the page itself, over a rule, as the Mac's first run does.
+    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            content().padding(.vertical, 12)
+            Divider()
+        }
+        .padding(.top, 6)
     }
 
     private func submit() {

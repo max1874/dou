@@ -68,6 +68,8 @@ struct MainView: View {
             }
         }
         .motion(.presence, value: model.viewing?.name)
+        // The picture has the window to itself: a search field left lit above it outshines it.
+        .toolbar(model.viewing == nil ? .automatic : .hidden, for: .windowToolbar)
         .environment(model.conversation)
         .environment(\.conversationActions, actions)
         .environment(\.textScale, model.textScale)
@@ -155,7 +157,7 @@ private struct ImageViewer: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.black.opacity(0.88)).ignoresSafeArea().onTapGesture(perform: close)
+            Rectangle().fill(.black.opacity(0.92)).ignoresSafeArea().onTapGesture(perform: close)
             ScrollView([.horizontal, .vertical]) {
                 Image(platformImage: photo.image)
                     .resizable()
@@ -170,11 +172,16 @@ private struct ImageViewer: View {
             .padding(24)
         }
         .overlay(alignment: .topTrailing) {
-            Button("关闭", systemImage: "xmark", action: close)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .keyboardShortcut(.cancelAction)
-                .padding(16)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 30, height: 30).background(.white.opacity(0.16), in: .circle).contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .help("关闭")
+            .accessibilityLabel("关闭")
+            .padding(14)
+            .ignoresSafeArea()
         }
     }
 }
