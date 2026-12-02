@@ -1,17 +1,21 @@
 #!/bin/bash
-# Xcode packages the same service the terminal uses. Only the build needs the network.
+# Xcode packages the same service the terminal uses. Only the build needs the network, and only the first one: what it
+# fetches (Node, Git, the locked dependencies) is pinned by checksum or lockfile and kept in one cache for every build
+# folder and worktree on this Mac. Kept beside each build instead, every fresh build folder fetched 200 MB again, and on
+# 2026-12-02 a Release build failed on a dropped connection and then sat for twenty minutes on a slow one.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 contents="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
 core="$contents/Resources/DouCore"
 helpers="$contents/Helpers"
-cache="$DERIVED_FILE_DIR/DouCore"
+cache=${DOU_CORE_CACHE:-"$HOME/Library/Caches/com.max1874.dou.build"}
+built="$DERIVED_FILE_DIR/DouCore"
 downloads=${DOU_CORE_DOWNLOADS:-"$cache/downloads"}
 node_version=v24.22.3
 git_version=v2.56.1
 git_commit=03b41523c576f26ad34085378717a0c1b287470f
-mkdir -p "$cache" "$downloads" "$helpers" "$core"/{bin,licenses}
+mkdir -p "$cache" "$built" "$downloads" "$helpers" "$core"/{bin,licenses}
 
 # Pin the release bytes even when the archive was supplied in an offline build cache.
 archive() {
@@ -19,7 +23,7 @@ archive() {
     if [[ ! -f "$file" ]]; then
         local incoming
         incoming=$(mktemp "$downloads/.incoming.XXXXXX")
-        if ! curl --fail --silent --show-error --location --retry 3 --proto '=https' -o "$incoming" "$url"; then
+        if ! curl --fail --silent --show-error --location --retry 5 --retry-all-errors --proto '=https' -o "$incoming" "$url"; then
             rm -f "$incoming"
             return 1
         fi
@@ -71,10 +75,10 @@ for arch in $ARCHS; do
     gits+=("$cache/$git_name/bin/git")
     http+=("$cache/$git_name/libexec/git-core/git-remote-http")
 
-    host="$cache/DouHost-$arch-$MACOSX_DEPLOYMENT_TARGET-${XCODE_PRODUCT_BUILD_VERSION:-local}"
+    host="$built/DouHost-$arch-$MACOSX_DEPLOYMENT_TARGET-${XCODE_PRODUCT_BUILD_VERSION:-local}"
     if [[ ! -f "$host" || "$repo/host/Dou.swift" -nt "$host" || "$repo/host/Supervisor.swift" -nt "$host" || "$0" -nt "$host" ]]; then
         xcrun --sdk macosx swiftc -O -target "$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET" \
-            -module-cache-path "$cache/swift-modules" "$repo/host/Dou.swift" "$repo/host/Supervisor.swift" -o "$host"
+            -module-cache-path "$built/swift-modules" "$repo/host/Dou.swift" "$repo/host/Supervisor.swift" -o "$host"
     fi
     hosts+=("$host")
 done
