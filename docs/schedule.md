@@ -46,7 +46,7 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 - **Service**: owns the clock, when its Feishu entrance is on (jobs are sent there). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
   - `发` is sent to Max's Feishu chat by the program, with no model call; the text is also added to the Feishu conversation history so a reply like "推迟一天" has its context.
   - `做` becomes a task in the Feishu conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: background threshold, one commit if it changed notes, never rerun after a change. Its answer is sent as a new message rather than a reply. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou skips sending to Feishu and omits it from chat history (while keeping the full run in trace).
-- The service saves the occurrence and its outgoing message together. When it restarts with delivery still pending, it retries with the original UUID. Feishu documents one hour of duplicate protection for that UUID. If the first send succeeded and its acknowledgement was lost, a retry after that window can deliver a second copy. The app's history still contains one reminder. [Feishu send API](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create) · [Observed retry outcomes](scheduled-reminder-comparison.md#observed-outcomes)
+- The service saves the occurrence and its outgoing message together and retries a pending delivery after a restart with the original UUID. Feishu dedups that UUID for one hour, so if the first send succeeded and its acknowledgement was lost, a retry after that window can deliver a second copy; the app's history still holds one reminder. [Feishu send API](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create) · [Compared with other products](competitors.md#remind-me-even-if-im-away)
 
 ## Missed occurrences
 
@@ -54,9 +54,9 @@ The timetable calculates the next date from the rule itself. A fifth weekday can
 
 With Feishu connected, the Core records a new reminder as soon as it reads the schedule containing it. A reminder added between clock checks can therefore fire at the next check or survive a restart across its first deadline. An entry already overdue when Dou first reads it starts from that observation.
 
-On start, each job contributes only its latest missed occurrence. A recurring reminder missed for three days contributes one occurrence. A one-off date that passed while Dou was off also fires once. One late reminder carries a delay such as “（晚了 3 小时）”. Multiple late fixed reminders arrive together, with their due times in order. Separately delivered reminders from the same check also go out in due-time order. Dou waits for each Feishu send to finish before starting the next notice. A temporary send failure keeps that notice for a later retry while allowing the others through. Scheduled work still runs as a task.
+On start, each job contributes only its latest missed occurrence: a reminder missed for three days, or a one-off date that passed while Dou was off, fires once. One late reminder carries a delay such as “（晚了 3 小时）”; several late fixed reminders arrive together in due-time order, and reminders sent separately from one check also go out in that order, each Feishu send finishing before the next starts. A temporary send failure keeps that notice for a later retry and lets the others through. Scheduled work still runs as a task.
 
-The clock records an occurrence alongside the task or outgoing reminder that represents it. A crash while preparing another job leaves unfinished reminders due. Pausing and resuming an existing job skips its paused interval, even when both changes happen between clock checks. A repeated resume of an active job leaves its original due time intact. A message already queued for delivery keeps its key through pauses, restarts and a later failure to read the schedule note.
+The clock records an occurrence together with the task or outgoing reminder that represents it, so a crash while preparing another job leaves unfinished reminders due. Pausing and resuming a job skips the paused interval, even when both happen between clock checks; resuming an active job again keeps its due time. A message already queued keeps its key through pauses, restarts and a schedule note that no longer parses.
 
 ## Moving off Hermes
 
@@ -68,11 +68,7 @@ The clock records an occurrence alongside the task or outgoing reminder that rep
 
 ## Acceptance
 
-- Live on the Mac mini: Max asks in Feishu for a reminder two minutes out; the line lands in the note and on GitHub; the message arrives once at that minute.
-- A restart of the host spanning a fire time: the message arrives once, marked late.
-- An invalid line written by the model is refused with the line number, and the note on disk is unchanged.
-- The lunar dates of the nine Hermes birthdays for 2027 and 2028 match the Hong Kong Observatory's table.
-- A `做` job's answer arrives as a Feishu message and appears in the conversation history.
+[Verification](verification.md) V14, V26 and V27; also, the lunar dates of the nine Hermes birthdays for 2027 and 2028 match the Hong Kong Observatory's table.
 
 ## Decided by Max (2026-11-19)
 
