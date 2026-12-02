@@ -20,6 +20,8 @@ public struct ConversationList<Composer: View>: View {
 
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var viewport = CGFloat.zero
+    /// The height of the bar the column scrolls under.
+    @State private var bar = CGFloat.zero
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
     @State private var newest: String?
     /// Whether the column keeps to its end: until Max scrolls up away from it.
@@ -95,16 +97,23 @@ public struct ConversationList<Composer: View>: View {
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .safeAreaBar(edge: .bottom, spacing: 0) { composer }
-        #if os(macOS)
-        .scrollEdgeEffectStyle(.hard, for: .top)
-        #else
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        #endif
+        // What scrolls up fades out under the bar: the system's edge leaves a blurred ghost of the words behind Dou's
+        // face and the window's buttons.
+        .scrollEdgeEffectHidden(true, for: .top)
+        .mask {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: bar)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                Color.black
+            }
+            .ignoresSafeArea()
+        }
         .onScrollGeometryChange(for: Extent.self) {
             Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
-                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
+                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom, bar: $0.contentInsets.top)
         } action: { old, new in
             viewport = new.viewport
+            bar = new.bar
             atEnd = new.end >= new.content - 24
             if new.content == old.content && new.viewport == old.viewport {
                 // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
@@ -166,6 +175,7 @@ private struct Extent: Equatable {
     var top: CGFloat
     var end: CGFloat
     var viewport: CGFloat
+    var bar: CGFloat
 }
 
 /// When the conversation picked up again: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".

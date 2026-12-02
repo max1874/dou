@@ -264,11 +264,17 @@ private struct Answer: View {
                 .foregroundStyle(Tokens.danger)
                 .textSelection(.enabled)
             if item.retryable && !retried {
-                Button("再试一次") {
+                // The surface Max's own words sit on: the system's bordered button is a heavier grey on each platform.
+                Button {
                     retried = true
                     Task { if !(await actions.retry(item)) { retried = false } }
+                } label: {
+                    Text("再试一次").text(.callout, weight: .medium)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Tokens.bubble, in: .capsule)
+                        .contentShape(.capsule)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
         }
     }
