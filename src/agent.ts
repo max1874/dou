@@ -268,6 +268,8 @@ export class Agent {
   readonly #undos = new Map<number, Promise<SavedTurn>>();
   #foreground: Task | undefined;
   #overdue: Task | undefined;
+  // Ends when the task that last left the conversation has committed its notes and been remembered.
+  #settled: Promise<void> = Promise.resolve();
   #closing = false;
 
   constructor(
@@ -465,7 +467,7 @@ export class Agent {
     this.#foreground = task;
     this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
       ...task.files ? { files: task.files } : {} });
-    this.#events.started(task);
+    void this.#settled.then(() => this.#events.started(task));
     this.#launch(task);
   }
 
@@ -726,7 +728,16 @@ export class Agent {
     task.status = status;
     task.sources = [...paths];
     task.took = Math.round(performance.now() - started);
-    await this.#end(task, turnState);
+    // The answer is out, so the conversation is free: committing and pushing the notes took 19 s on 2026-12-02 and showed
+    // the next message as waiting in line. That message starts now and works once this one is recorded.
+    const settle = Promise.withResolvers<void>();
+    if (this.#foreground === task) {
+      this.#foreground = undefined;
+      this.#settled = settle.promise;
+      this.#next();
+    }
+    try { await this.#end(task, turnState); }
+    catch (error) { settle.resolve(); throw error; }
     this.#trace.write({
       task: task.id,
       kind: "end",
@@ -740,9 +751,9 @@ export class Agent {
       effects: task.effects ?? [],
       commit: task.commit,
     });
-    if (this.#foreground === task) this.#foreground = undefined;
     this.#events.changed(task);
     this.#events.finished(task);
+    settle.resolve();
     // A background slot came free: the task in the conversation takes it if it has run long, or is scheduled work Max waits behind.
     const front = this.#foreground;
     if (front && task.background) {
@@ -845,6 +856,7 @@ export class Agent {
   // Runs one turn through ANY peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) via the symmetric Harness contract + `dou-tool` bridge.
   async #work(run: Running, task: Task, paths: Set<string>, turnState: TurnEdits) {
     const { signal } = run.controller;
+    await this.#settled;
     const unpulled = await this.#workspace.pull();
     if (unpulled) this.#trace.write({ task: task.id, kind: "pull", error: unpulled });
     turnState.baselineDirty = await this.#workspace.dirtyFiles();
