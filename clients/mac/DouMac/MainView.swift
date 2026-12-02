@@ -101,31 +101,48 @@ private struct Rail: View {
     @Environment(Model.self) private var model
 
     var body: some View {
-        VStack(spacing: 6) {
-            Face(size: 30, online: model.conversation.connection == .online).padding(.bottom, 10)
+        VStack(spacing: 8) {
+            Face(size: 32, online: model.conversation.connection == .online).padding(.bottom, 12)
             item(.talk, "对话", "bubble.left")
             item(.schedule, "定时任务", "clock")
             item(.search, "搜索", "magnifyingglass")
             Spacer(minLength: 0)
             item(.settings, "设置", "gearshape")
         }
-        .padding(.top, 4)
-        .padding(.bottom, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
         .frame(width: 64)
         .frame(maxHeight: .infinity)
     }
 
     private func item(_ page: Model.Page, _ name: String, _ symbol: String) -> some View {
-        let chosen = model.page == page
-        return Button { model.page = page } label: {
+        RailItem(name: name, symbol: symbol, chosen: model.page == page) { model.page = page }
+    }
+}
+
+/// One page in the rail. All four are one size and one weight on one square; the chosen one is filled in and darker,
+/// and the pointer over another shows the square it would get.
+private struct RailItem: View {
+    let name: String
+    let symbol: String
+    let chosen: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: chosen ? .semibold : .regular))
+                .symbolVariant(chosen ? .fill : .none)
+                .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(chosen ? .primary : .secondary)
-                .frame(width: 36, height: 34)
-                .background(.primary.opacity(chosen ? 0.09 : 0), in: .rect(cornerRadius: 10))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .motion(.presence, value: chosen)
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(chosen ? .isSelected : [])
