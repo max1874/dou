@@ -103,11 +103,11 @@ private struct Rail: View {
     var body: some View {
         VStack(spacing: 8) {
             Face(size: 32, online: model.conversation.connection == .online).padding(.bottom, 12)
-            item(.talk, "对话", "bubble.left")
-            item(.schedule, "定时任务", "clock")
-            item(.search, "搜索", "magnifyingglass")
+            item(.talk, "对话", .talk)
+            item(.schedule, "定时任务", .clock)
+            item(.search, "搜索", .search)
             Spacer(minLength: 0)
-            item(.settings, "设置", "gearshape")
+            item(.settings, "设置", .settings)
         }
         .padding(.top, 6)
         .padding(.bottom, 12)
@@ -115,27 +115,24 @@ private struct Rail: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func item(_ page: Model.Page, _ name: String, _ symbol: String) -> some View {
-        RailItem(name: name, symbol: symbol, chosen: model.page == page) { model.page = page }
+    private func item(_ page: Model.Page, _ name: String, _ icon: Icon.Kind) -> some View {
+        RailItem(name: name, icon: icon, chosen: model.page == page) { model.page = page }
     }
 }
 
-/// One page in the rail. All four are one size and one weight on one square; the chosen one is filled in and darker,
+/// One page in the rail. All four are Dou's own icons on one square; the chosen one is filled in and darker,
 /// and the pointer over another shows the square it would get.
 private struct RailItem: View {
     let name: String
-    let symbol: String
+    let icon: Icon.Kind
     let chosen: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .symbolVariant(chosen ? .fill : .none)
-                .font(.system(size: 18, weight: .medium))
+            Icon(icon, filled: chosen)
                 .foregroundStyle(chosen ? .primary : .secondary)
-                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 40, height: 40)
                 .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
@@ -186,7 +183,7 @@ private struct SearchPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("搜索").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Icon(.search, size: 18).foregroundStyle(.secondary)
                     TextField("搜索说过的话", text: $model.search).textFieldStyle(.plain).font(.title3).focused($focused)
                         .onExitCommand { (model.search, model.page) = ("", .talk) }
                     if !model.search.isEmpty {

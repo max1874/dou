@@ -35,8 +35,8 @@ struct MainView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("搜索", systemImage: "magnifyingglass") { path.append(.search) }
-                    Button("定时任务", systemImage: "clock") { path.append(.opened(.schedule)) }
+                    Button { path.append(.search) } label: { Icon(.search) }.accessibilityLabel("搜索")
+                    Button { path.append(.opened(.schedule)) } label: { Icon(.clock) }.accessibilityLabel("定时任务")
                 }
             }
             .navigationDestination(for: Screen.self) { screen in
