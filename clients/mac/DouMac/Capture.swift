@@ -91,8 +91,8 @@ private struct CaptureModifier: ViewModifier {
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             if environment["DOU_CAPTURE_SETTINGS"] != nil { return openSettings() }
-            if environment["DOU_CAPTURE_SECTION"] == "schedule" { model.open(.schedule) }
-            if let text = environment["DOU_CAPTURE_SEARCH"] { model.search = text }
+            switch environment["DOU_CAPTURE_SECTION"] { case "schedule": model.page = .schedule; case "search": model.page = .search; case "settings": model.page = .settings; default: break }
+            if let text = environment["DOU_CAPTURE_SEARCH"] { (model.search, model.page) = (text, .search) }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.open(.job(job.id))
             }

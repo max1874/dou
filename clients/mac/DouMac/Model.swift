@@ -40,6 +40,9 @@ final class Model {
     /// What is open beside the conversation, newest last: the inspector shows the last and goes back through the rest.
     private(set) var opened: [Opened] = []
     var showsInspector = false
+    /// The page the rail has chosen.
+    enum Page { case talk, schedule, search, settings }
+    var page = Page.talk
     var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
@@ -217,7 +220,7 @@ final class Model {
     }
 
     func toggleSchedule() {
-        if showsInspector { showsInspector = false } else { open(.schedule) }
+        page = page == .schedule ? .talk : .schedule
     }
 
     func back() {

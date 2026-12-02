@@ -254,3 +254,40 @@ private struct ConnectGmail: View {
         }
     }
 }
+
+/// 设置 as a page of the window: who Dou is and whether he is there, then what can be changed, in the page's own controls.
+struct SettingsPage: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            HStack(spacing: 16) {
+                Face(size: 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Dou").font(.title2.weight(.semibold))
+                    Text(model.conversation.connection == .online ? "在线 · " + (model.isLocalAccount ? "在这台 Mac 上" : "在主 Mac 上") : "连不上")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Display()
+            if model.isLocalAccount { ThisMac() } else if model.account != nil { Remote() }
+            Plugins()
+        }
+        .buttonStyle(SmallCapsuleButtonStyle())
+    }
+}
+
+/// A button in a row: the quiet capsule, small.
+private struct SmallCapsuleButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 13)
+            .frame(height: 28)
+            .background(Tokens.bubble.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .opacity(enabled ? 1 : 0.4)
+    }
+}

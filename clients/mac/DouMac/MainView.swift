@@ -1,108 +1,49 @@
 import DouKit
 import SwiftUI
 
-/// The one window: the conversation, and beside it, when asked for, the timetable, a job or a note. Everything around it
-/// is the system's: its toolbar, its search field, its inspector.
+/// The one window: a rail of where to go at the leading edge (the conversation, the timetable, search, settings), the
+/// page chosen there, and beside it, when something is opened from a page, a job or a note.
 struct MainView: View {
     @Environment(Model.self) private var model
 
-    @FocusState private var searchFocused: Bool
-    /// Whether the search field is out: searching is rare, so at rest it is a magnifier beside the clock.
-    @State private var searchOpen = false
-
-    private var query: String { model.search.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     var body: some View {
         @Bindable var model = model
-        Group {
-            if query.isEmpty {
-                ConversationList(lines: model.lines, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
-                    Composer(draft: $model.draft, attachments: $model.attachments,
-                             send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
-                }
-            } else {
-                SearchResults(query: query)
-            }
-        }
-        .frame(minWidth: 440, minHeight: 420)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Face(size: 24, online: model.conversation.connection == .online).padding(.horizontal, 4)
-            }
-            .sharedBackgroundVisibility(.hidden)
-            if model.conversation.connection == .unpaired {
-                ToolbarItem { Button("重新配对…", action: model.disconnectRemote) }
-            }
-            // Search and the timetable sit together at the trailing edge, where a Mac toolbar keeps search (HIG, Search
-            // fields). The field comes out of its magnifier when asked for, and goes back when left empty. The clock opens
-            // the panel and closes it from the same place, as a Mac toolbar's inspector button does: on 2026-12-02 it
-            // vanished when the panel opened and a cross in the window's corner closed it instead.
-            if searchOpen {
-                ToolbarItem {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索说过的话", text: $model.search)
-                            .textFieldStyle(.plain)
-                            .focused($searchFocused)
-                            .onExitCommand { (model.search, searchOpen) = ("", false) }
-                            .frame(width: 200)
-                        if !model.search.isEmpty {
-                            Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                        }
+        HStack(spacing: 0) {
+            Rail()
+            Group {
+                switch model.page {
+                case .talk:
+                    ConversationList(lines: model.lines, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
+                        Composer(draft: $model.draft, attachments: $model.attachments,
+                                 send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
-                    .padding(.horizontal, 10)
-                }
-            } else {
-                ToolbarItem {
-                    Button("搜索说过的话", systemImage: "magnifyingglass") { model.searching = true }.help("搜索说过的话")
+                case .schedule: Page("定时任务") { ScheduleList().padding(.horizontal, -20) }
+                case .search: SearchPage()
+                case .settings: Page("设置") { SettingsPage() }
                 }
             }
-            ToolbarItem {
-                Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help(model.showsInspector ? "收起" : "定时任务")
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(minWidth: 520, minHeight: 420)
+        .toolbar(removing: .title)
+        .toolbar { ToolbarItem { Color.clear.frame(width: 1, height: 1) }.sharedBackgroundVisibility(.hidden) }
         .inspector(isPresented: $model.showsInspector) {
             Inspector().inspectorColumnWidth(min: 300, ideal: 360, max: 520)
         }
         .navigationTitle("Dou")
-        .navigationSubtitle(state)
         .overlay {
             if let photo = model.viewing {
                 ImageViewer(photo: photo) { model.viewing = nil }.transition(.opacity)
             }
         }
         .motion(.presence, value: model.viewing?.name)
-        // The picture has the window to itself: a search field left lit above it outshines it.
         .toolbar(model.viewing == nil ? .automatic : .hidden, for: .windowToolbar)
         .environment(model.conversation)
         .environment(\.conversationActions, actions)
         .environment(\.textScale, model.textScale)
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .onChange(of: model.searching) { _, asked in
-            guard asked else { return }
-            (searchOpen, model.searching) = (true, false)
-            Task { searchFocused = true }
-        }
-        .onChange(of: searchFocused) { _, focused in
-            if !focused, model.search.isEmpty { searchOpen = false }
-        }
-        .onChange(of: model.search) { _, text in
-            if !text.isEmpty { searchOpen = true }
-        }
-    }
-
-    /// Under Dou's name only when there is something to say: he cannot be reached, or he is busy elsewhere.
-    private var state: String {
-        switch model.conversation.connection {
-        case .connecting: return "正在连接…"
-        case .offline(let reason): return "连不上：" + reason
-        case .unpaired: return "配对失效了"
-        case .online:
-            let background = model.conversation.items.count { $0.background && $0.isActive }
-            return background > 0 ? "后台在做 \(background) 件事" : ""
+            if asked { (model.page, model.searching) = (.search, false) }
         }
     }
 
@@ -114,6 +55,108 @@ struct MainView: View {
         actions.undo = { [model] in await model.undo($0) }
         actions.act = { [model] in await model.act(on: $0, $1) }
         return actions
+    }
+}
+
+/// Where to go, down the window's leading edge under its three buttons: Dou, then his pages, settings at the foot.
+private struct Rail: View {
+    @Environment(Model.self) private var model
+    static let width: CGFloat = 84
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Face(size: 34, online: model.conversation.connection == .online).padding(.bottom, 12)
+            item(.talk, "对话", "bubble.left")
+            item(.schedule, "定时任务", "clock")
+            item(.search, "搜索", "magnifyingglass")
+            Spacer(minLength: 0)
+            item(.settings, "设置", "gearshape")
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity)
+        .background(Tokens.bubble.opacity(0.55).ignoresSafeArea())
+    }
+
+    private func item(_ page: Model.Page, _ name: String, _ symbol: String) -> some View {
+        let chosen = model.page == page
+        return Button { model.page = page } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: chosen ? .medium : .regular))
+                .foregroundStyle(chosen ? .primary : .secondary)
+                .frame(width: 40, height: 36)
+                .background(.primary.opacity(chosen ? 0.09 : 0), in: .rect(cornerRadius: 10))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// A page beside the rail: its name large at the head of one reading column.
+private struct Page<Content: View>: View {
+    private let title: String
+    private let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text(title).font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
+                content
+            }
+            .frame(maxWidth: Tokens.column, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 36)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Everything said, searched: the field at the head of the page, what it finds under it.
+private struct SearchPage: View {
+    @Environment(Model.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        let query = model.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("搜索").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索说过的话", text: $model.search).textFieldStyle(.plain).font(.title3).focused($focused)
+                    if !model.search.isEmpty {
+                        Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Tokens.bubble, in: .capsule)
+            }
+            .frame(maxWidth: Tokens.column, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            if query.isEmpty {
+                Text("搜你和 Dou 说过的每一句话。").font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: Tokens.column, alignment: .leading).padding(.horizontal, 20).padding(.top, 18)
+                Spacer(minLength: 0)
+            } else {
+                SearchResults(query: query)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { focused = true }
     }
 }
 
