@@ -8,7 +8,8 @@ struct MainView: View {
 
     var body: some View {
         @Bindable var model = model
-        shell {
+        HStack(spacing: 0) {
+            Rail()
             Group {
                 switch model.page {
                 case .talk:
@@ -70,26 +71,6 @@ struct MainView: View {
         }
     }
 
-    private static let variant = ProcessInfo.processInfo.environment["DOU_CAPTURE_RAIL"] ?? "labels"
-
-    /// Prototype: three ways to hold the pages. "labels" and "icons" are the system's sidebar; "bare" is icons on the
-    /// window with no panel behind them.
-    @ViewBuilder private func shell(@ViewBuilder page: () -> some View) -> some View {
-        @Bindable var model = model
-        switch Self.variant {
-        case "bare":
-            HStack(spacing: 0) { Rail(); page() }
-        case "icons":
-            NavigationSplitView {
-                Sidebar(labels: false).navigationSplitViewColumnWidth(76).toolbar(removing: .sidebarToggle)
-            } detail: { page() }
-        default:
-            NavigationSplitView {
-                Sidebar(labels: true).navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
-            } detail: { page() }
-        }
-    }
-
     private var state: String {
         switch model.conversation.connection {
         case .connecting: return "正在连接…"
@@ -112,43 +93,10 @@ struct MainView: View {
     }
 }
 
-/// Where to go: a narrow panel floating at the window's leading edge under its three buttons, as a Mac's sidebar floats.
-/// Dou, then his pages, settings at the foot. It starts below the buttons because they are wider than it: on 2026-12-02 a
-/// rail wide enough to hold them was 84 points, and Max's word for it was "太宽了".
-/// The system's sidebar: Dou at its head, his pages as its rows, settings at its foot.
-private struct Sidebar: View {
-    let labels: Bool
-    @Environment(Model.self) private var model
-
-    var body: some View {
-        @Bindable var model = model
-        List(selection: Binding(get: { model.page }, set: { model.page = $0 ?? model.page })) {
-            row("对话", "bubble.left").tag(Model.Page.talk)
-            row("定时任务", "clock").tag(Model.Page.schedule)
-            row("搜索", "magnifyingglass").tag(Model.Page.search)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 8) {
-                Face(size: labels ? 28 : 32, online: model.conversation.connection == .online)
-                if labels { Text("Dou").font(.headline); Spacer(minLength: 0) }
-            }
-            .padding(.horizontal, labels ? 16 : 0).padding(.vertical, 8)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            List(selection: Binding(get: { model.page == .settings ? model.page : nil }, set: { model.page = $0 ?? model.page })) {
-                row("设置", "gearshape").tag(Model.Page.settings)
-            }
-            .scrollDisabled(true)
-            .frame(height: 44)
-        }
-    }
-
-    @ViewBuilder private func row(_ name: String, _ symbol: String) -> some View {
-        if labels { Label(name, systemImage: symbol) }
-        else { Image(systemName: symbol).frame(maxWidth: .infinity).help(name).accessibilityLabel(name) }
-    }
-}
-
+/// Where to go: Dou, then his pages, settings at the foot, as icons straight on the window under its three buttons with
+/// no panel behind them. The only shape is the one behind the chosen page. On 2026-12-02 Max turned down an 84-point band
+/// ("太宽了") and then a rounded strip floating on its own ("这种长条单独的不好看 而且圆角矩形的使用应该是有讲究的"): a panel
+/// here is either the system's sidebar, whose corners the system keeps concentric with the window's, or nothing.
 private struct Rail: View {
     @Environment(Model.self) private var model
 

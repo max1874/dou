@@ -20,6 +20,7 @@ write each new verdict here with its date and his words.
 | 2026-12-02 | "我感觉 cmd + , 页 and 左边没有一栏竖着的 icon 页都不是很好", then of the built prototype "这次感觉不错" | The Mac window has a rail down its leading edge: Dou's face, 对话, 定时任务, 搜索, and 设置 at the foot; each is a page of the one window, and ⌘, goes to the 设置 page instead of opening a window. An explicit pick of the direction; the 设置 page's own layout is still the agent's and still to be reworked. |
 | 2026-12-02 | "你这样太抽象了，我没办法回答" (three ASCII layouts in a question) | A choice of look is put to Max as real screens, never as a sketch or a description. |
 | 2026-12-02 | "太宽了" (the installed rail, 84 points, a full-height band wide enough to hold the window's three buttons) | Rejected. The rail is a 48-point panel floating at the leading edge, starting below the window's buttons instead of containing them. |
+| 2026-12-02 | "这种长条单独的不好看 而且圆角矩形的使用应该是有讲究的；apple design again" (the 48-point floating strip), then "C" of three built options (the strip, the system sidebar with labels, icons with no panel) | The strip is rejected; an explicit pick of the icons with nothing behind them. A drawn panel needs a reason and corners concentric with what holds it (HIG, Toolbars); where the system has the component (a sidebar), it is the system's or it is not there. |
 
 Standing from before, in `AGENTS.md`: Dou is someone Max talks to, so there are no chats to start or switch and no
 commands; a change lands on the Mac, the iPhone and Android together; every UI change is looked at as a picture, light
@@ -39,7 +40,7 @@ Tokens hold only what is Dou's own. Everything else is the platform's: semantic 
 
 | Part | What it is |
 | --- | --- |
-| Window | Mac: a narrow floating panel at the leading edge below the window's buttons, 48 points wide (Dou's face, 对话, 定时任务, 搜索, 设置 at the foot) chooses the page; a page is its name large at the head of the conversation's own column; a job or a note opened from a page shows in the system inspector, closed from the toolbar's trailing edge; the toolbar holds nothing else. iPhone and Android: they push over the conversation. |
+| Window | Mac: icons straight on the window down its leading edge below the window's buttons, with no panel behind them and one shape behind the chosen one (Dou's face, 对话, 定时任务, 搜索, 设置 at the foot) chooses the page; a page is its name large at the head of the conversation's own column; a job or a note opened from a page shows in the system inspector, closed from the toolbar's trailing edge; the toolbar holds nothing else. iPhone and Android: they push over the conversation. |
 | Dou's words | Reading text without a box: 15 pt on the Mac (scaled by ⌘+/⌘-), the body text style on phones. |
 | Max's words | A quiet bubble on the right (`bubble`). |
 | Sources | The quoted note line under a highlighter band (`marked`), the one colour in the conversation, with the note and line under it; pressing it opens the note at that line. |
