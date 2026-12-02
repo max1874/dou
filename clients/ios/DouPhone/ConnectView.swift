@@ -3,83 +3,64 @@ import SwiftUI
 import Vision
 import VisionKit
 
-/// Where to find Max's Dou: asked once on first run, and again from the conversation to pair again or disconnect. The
-/// pairing link from the primary Mac's 连接其他设备… is the usual way; an address and token typed in still work, under 手动连接.
+/// How this iPhone reaches Dou: the first screen before it is paired, and afterwards the page behind his face. One thing
+/// to do, scanning the code on the primary Mac; a copied link and a typed address are the quieter ways.
 struct ConnectView: View {
     var current: Account?
     var forget: (() -> Void)?
     var connected: (Account) -> Void
 
-    @Environment(Conversation.self) private var conversation
     @Environment(\.dismiss) private var dismiss
-    @State private var link = ""
-    @State private var manual: Bool
-    @State private var forgetting = false
-    @State private var address = ""
-    @State private var token = ""
     @State private var scanning = false
+    @State private var typing = false
+    @State private var forgetting = false
     @State private var checking = false
     @State private var error: String?
 
-    init(current: Account? = nil, forget: (() -> Void)? = nil, connected: @escaping (Account) -> Void) {
-        self.current = current
-        self.forget = forget
-        self.connected = connected
-        // Only an account typed in by hand is shown again; a paired one carries its token in the link.
-        let typed = current?.relay == nil ? current : nil
-        _manual = State(initialValue: typed != nil)
-        _address = State(initialValue: typed?.address?.absoluteString ?? "")
-        _token = State(initialValue: typed?.token ?? "")
-    }
+    private let scans = DataScannerViewController.isSupported
 
     var body: some View {
-        Form {
-            if current != nil {
-                Section { connectionState }
-            }
-            Section {
-                if DataScannerViewController.isSupported {
-                    Button("扫码", systemImage: "qrcode.viewfinder") { scanning = true }
-                }
-                HStack {
-                    TextField("粘贴配对链接", text: $link)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit { pair(link) }
-                    PasteButton(payloadType: String.self) { strings in
-                        if let pasted = strings.first { pair(pasted) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.capsule)
-                }
-            } header: {
-                Text(current == nil ? "主 Mac 上的 Dou" : "重新配对")
-            } footer: {
-                if let error {
-                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger)
+        ScrollView {
+            VStack(spacing: 0) {
+                if current != nil {
+                    DouHeader(place: "在主 Mac 上")
                 } else {
-                    Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，扫出现的码，或者粘贴拷贝的链接。只保存在这台 iPhone 上。")
+                    Face(size: 76)
+                    Text("连接你的 Dou").font(.title2.weight(.semibold)).padding(.top, 14)
+                    Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，扫出现的码。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 6)
                 }
-            }
-            Section {
-                DisclosureGroup("手动连接", isExpanded: $manual) {
-                    TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("口令", text: $token)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("连接") { connectManually() }
-                        .disabled(address.isEmpty || token.isEmpty || checking)
+                VStack(spacing: 10) {
+                    if scans {
+                        Button(current == nil ? "扫码配对" : "重新扫码配对", systemImage: "qrcode.viewfinder") { scanning = true }
+                            .buttonStyle(style(primary: true))
+                    }
+                    Button("粘贴配对链接", systemImage: "doc.on.clipboard") { pair(UIPasteboard.general.string ?? "") }
+                        .buttonStyle(style(primary: !scans))
                 }
-            } footer: {
-                if manual { Text("扫码最省事：在主 Mac 的 Dou 菜单里选「连接其他设备…」。") }
-            }
-            if let forget {
-                Section {
+                .disabled(checking)
+                .padding(.top, 36)
+                Group {
+                    if checking {
+                        ProgressView()
+                    } else if let error {
+                        Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.top, 16)
+                Button("手动输入地址") { typing = true }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .padding(.top, 8)
+                if let forget {
                     Button("断开与主 Mac 的连接", role: .destructive) { forgetting = true }
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
                         .confirmationDialog("断开与主 Mac 的连接？", isPresented: $forgetting, titleVisibility: .visible) {
                             Button("断开", role: .destructive) {
                                 forget()
@@ -90,19 +71,13 @@ struct ConnectView: View {
                         }
                 }
             }
+            .padding(.horizontal, 28)
+            .padding(.top, current == nil ? 96 : 28)
+            .padding(.bottom, 24)
+            .motion(.presence, value: error)
         }
-        .navigationTitle("连接 Dou")
-        .navigationBarTitleDisplayMode(current == nil ? .large : .inline)
-        .toolbar {
-            if current != nil {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) { dismiss() }
-                }
-            }
-            if checking {
-                ToolbarItem(placement: .confirmationAction) { ProgressView() }
-            }
-        }
+        .scrollBounceBehavior(.basedOnSize)
+        .toolbar { if current != nil { CloseItem() } }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 Scanner { found in
@@ -115,35 +90,26 @@ struct ConnectView: View {
                 .toolbar { CloseItem() }
             }
         }
+        .sheet(isPresented: $typing) {
+            Typed(current: current?.relay == nil ? current : nil) { account in
+                typing = false
+                Task { await check(account) }
+            }
+            .presentationDetents([.medium])
+        }
     }
 
-    /// Said first, so a working pairing is not mistaken for one that needs redoing.
-    @ViewBuilder private var connectionState: some View {
-        switch conversation.connection {
-        case .online: Label("已连上主 Mac 上的 Dou", systemImage: "checkmark.circle.fill").foregroundStyle(Tokens.ok)
-        case .connecting: Label("正在连接主 Mac 上的 Dou…", systemImage: "ellipsis.circle").foregroundStyle(.orange)
-        case .offline(let reason): Label("连不上主 Mac 上的 Dou：\(reason)", systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger)
-        case .unpaired: Label("这台设备的配对失效了，在下面重新配对。", systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger)
-        }
+    /// The way to pair is inked only while there is no pairing: on a paired iPhone nothing needs doing.
+    private func style(primary: Bool) -> AnyButtonStyle {
+        primary && current == nil ? AnyButtonStyle(InkButtonStyle()) : AnyButtonStyle(QuietCapsuleButtonStyle())
     }
 
     private func pair(_ text: String, scanned: Bool = false) {
-        guard let account = Account(link: text) else {
-            error = scanned ? "这不是 Dou 的配对码。" : "这不是 Dou 的配对链接。"
+        guard let account = Account(link: text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            error = scanned ? "这不是 Dou 的配对码。" : "剪贴板里不是 Dou 的配对链接。"
             return
         }
-        link = ""
         Task { await check(account) }
-    }
-
-    private func connectManually() {
-        var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.contains("://") { text = "http://" + text }
-        guard let url = URL(string: text), url.host() != nil else {
-            error = "地址要像 http://10.0.0.2:8686 这样。"
-            return
-        }
-        Task { await check(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines))) }
     }
 
     /// Saves the account only once the service answers with it, so a typo is caught here rather than in the conversation.
@@ -159,6 +125,64 @@ struct ConnectView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Type-erases the two capsule styles, which a ternary cannot mix.
+private struct AnyButtonStyle: ButtonStyle {
+    private let body: (Configuration) -> AnyView
+
+    init(_ style: some ButtonStyle) { body = { AnyView(style.makeBody(configuration: $0)) } }
+
+    func makeBody(configuration: Configuration) -> some View { body(configuration) }
+}
+
+/// An address and token typed by hand: for a Dou reached without the relay, such as a development one.
+private struct Typed: View {
+    let connect: (Account) -> Void
+    @State private var address: String
+    @State private var token: String
+    @State private var error: String?
+
+    init(current: Account?, connect: @escaping (Account) -> Void) {
+        self.connect = connect
+        _address = State(initialValue: current?.address?.absoluteString ?? "")
+        _token = State(initialValue: current?.token ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("手动输入地址").font(.title3.weight(.semibold)).padding(.bottom, 4)
+            Group {
+                TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                SecureField("口令", text: $token)
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .background(Tokens.bubble, in: .rect(cornerRadius: 14))
+            if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
+            Button("连接", action: submit)
+                .buttonStyle(InkButtonStyle())
+                .disabled(address.isEmpty || token.isEmpty)
+                .padding(.top, 8)
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .padding(.top, 8)
+    }
+
+    private func submit() {
+        var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.contains("://") { text = "http://" + text }
+        guard let url = URL(string: text), url.host() != nil else {
+            error = "地址要像 http://10.0.0.2:8686 这样。"
+            return
+        }
+        connect(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 }
 

@@ -16,41 +16,39 @@ public struct ScheduleList: View {
         if jobs.isEmpty {
             ContentUnavailableView("还没有定时任务", systemImage: "clock", description: Text("跟 Dou 说一声，比如「每天早上八点提醒我喝水」。"))
         } else {
-            List {
-                ForEach(conversation.schedule?.errors ?? [], id: \.self) { error in
-                    Label(error, systemImage: "exclamationmark.triangle").text(.footnote).foregroundStyle(Tokens.danger)
-                }
-                let today = Schedule.today(jobs)
-                if !today.isEmpty {
-                    Section("今天还会到") {
-                        ForEach(today) { job in row(job, day: "", time: job.next?.clock ?? "") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 30) {
+                    ForEach(conversation.schedule?.errors ?? [], id: \.self) { error in
+                        Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Tokens.danger)
+                    }
+                    let today = Schedule.today(jobs)
+                    if !today.isEmpty {
+                        Part("今天还会到") { ForEach(today) { job in row(job, day: "", time: job.next?.clock ?? "") } }
+                    }
+                    ForEach(Schedule.timetable(jobs)) { block in
+                        Part(block.cadence.title) { ForEach(block.rows) { row($0.job, day: $0.slot.day, time: $0.slot.time) } }
                     }
                 }
-                ForEach(Schedule.timetable(jobs)) { block in
-                    Section(block.cadence.title) {
-                        ForEach(block.rows) { row($0.job, day: $0.slot.day, time: $0.slot.time) }
-                    }
-                }
+                .padding(20)
             }
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
         }
     }
 
-    private func row(_ job: Schedule.Job, day: String, time: String) -> some View {
+    @ViewBuilder private func row(_ job: Schedule.Job, day: String, time: String) -> some View {
         Button { actions.open(.job(job.id)) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(day.isEmpty ? time : "\(day) \(time)").monospacedDigit().foregroundStyle(.secondary)
                 Text(job.title).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(job.paused ? "已暂停" : job.sends ? "提醒你" : "交给 Dou 做").text(.footnote).foregroundStyle(.tertiary)
+                Text(job.paused ? "已暂停" : job.sends ? "提醒你" : "交给 Dou 做").font(.subheadline).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.quaternary)
             }
-            .text(.callout)
             .opacity(job.paused ? 0.5 : 1)
+            .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .listRowSeparator(.hidden)
+        Divider()
     }
 }
 
@@ -82,63 +80,71 @@ public struct JobDetail: View {
 
     private func detail(_ job: Schedule.Job, sends: Bool) -> some View {
         let isPaused = paused ?? job.paused
-        return Form {
-            Section {
-                Toggle(isPaused ? "已暂停" : "已启用", isOn: Binding(get: { !isPaused }, set: { on in
-                    guard !switching else { return }
-                    paused = !on
-                    switching = true
-                    Task {
-                        error = await actions.act(job, on ? .resume : .pause)
-                        if error != nil { paused = nil }
-                        switching = false
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                // When it comes is what a job is known by; the switch sits beside it.
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(job.when).font(.title2.weight(.semibold))
+                        Text(isPaused ? "已暂停，不会到" : job.next.map { "下次 " + $0.scheduledDateAndTime } ?? "不会再到")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
-                }))
-                if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger) }
-            }
-            Section(job.sends ? "到点提醒你（发到飞书）" : "到点交给 Dou 做（回答发到飞书）") {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let name = job.name { Text(name).fontWeight(.medium) }
-                    Text(job.text).lineSpacing(3).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Toggle(isPaused ? "已暂停" : "已启用", isOn: Binding(get: { !isPaused }, set: { on in
+                        guard !switching else { return }
+                        paused = !on
+                        switching = true
+                        Task {
+                            error = await actions.act(job, on ? .resume : .pause)
+                            if error != nil { paused = nil }
+                            switching = false
+                        }
+                    }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(Tokens.ok)
                 }
-            }
-            Section("什么时候") {
-                LabeledContent(job.when) {
-                    Text(isPaused ? "已暂停，不会到" : job.next.map { "下次 " + $0.scheduledDateAndTime } ?? "不会再到")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
+                    if let name = job.name { Text(name).fontWeight(.semibold) }
+                    Text(job.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            Section("执行记录") {
-                if job.runs.isEmpty {
-                    Text("还没跑过").foregroundStyle(.secondary)
-                } else {
-                    ForEach(job.runs.reversed(), id: \.self) { Text($0.line).monospacedDigit() }
-                }
-            }
-            Section {
-                Button("在笔记里看 · 第 \(job.line) 行") { actions.open(.note(NoteReference(path: scheduleNote, line: job.line))) }
-                    #if os(macOS)
-                    .buttonStyle(.link)
-                    #endif
-                HStack {
-                Button(trial == .sent ? "已试跑" : trial == .running ? "正在试跑" : "试跑") {
-                    trial = .running
-                    Task {
-                        error = await actions.act(job, .run)
-                        trial = error == nil ? .sent : nil
-                        try? await Task.sleep(for: .seconds(3))
-                        trial = nil
+                Part("执行记录") {
+                    if job.runs.isEmpty {
+                        Row("还没跑过").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(job.runs.reversed(), id: \.self) { Row($0.line).monospacedDigit() }
                     }
                 }
-                .disabled(!sends || trial != nil)
-                Spacer()
-                Button("删除…", role: .destructive) { confirmsDelete = true }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 22) {
+                        Button("在笔记里看") { actions.open(.note(NoteReference(path: scheduleNote, line: job.line))) }
+                        Button(trial == .sent ? "已试跑" : trial == .running ? "正在试跑…" : "试跑") {
+                            trial = .running
+                            Task {
+                                error = await actions.act(job, .run)
+                                trial = error == nil ? .sent : nil
+                                try? await Task.sleep(for: .seconds(3))
+                                trial = nil
+                            }
+                        }
+                        .disabled(!sends || trial != nil)
+                        Spacer(minLength: 0)
+                        Button("删除…", role: .destructive) { confirmsDelete = true }.foregroundStyle(Tokens.danger)
+                    }
+                    .buttonStyle(.plain)
+                    .fontWeight(.medium)
+                    if let error { Label(error, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(Tokens.danger) }
+                    Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。"))
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } footer: {
-                Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。"))
             }
+            .padding(20)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .confirmationDialog("删除这个定时任务？", isPresented: $confirmsDelete) {
             Button("删除", role: .destructive) { Task { error = await actions.act(job, .delete) } }
         } message: {

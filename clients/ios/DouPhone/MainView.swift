@@ -57,6 +57,7 @@ struct MainView: View {
                     account = nil
                 }, connected: { account = $0 })
             }
+            .presentationDetents([.medium, .large])
         }
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
         .environment(\.conversationActions, actions)

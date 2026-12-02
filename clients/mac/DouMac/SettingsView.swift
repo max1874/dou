@@ -2,19 +2,49 @@ import DouKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 设置 (⌘,): how this Mac reaches Dou and how large the words are, and what Dou is plugged into.
+/// 设置 (⌘,): one page about Dou. Who he is and whether he is there, how large his words are, what this Mac holds for him,
+/// and what he is plugged into.
 struct SettingsView: View {
+    @Environment(Model.self) private var model
+
     var body: some View {
-        TabView {
-            Tab("通用", systemImage: "gearshape") { General() }
-            Tab("插件", systemImage: "powerplug") { Plugins() }
+        VStack(alignment: .leading, spacing: 30) {
+            DouHeader(place: model.isLocalAccount ? "在这台 Mac 上" : "在主 Mac 上")
+            Display()
+            if model.isLocalAccount { ThisMac() } else if model.account != nil { Remote() }
+            Plugins()
         }
+        .padding(.horizontal, 36)
+        .padding(.top, 30)
+        .padding(.bottom, 34)
         .frame(width: 500)
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(model.conversation)
+        .navigationTitle("设置")
         .capture(.settings)
     }
 }
 
-private struct General: View {
+private struct Display: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        Part("显示") {
+            Row("字号", detail: "对话里的字，⌘+ 和 ⌘- 也能调") {
+                HStack(spacing: 10) {
+                    Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { model.textScale }, set: { model.setTextScale($0) }), in: 0.85...1.35)
+                        .frame(width: 150)
+                        .accessibilityLabel("字号")
+                    Image(systemName: "textformat.size.larger").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// What the Mac that runs Dou holds for him: the notes, the way in for other devices, the model's key.
+private struct ThisMac: View {
     private enum KeyChange: Equatable { case idle, saved, failed(String) }
     @Environment(Model.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -22,61 +52,58 @@ private struct General: View {
     @State private var keyChange = KeyChange.idle
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("字号") {
-                    ControlGroup {
-                        Button("缩小", systemImage: "minus", action: model.zoomOut).disabled(model.textScale <= 0.85)
-                        Button("\(Int((model.textScale * 100).rounded()))%", action: model.resetZoom).monospacedDigit()
-                        Button("放大", systemImage: "plus", action: model.zoomIn).disabled(model.textScale >= 1.35)
-                    }
-                    .fixedSize()
+        Part("这台 Mac") {
+            if let notes = model.primaryWorkspace {
+                Row("笔记", detail: (notes.path as NSString).abbreviatingWithTildeInPath) {
+                    Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([notes]) }
                 }
             }
-            Section {
-                if model.isLocalAccount {
-                    LabeledContent("Dou 在这台 Mac 上") { Button("连接其他设备…") { openWindow(id: "pair") } }
-                    if let notice = model.loginNotice { Text(notice).foregroundStyle(.secondary) }
-                } else if model.account != nil {
-                    LabeledContent("这台 Mac 连着主 Mac 上的 Dou") { DisconnectButton(disconnect: model.disconnectRemote) }
-                } else {
-                    Text("这台 Mac 还没连上 Dou").foregroundStyle(.secondary)
-                }
+            Row("其他设备", detail: "手机或另一台 Mac 扫码，就连上这个 Dou") {
+                Button("连接…") { openWindow(id: "pair") }
             }
             if model.canReplaceModelKey {
-                Section {
-                    LabeledContent("模型 API 密钥") {
-                        HStack {
-                            SecureField("新的模型 API 密钥", text: Binding(get: { newKey }, set: { newKey = $0; keyChange = .idle }), prompt: Text("输入新密钥"))
-                                .labelsHidden()
-                                .frame(width: 170)
-                                .onSubmit(replaceKey)
-                            Button("更换", action: replaceKey).disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                    switch keyChange {
-                    case .saved: Text("新密钥已保存，Dou 重新启动后就用它。").foregroundStyle(.secondary)
-                    case .failed(let message): Text(message).foregroundStyle(Tokens.danger)
-                    case .idle: EmptyView()
-                    }
+                Row("模型密钥", detail: keyNote) {
+                    SecureField("新的模型 API 密钥", text: Binding(get: { newKey }, set: { newKey = $0; keyChange = .idle }), prompt: Text("输入新密钥"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 150)
+                        .onSubmit(replaceKey)
+                    Button("更换", action: replaceKey).disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            if let notice = model.loginNotice {
+                Text(notice).font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
+            }
         }
-        .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
-        .onDisappear {
-            newKey = ""
-            keyChange = .idle
+        .onDisappear { (newKey, keyChange) = ("", .idle) }
+    }
+
+    private var keyNote: String {
+        switch keyChange {
+        case .idle: "存在这台 Mac 的钥匙串里"
+        case .saved: "已保存，Dou 重新启动后就用它"
+        case .failed(let message): message
         }
     }
 
     private func replaceKey() {
         do {
             try model.replaceModelKey(newKey)
-            newKey = ""
-            keyChange = .saved
+            (newKey, keyChange) = ("", .saved)
         } catch {
             keyChange = .failed(error.localizedDescription)
+        }
+    }
+}
+
+private struct Remote: View {
+    @Environment(Model.self) private var model
+
+    var body: some View {
+        Part("这台 Mac") {
+            Row("连着主 Mac 上的 Dou", detail: "笔记、定时任务和插件都在主 Mac 上") {
+                DisconnectButton(disconnect: model.disconnectRemote)
+            }
         }
     }
 }
@@ -87,35 +114,28 @@ private struct Plugins: View {
 
     var body: some View {
         let plugins = model.conversation.plugins
-        Form {
-            if plugins.isEmpty {
-                Text(model.account == nil ? "这台 Mac 还没连上 Dou" : "Dou 现在没有装任何插件。").foregroundStyle(.secondary)
-            }
-            ForEach(plugins) { plugin in
-                Section {
-                    LabeledContent {
-                        Text(status(plugin)).foregroundStyle(plugin.status == "error" ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.secondary))
-                    } label: {
-                        Text(plugin.title ?? plugin.name)
-                        Text(plugin.description)
-                    }
-                    if let error = plugin.error, !error.isEmpty {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Tokens.danger)
+        if !plugins.isEmpty {
+            Part("插件") {
+                ForEach(plugins) { plugin in
+                    Row(plugin.title ?? plugin.name, detail: plugin.error.flatMap { $0.isEmpty ? nil : $0 } ?? plugin.description) {
+                        Status(text: status(plugin), good: plugin.status == "active", bad: plugin.status == "error")
                     }
                     if plugin.name == "mail" {
                         ForEach(model.conversation.mailAccounts) { account in
-                            LabeledContent(account.email) {
-                                Text(account.authorized ? "已连接" : "需要授权").foregroundStyle(account.authorized ? AnyShapeStyle(.secondary) : AnyShapeStyle(Tokens.danger))
+                            Row(account.email) {
+                                Status(text: account.authorized ? "已连接" : "需要授权", good: account.authorized, bad: !account.authorized)
                             }
+                            .padding(.leading, 18)
                         }
-                        if plugin.status == "active" { ConnectGmail() }
+                        if plugin.status == "active" {
+                            VStack(alignment: .leading, spacing: 8) { ConnectGmail() }.padding(.leading, 18).padding(.vertical, 11)
+                            Divider()
+                        }
                     }
                 }
             }
+            .task { await model.conversation.refreshPlugins() }
         }
-        .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
-        .task { await model.conversation.refreshPlugins() }
     }
 
     private func status(_ plugin: PluginInfo) -> String {
@@ -125,6 +145,20 @@ private struct Plugins: View {
         case "error": "异常"
         default: "未知"
         }
+    }
+}
+
+private struct Status: View {
+    let text: String
+    let good: Bool
+    let bad: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(good ? AnyShapeStyle(Tokens.ok) : bad ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.tertiary)).frame(width: 7, height: 7)
+            Text(text).foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
     }
 }
 
@@ -139,7 +173,7 @@ private struct ConnectGmail: View {
 
     var body: some View {
         if !model.isLocalAccount || (!model.isPrimary && needsClient) {
-            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").foregroundStyle(.secondary)
+            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").font(.subheadline).foregroundStyle(.secondary)
         } else {
             Group {
                 if needsClient {

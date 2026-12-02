@@ -66,7 +66,7 @@ final class Model {
     func zoomOut() { setTextScale(textScale - 0.08) }
     func resetZoom() { setTextScale(1.0) }
 
-    private func setTextScale(_ value: CGFloat) {
+    func setTextScale(_ value: CGFloat) {
         let clamped = min(max((value * 100).rounded() / 100, 0.85), 1.35)
         textScale = clamped
         UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
