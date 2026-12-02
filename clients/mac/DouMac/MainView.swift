@@ -23,9 +23,6 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 440, minHeight: 420)
-        .inspector(isPresented: $model.showsInspector) {
-            Inspector().inspectorColumnWidth(min: 300, ideal: 360, max: 520)
-        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Face(size: 24, online: model.conversation.connection == .online).padding(.horizontal, 4)
@@ -34,18 +31,22 @@ struct MainView: View {
             if model.conversation.connection == .unpaired {
                 ToolbarItem { Button("重新配对…", action: model.disconnectRemote) }
             }
-            ToolbarItem {
-                Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help("定时任务")
+            // Gone while the panel is open: the panel's own head takes this row, and closes it.
+            if !model.showsInspector {
+                ToolbarItem {
+                    Button("定时任务", systemImage: "clock", action: model.toggleSchedule).help("定时任务")
+                }
             }
-            // A field of its own width: the system's searchable field takes all the room a wide window has.
-            ToolbarItem {
+            // A field of its own width, over the conversation it searches: the system's searchable field takes all the room
+            // a wide window has, and a trailing one would sit over the panel like a second head for it.
+            ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("搜索说过的话", text: $model.search)
                         .textFieldStyle(.plain)
                         .focused($searchFocused)
                         .onExitCommand { (model.search, searchFocused) = ("", false) }
-                        .frame(width: 140)
+                        .frame(width: 200)
                     if !model.search.isEmpty {
                         Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
                             .labelStyle(.iconOnly)
@@ -55,6 +56,9 @@ struct MainView: View {
                 }
                 .padding(.horizontal, 10)
             }
+        }
+        .inspector(isPresented: $model.showsInspector) {
+            Inspector().inspectorColumnWidth(min: 300, ideal: 360, max: 520)
         }
         .navigationTitle("Dou")
         .navigationSubtitle(state)
@@ -118,8 +122,7 @@ private struct Inspector: View {
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 6)
+            .frame(height: 52)
             Group {
                 switch current {
                 case .schedule, nil: ScheduleList()
@@ -130,6 +133,7 @@ private struct Inspector: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .id(current)
         }
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private func title(_ opened: Opened?) -> String {
