@@ -116,7 +116,7 @@ struct MainView: View {
 
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `account`, `typed` (the address sheet) or `photo` (the last picture, opened).
+    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `account`, `typed` (the address sheet), `scan` (the scanner) or `photo` (the last picture, opened).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
@@ -128,7 +128,7 @@ struct MainView: View {
             path = [.search]
         } else if show == "schedule" {
             path = [.opened(.schedule)]
-        } else if show == "account" || show == "typed" {
+        } else if ["account", "typed", "scan"].contains(show) {
             showsAccount = true
         }
     }

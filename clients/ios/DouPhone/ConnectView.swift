@@ -11,7 +11,7 @@ struct ConnectView: View {
     var connected: (Account) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var scanning = false
+    @State private var scanning = ProcessInfo.processInfo.environment["DOU_SHOW"] == "scan"
     @State private var typing = ProcessInfo.processInfo.environment["DOU_SHOW"] == "typed"
     @State private var forgetting = false
     @State private var checking = false
@@ -80,15 +80,33 @@ struct ConnectView: View {
         .toolbar { if current != nil { CloseItem() } }
         .sheet(isPresented: $scanning) {
             NavigationStack {
-                Scanner { found in
-                    scanning = false
-                    pair(found, scanned: true)
+                Group {
+                    // No camera in the simulator: black stands in for it, so the page around it can be looked at.
+                    if scans {
+                        Scanner { found in
+                            scanning = false
+                            pair(found, scanned: true)
+                        }
+                    } else {
+                        Color.black
+                    }
                 }
                 .ignoresSafeArea()
+                .overlay(alignment: .bottom) {
+                    Text("对准主 Mac 上「连接其他设备…」里的码")
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.black.opacity(0.55), in: .capsule)
+                        .padding(.bottom, 28)
+                }
                 .navigationTitle("扫配对码")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { CloseItem() }
             }
+            // Over the camera the page is dark whatever the phone is set to, or its title is black on black.
+            .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $typing) {
             Typed(current: current?.relay == nil ? current : nil) { account in

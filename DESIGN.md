@@ -44,11 +44,14 @@ Tokens hold only what is Dou's own. Everything else is the platform's: semantic 
 | Pages beside the conversation | One language (`DouHeader`, `Part`, `Row` in DouKit): Dou's face, name and state at the head of a page about him; a part is a small title, a rule and its rows; no boxes; ink fills only the one thing there is to do. |
 | 定时任务 | One list, what comes next first and paused jobs last: the name, under it how often and what it does, when it comes next at the edge. A job's page leads with when it comes and its switch, then what it does, its runs, and 在笔记里看 / 试跑 / 删除 as words. |
 | 插件 | A part of the Mac's Settings page. |
+| First run, recovery, pairing | Centred on an empty page: Dou's face, what is the matter in a line or two, one ink capsule for the thing to do and a quiet capsule beside it. A form is typed on the page: a small label, the field, a rule. No grouped boxes, no system empty states. |
+| Photo viewer, scanner | Dark whatever the appearance: the picture or the camera takes everything, with one round close button; the scanner says where to point. |
 | Colour | None of Dou's own beyond the highlighter, `ok` and `danger`. What can be pressed is ink. |
 | Motion | Six kinds in `Motion`, none bounces, Reduce Motion turns movement into a fade. |
 
 ## Checking a change
 
 Mac: a Debug build with `DOU_CAPTURE=1` against `node scripts/dev-service.ts <port> <dir>` (`Capture.swift` lists the
-switches). iPhone: the `Dou` simulator with `DOU_ADDRESS`, `DOU_TOKEN` and `DOU_SHOW` (`MainView.swift`). Look at the
-whole screen, then each corner, in light and dark.
+switches). iPhone: the `Dou` simulator with `DOU_ADDRESS`, `DOU_TOKEN` and `DOU_SHOW` (`MainView.swift`). A primary Mac's pages come from a made-up `DOU_CONFIG_DIR` and
+`DOU_STATE_DIR` (recovery) or `DOU_CAPTURE_AS=primary|secondary` (Settings); the simulator shows the scanner with black
+for the camera (`DOU_SHOW=scan`). Look at the whole screen, then each corner, in light and dark.
