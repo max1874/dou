@@ -4,4 +4,6 @@
     <key>com.apple.security.cs.allow-jit</key><true/>
     <!-- V8's x86_64 code allocator also sets executable permissions with mprotect. -->
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+    <!-- Node starts the scripts that drive other apps. -->
+    <key>com.apple.security.automation.apple-events</key><true/>
 </dict></plist>
