@@ -58,6 +58,8 @@ struct MainView: View {
                 }, connected: { account = $0 })
             }
             .presentationDetents([.medium, .large])
+            // Opaque: through glass, a failure line in the conversation behind shows as a red smear.
+            .presentationBackground(.background)
         }
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
         .environment(\.conversationActions, actions)
