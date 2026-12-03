@@ -15,12 +15,12 @@ public struct ScheduleList: View {
             ($0.paused ? .distantFuture : $0.next ?? .distantFuture) < ($1.paused ? .distantFuture : $1.next ?? .distantFuture)
         }
         if jobs.isEmpty {
-            ContentUnavailableView("还没有定时任务", systemImage: "clock", description: Text("跟 Dou 说一声，比如「每天早上八点提醒我喝水」。"))
+            ContentUnavailableView { Label("还没有定时任务", icon: .clock, size: 44) } description: { Text("跟 Dou 说一声，比如「每天早上八点提醒我喝水」。") }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(conversation.schedule?.errors ?? [], id: \.self) { error in
-                        Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Tokens.danger).padding(12)
+                        Label(error, icon: .warning).font(.subheadline).foregroundStyle(Tokens.danger).padding(12)
                     }
                     ForEach(jobs) { JobRow(job: $0) }
                 }
@@ -89,7 +89,7 @@ public struct JobDetail: View {
         if let job = conversation.schedule?.jobs.first(where: { $0.id == id }) {
             detail(job, sends: conversation.schedule?.sends ?? false)
         } else {
-            ContentUnavailableView("这个定时任务已经没有了", systemImage: "clock.badge.questionmark")
+            ContentUnavailableView { Label("这个定时任务已经没有了", icon: .clock, size: 44) }
         }
     }
 
@@ -149,7 +149,7 @@ public struct JobDetail: View {
                     }
                     .buttonStyle(.plain)
                     .fontWeight(.medium)
-                    if let error { Label(error, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(Tokens.danger) }
+                    if let error { Label(error, icon: .error).font(.subheadline).foregroundStyle(Tokens.danger) }
                     Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。"))
                         .font(.footnote)
                         .foregroundStyle(.tertiary)

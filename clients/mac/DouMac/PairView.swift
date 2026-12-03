@@ -22,15 +22,16 @@ struct PairView: View {
                         Text("用手机或另一台 Mac 扫码配对").font(.headline)
                         Text("这个码等于口令，只给自己的设备使用。").font(.subheadline).foregroundStyle(.secondary)
                     }
-                    Button(copied ? "已拷贝配对链接" : "拷贝配对链接", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    Button {
                         Pasteboard.copy(link)
                         copied = true
                         Task {
                             try? await Task.sleep(for: .seconds(1.5))
                             copied = false
                         }
+                    } label: {
+                        Label(copied ? "已拷贝配对链接" : "拷贝配对链接", icon: copied ? .check : .copy, size: 14)
                     }
-                    .contentTransition(.symbolEffect(.replace))
                     .buttonStyle(QuietCapsuleButtonStyle())
                     .frame(width: 252)
                     .padding(.top, 6)
@@ -38,7 +39,7 @@ struct PairView: View {
                 .padding(28)
             } else {
                 VStack(spacing: 4) {
-                    Image(systemName: "qrcode").font(.system(size: 34, weight: .light)).foregroundStyle(.tertiary).padding(.bottom, 14)
+                    Icon(.qr, size: 34).foregroundStyle(.tertiary).padding(.bottom, 14)
                     Text("还不能连接其他设备").font(.headline)
                     Text("这台 Mac 上的 Dou 还没打开远程连接。\n打开后这里会自动出现二维码。")
                         .font(.subheadline)

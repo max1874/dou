@@ -59,10 +59,10 @@ struct ImageViewer: View {
             .ignoresSafeArea()
             HStack(spacing: 12) {
                 ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
-                    control("square.and.arrow.up")
+                    control(.share)
                 }
                 .accessibilityLabel("分享图片")
-                Button { dismiss() } label: { control("xmark") }
+                Button { dismiss() } label: { control(.close) }
                     .accessibilityLabel("关掉")
             }
             .buttonStyle(.plain)
@@ -89,9 +89,8 @@ struct ImageViewer: View {
         min(max(value, low), high)
     }
 
-    private func control(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
+    private func control(_ icon: Icon.Kind) -> some View {
+        Icon(icon, size: 18, filled: true)
             .foregroundStyle(.white)
             .frame(width: 44, height: 44)
             .glassEffect(.regular, in: .circle)

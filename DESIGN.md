@@ -25,6 +25,7 @@ write each new verdict here with its date and his words.
 | 2026-12-02 | "我说的是 icon 形状本身", then of a sheet of the system's symbols beside a drawn set: "系统图标是给所有 app 通用的 所以才无聊；这也是我们app的设计规范的一部分" | Dou draws its own icons; a system symbol is not used where one of Dou's exists, and new icons join the set instead of reaching for a symbol. The set is `Icon` in DouKit: a 24-unit grid, one round-ended line a twelfth of the icon's size, the filled form the same outline closed up. The rule is Max's; the four shapes drawn so far (对话, 定时任务, 搜索, 设置) are the agent's and not yet judged one by one. |
 | 2026-12-03 | "https://grok.com/product/build 学一下这种 图标 风格" | The set is redrawn in that hand, with shapes of Dou's own: the 24-unit grid filled almost to its edge, one 2-unit line that ends square and turns sharp, a large soft corner where a thing has a body, inner or riding parts solid, and one form whether chosen or not (the rail's ground and ink say which is chosen). This replaces the round-ended line and the filled chosen form of the day before. A pointer to a style to learn, not yet a verdict on the four shapes drawn from it. |
 | 2026-12-03 | "和原来的没什么区别感觉" (the same four shapes with square line ends and sharp turns) | Rejected: a line's end is invisible at 22pt. What makes that set its own is the shape: a soft body holding solid parts. Redrawn so: 对话 a bubble with two eyes, 定时任务 a soft square with a solid elbow for hands, 设置 a soft square with two switches set opposite ways, 搜索 the lens. Learning a style means finding what shows at the size it is used, and proving the change in a before/after at that size. |
+| 2026-12-03 | "我感觉之前的 session 理解不到位", with the Grok Build app's installer | The previous reading (bodies with eyes and switches, 22 pt, one form) was a guess from the website and is dropped. The installer holds the real library (kept as a reference, never copied: `~/Projects/About-Intelligence/refer/uiux-refer/grok-build-desktop`): a 16-unit grid, one round 1.25-unit line, icons as large as the text beside them, plain shapes with nothing added inside, and every icon in an outline and a filled twin, filled for what is chosen or done. Dou's set is redrawn by that measure in shapes of its own, and every system symbol in the Mac and iPhone apps is replaced. Max said "图标先": the rest of that app's look is not yet taken. |
 
 Standing from before, in `AGENTS.md`: Dou is someone Max talks to, so there are no chats to start or switch and no
 commands; a change lands on the Mac, the iPhone and Android together; every UI change is looked at as a picture, light
@@ -33,9 +34,9 @@ and dark, before Max sees it.
 ## Structure
 
 ```
-design/tokens.json ── node scripts/tokens.ts ──┬─ DouKit/UI/Tokens.swift ─ DouKit/UI/*.swift ─┬─ Mac shell   (clients/mac)
-                                               │   (conversation, composer, note, timetable)  └─ iPhone shell (clients/ios)
-                                               └─ Tokens.kt ─ Compose views (clients/android)
+design/tokens.json ─┐                          ┌─ Tokens.swift, IconDrawings.swift ─ DouKit/UI/*.swift ─┬─ Mac shell    (clients/mac)
+design/icons/*.svg ─┴─ node scripts/tokens.ts ─┤    (conversation, composer, note, timetable)           └─ iPhone shell (clients/ios)
+                                               └─ Tokens.kt ─ Compose views (clients/android; icons not yet: Android waits)
 ```
 
 Tokens hold only what is Dou's own. Everything else is the platform's: semantic colours, text styles, materials, bars.
@@ -56,7 +57,7 @@ Tokens hold only what is Dou's own. Everything else is the platform's: semantic 
 | 插件 | A part of the Mac's 设置 page. |
 | First run, recovery, pairing | Centred on an empty page: Dou's face, what is the matter in a line or two, one ink capsule for the thing to do and a quiet capsule beside it. A form is typed on the page: a small label, the field, a rule. No grouped boxes, no system empty states. |
 | Photo viewer, scanner | Dark whatever the appearance: the picture or the camera takes everything, with one round close button; the scanner says where to point. |
-| Icons | Dou's own, drawn in `DouKit/UI/Icon.swift`, never a system symbol where one of Dou's exists (Max's rule, 2026-12-02). A 24-unit grid; a thing is a soft body in one 2-unit line with solid parts inside, each part a stroke (an iPhone glass bar dims a filled shape); one form whether chosen or not. Drawn so far: 对话, 定时任务, 搜索, 设置. Every other icon in the apps is still a system symbol and is owed. The four shapes are the agent's and unjudged by Max. |
+| Icons | Dou's own, never a system symbol (Max's rule, 2026-12-02). Each is an SVG in `design/icons`: centre lines on a 16-unit grid, one round line 1.25 units wide, an element marked `body` filled and one marked `cut` taken out of it in the filled form; `scripts/tokens.ts` writes them for `Icon` in DouKit. An icon is as large as the text beside it (13 pt beside footnotes, 18 in the Mac's left column, 20 in the iPhone's bar); its line grows from 1.25 points at 16 to 1.5 at 24. Outline at rest; filled when chosen (the Mac's left column), done or acting (the send and stop buttons, a ticked box). The one system glyph left is the iPhone sheet's close button, which is the system's control. The shapes are the agent's and unjudged by Max. |
 | Colour | None of Dou's own beyond the highlighter, `ok` and `danger`. What can be pressed is ink. |
 | Motion | Six kinds in `Motion`, none bounces, Reduce Motion turns movement into a fade. |
 

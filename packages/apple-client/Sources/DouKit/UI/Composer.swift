@@ -33,7 +33,7 @@ public struct Composer: View {
             }
             .frame(minHeight: 30)
             if let current {
-                RoundButton(symbol: "stop.fill", label: "停止", prominent: !canSend) {
+                RoundButton(icon: .stop, label: "停止", prominent: !canSend) {
                     stopping = true
                     Task {
                         await stop(current)
@@ -45,7 +45,7 @@ public struct Composer: View {
                 .help("停止 Dou 正在做的事（⌘.）")
             }
             if current == nil || canSend {
-                RoundButton(symbol: "arrow.up", label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+                RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
             }
         }
         .padding(.leading, 16)
@@ -78,7 +78,7 @@ public struct Composer: View {
 }
 
 private struct RoundButton: View {
-    let symbol: String
+    let icon: Icon.Kind
     let label: String
     let prominent: Bool
     let action: () -> Void
@@ -91,8 +91,7 @@ private struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: symbol == "stop.fill" ? 10 : 13, weight: .semibold))
+            Icon(icon, size: icon == .stop ? 12 : 15, filled: true)
                 .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
                 .frame(width: Self.side, height: Self.side)
                 .background(prominent ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
@@ -120,7 +119,7 @@ private struct Pending: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     Button { withMotion(.presence) { attachments.removeAll { $0.id == attachment.id } } } label: {
-                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.background, .primary)
+                        Icon(.clear, size: 16, filled: true).background(.background, in: .circle)
                     }
                     .buttonStyle(.plain)
                     .offset(x: 5, y: -5)

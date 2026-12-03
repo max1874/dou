@@ -39,7 +39,7 @@ public struct ItemView: View {
         case (.notice, .schedule):
             let scheduled = Scheduled(item, jobs: jobs)
             Said(caption: scheduled.caption) {
-                ReplyText(scheduled.text).contextMenu { Button("复制", systemImage: "doc.on.doc") { Pasteboard.copy(scheduled.text) } }
+                ReplyText(scheduled.text).contextMenu { Button("复制") { Pasteboard.copy(scheduled.text) } }
             }
         case (.notice, _):
             Text(item.text)
@@ -69,15 +69,14 @@ private struct Said<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let caption {
-                let label = Label(caption, systemImage: "clock").labelStyle(Compact()).text(.footnote).foregroundStyle(.secondary)
+                let label = Label(caption, icon: .clock).labelStyle(Compact()).text(.footnote).foregroundStyle(.secondary)
                 if instruction.isEmpty {
                     label
                 } else {
                     Button { withMotion(.expand) { showsInstruction.toggle() } } label: {
                         HStack(spacing: 4) {
                             label
-                            Image(systemName: "chevron.right")
-                                .text(.caption, weight: .semibold)
+                            Icon(.forward, size: 10)
                                 .foregroundStyle(.tertiary)
                                 .rotationEffect(.degrees(showsInstruction ? 90 : 0))
                         }
@@ -152,7 +151,7 @@ public struct FileChip: View {
     }
 
     public var body: some View {
-        Label { Text(name) + Text("  " + size).foregroundStyle(.secondary) } icon: { Image(systemName: "doc") }
+        Label { Text(name) + Text("  " + size).foregroundStyle(.secondary) } icon: { Icon(.doc, size: 13) }
             .labelStyle(Compact())
             .text(.footnote)
             .lineLimit(1)
@@ -199,7 +198,7 @@ private struct Thumbnail: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("看大图")
             } else if failed {
-                Label("图片不可用", systemImage: "photo").text(.footnote).foregroundStyle(.secondary)
+                Label("图片不可用", icon: .photo).text(.footnote).foregroundStyle(.secondary)
             } else {
                 shape.fill(Tokens.bubble).frame(width: height * 0.75, height: height).overlay { ProgressView().controlSize(.small) }
             }
@@ -232,7 +231,7 @@ private struct Answer: View {
                 VStack(alignment: .leading, spacing: 6) {
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
-                        Label(event, systemImage: "checkmark.circle").labelStyle(Compact()).lineLimit(2)
+                        Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
                     }
                     if !item.changes.isEmpty || !item.links.isEmpty {
                         Flow(spacing: 16) {
@@ -247,7 +246,7 @@ private struct Answer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
-        .contextMenu { if !item.text.isEmpty { Button("复制", systemImage: "doc.on.doc") { Pasteboard.copy(item.text) } } }
+        .contextMenu { if !item.text.isEmpty { Button("复制") { Pasteboard.copy(item.text) } } }
         .motion(.swap, value: item.status)
     }
 
@@ -264,7 +263,7 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            Label("没做完：\(item.text)", systemImage: "exclamationmark.triangle")
+            Label("没做完：\(item.text)", icon: .warning, size: 15)
                 .text(.body)
                 .foregroundStyle(Tokens.danger)
                 .textSelection(.enabled)
@@ -334,7 +333,7 @@ private struct Changes: View {
     var body: some View {
         ForEach(item.changes, id: \.self) { path in
             Button { actions.open(.note(NoteReference(path: path))) } label: {
-                Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", systemImage: undone ? "arrow.uturn.backward" : "pencil")
+                Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", icon: undone ? .undo : .pencil)
             }
             .buttonStyle(Quiet())
             .help(item.commit.isEmpty ? path : "\(path)\n\(item.commit)")
@@ -366,7 +365,7 @@ private struct WebSources: View {
     var body: some View {
         let first = links[0].site
         Button { isPresented = true } label: {
-            Label(links.count == 1 ? first : "\(first) 等 \(links.count) 个网页", systemImage: "globe")
+            Label(links.count == 1 ? first : "\(first) 等 \(links.count) 个网页", icon: .globe)
         }
         .buttonStyle(Quiet())
         .accessibilityLabel("查看 \(links.count) 个网页来源")

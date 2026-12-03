@@ -201,8 +201,8 @@ private struct Failure: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(line.text, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger).textSelection(.enabled)
-            Button("关掉", systemImage: "xmark", action: dismiss).labelStyle(.iconOnly).buttonStyle(.borderless)
+            Label(line.text, icon: .error).foregroundStyle(Tokens.danger).textSelection(.enabled)
+            Button(action: dismiss) { Label("关掉", icon: .close) }.labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .text(.footnote)
         .frame(maxWidth: .infinity, alignment: .leading)

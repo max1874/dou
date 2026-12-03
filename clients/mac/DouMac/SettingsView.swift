@@ -9,11 +9,11 @@ private struct Display: View {
         Part("显示") {
             Row("字号", detail: "对话里的字，⌘+ 和 ⌘- 也能调") {
                 HStack(spacing: 10) {
-                    Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary)
+                    Icon(.textSmaller).foregroundStyle(.secondary)
                     Slider(value: Binding(get: { model.textScale }, set: { model.setTextScale($0) }), in: 0.85...1.35)
                         .frame(width: 150)
                         .accessibilityLabel("字号")
-                    Image(systemName: "textformat.size.larger").foregroundStyle(.secondary)
+                    Icon(.textLarger).foregroundStyle(.secondary)
                 }
             }
         }

@@ -1,6 +1,7 @@
-// Writes design/tokens.json as Swift and Kotlin constants, so no platform types a colour, a size or a duration by hand.
-// Run after changing the file: node scripts/tokens.ts
+// Writes design/tokens.json as Swift and Kotlin constants, so no platform types a colour, a size or a duration by hand,
+// and design/icons as the drawings Icon draws. Run after changing either: node scripts/tokens.ts
 import { readFileSync, writeFileSync } from "node:fs";
+import { readIcons } from "./icons.ts";
 
 type Tokens = {
   color: Record<string, { light: string; dark: string }>;
@@ -25,6 +26,19 @@ ${lines(tokens.size, (name, value) => `public static let ${name}: CGFloat = ${va
     public enum Duration {
 ${lines(tokens.motion, (name, value) => `    public static let ${name}: Double = ${value}`)}
     }
+}
+`);
+
+const icons = readIcons(root + "design/icons");
+writeFileSync(root + "packages/apple-client/Sources/DouKit/UI/IconDrawings.swift", `// Generated from design/icons by scripts/tokens.ts. Do not edit.
+extension Icon {
+    public enum Kind: Sendable, CaseIterable {
+        case ${Object.keys(icons).join(", ")}
+    }
+
+    static let drawings: [Kind: Drawing] = [
+${Object.entries(icons).map(([name, d]) => `        .${name}: Drawing(body: "${d.body}", cut: "${d.cut}", line: "${d.line}"),`).join("\n")}
+    ]
 }
 `);
 

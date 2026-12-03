@@ -29,7 +29,7 @@ public struct NoteView: View {
                 if let quote = reference.quote {
                     ScrollView { excerpt(quote, reason: reason) }
                 } else {
-                    ContentUnavailableView("打不开这条笔记", systemImage: "doc.questionmark", description: Text(reason))
+                    ContentUnavailableView { Label("打不开这条笔记", icon: .doc, size: 44) } description: { Text(reason) }
                 }
             case nil:
                 if let quote = reference.quote {
@@ -37,7 +37,7 @@ public struct NoteView: View {
                 } else if online {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView("还没连上 Dou", systemImage: "wifi.slash", description: Text("连上就会打开。"))
+                    ContentUnavailableView { Label("还没连上 Dou", icon: .offline, size: 44) } description: { Text("连上就会打开。") }
                 }
             }
         }

@@ -80,7 +80,7 @@ private struct Blocks: View {
 
     @ViewBuilder private func marker(_ item: MarkdownListItem) -> some View {
         if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.square.fill" : "square").foregroundStyle(checked ? .primary : .secondary)
+            Icon(checked ? .ticked : .box, size: 15, filled: checked).foregroundStyle(checked ? .primary : .secondary)
         } else if item.marker.first?.isNumber == true {
             Text(item.marker).monospacedDigit().foregroundStyle(.secondary)
         } else {
@@ -171,7 +171,7 @@ private struct CodeBlock: View {
                     copied = false
                 }
             } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                Icon(copied ? .check : .copy, size: 14)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)

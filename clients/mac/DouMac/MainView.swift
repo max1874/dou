@@ -44,7 +44,7 @@ struct MainView: View {
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 if model.showsInspector {
-                    Button("收起", systemImage: "sidebar.trailing") { model.showsInspector = false }.help("收起")
+                    Button { model.showsInspector = false } label: { Label("收起", icon: .sidebar, size: 16) }.help("收起")
                 } else {
                     Color.clear.frame(width: 1, height: 1)
                 }
@@ -131,7 +131,7 @@ private struct RailItem: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon)
+            Icon(icon, size: 18, filled: chosen)
                 .foregroundStyle(chosen ? .primary : .secondary)
                 .frame(width: 40, height: 40)
                 .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
@@ -183,12 +183,12 @@ private struct SearchPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("搜索").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
-                    Icon(.search, size: 18).foregroundStyle(.secondary)
+                    Icon(.search, size: 17).foregroundStyle(.secondary)
                     TextField("搜索说过的话", text: $model.search).textFieldStyle(.plain).font(.title3).focused($focused)
                         .onExitCommand { (model.search, model.page) = ("", .talk) }
                     if !model.search.isEmpty {
-                        Button("清除", systemImage: "xmark.circle.fill") { model.search = "" }
-                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                        Button { model.search = "" } label: { Icon(.clear, size: 16, filled: true) }
+                            .accessibilityLabel("清除").buttonStyle(.plain).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -220,7 +220,7 @@ private struct Inspector: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if model.opened.count > 1 {
-                    Button("返回", systemImage: "chevron.left", action: model.back).labelStyle(.iconOnly)
+                    Button(action: model.back) { Label("返回", icon: .back, size: 16) }.labelStyle(.iconOnly)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(current)).font(.title3.weight(.semibold)).lineLimit(1)
@@ -280,7 +280,7 @@ private struct ImageViewer: View {
         }
         .overlay(alignment: .topTrailing) {
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Icon(.close, size: 14, filled: true).foregroundStyle(.white)
                     .frame(width: 30, height: 30).background(.white.opacity(0.16), in: .circle).contentShape(.circle)
             }
             .buttonStyle(.plain)

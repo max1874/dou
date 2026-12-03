@@ -42,7 +42,7 @@ An **item** is one entry of the conversation, with these fields always present: 
 
 ## Look
 
-The look and the decisions behind it are in [DESIGN.md](../DESIGN.md). The colours, sizes and durations that are Dou's own live in `design/tokens.json`; `node scripts/tokens.ts` writes them out for Swift and Kotlin. The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
+The look and the decisions behind it are in [DESIGN.md](../DESIGN.md). The colours, sizes and durations that are Dou's own live in `design/tokens.json`, and its icons in `design/icons`; `node scripts/tokens.ts` writes them out for Swift and Kotlin (icons for Swift so far). The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
 
 ## Away from home
 

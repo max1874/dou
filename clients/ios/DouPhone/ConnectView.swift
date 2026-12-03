@@ -35,10 +35,10 @@ struct ConnectView: View {
                 }
                 VStack(spacing: 10) {
                     if scans {
-                        Button(current == nil ? "扫码配对" : "重新扫码配对", systemImage: "qrcode.viewfinder") { scanning = true }
+                        Button { scanning = true } label: { Label(current == nil ? "扫码配对" : "重新扫码配对", icon: .scan, size: 17) }
                             .buttonStyle(style(primary: true))
                     }
-                    Button("粘贴配对链接", systemImage: "doc.on.clipboard") { pair(UIPasteboard.general.string ?? "") }
+                    Button { pair(UIPasteboard.general.string ?? "") } label: { Label("粘贴配对链接", icon: .paste, size: 17) }
                         .buttonStyle(style(primary: !scans))
                 }
                 .disabled(checking)
@@ -47,7 +47,7 @@ struct ConnectView: View {
                     if checking {
                         ProgressView()
                     } else if let error {
-                        Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Tokens.danger)
+                        Label(error, icon: .error, size: 17).foregroundStyle(Tokens.danger)
                     }
                 }
                 .font(.subheadline)
