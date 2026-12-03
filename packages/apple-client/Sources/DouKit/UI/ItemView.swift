@@ -261,7 +261,7 @@ private struct Answer: View {
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
             // Said in the conversation's own ink, red only on the icon (Cindy, Claude); resending stays a small button, as in
-            // every app that offers it in the failed turn (DESIGN.md).
+            // every app that offers it in the failed turn, drawn as an outline: filled with `bubble` it read as Max's words (DESIGN.md).
             Label { Text("没做完：\(item.text)") } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
                 .text(.body)
                 .textSelection(.enabled)
@@ -272,7 +272,7 @@ private struct Answer: View {
                 } label: {
                     Text("再试一次").text(.footnote, weight: .medium)
                         .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(Tokens.bubble, in: .capsule)
+                        .overlay(Capsule().strokeBorder(.separator))
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)

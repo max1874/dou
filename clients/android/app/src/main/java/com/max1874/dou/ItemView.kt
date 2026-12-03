@@ -7,6 +7,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -277,7 +278,8 @@ private fun Reply(item: Item) {
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
                 if (item.retryable && !retried) Text(
                     "再试一次",
-                    Modifier.clip(CircleShape).background(Tokens.bubble.color).clickable(role = Role.Button) {
+                    // An outline: filled with the bubble's grey it read as Max's words.
+                    Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable(role = Role.Button) {
                         retried = true
                         screens.attempt({ retried = false }) { conversation.retry(item) }
                     }.padding(horizontal = 12.dp, vertical = 6.dp),
