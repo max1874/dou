@@ -260,18 +260,22 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            Label("没做完：\(item.text)", icon: .warning, size: 15)
+            // Said in the conversation's own ink, red only on the icon (Cindy, Claude); resending stays a small button, as in
+            // every app that offers it in the failed turn (DESIGN.md).
+            Label { Text("没做完：\(item.text)") } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
                 .text(.body)
-                .foregroundStyle(Tokens.danger)
                 .textSelection(.enabled)
             if item.retryable && !retried {
-                // The same quiet action as 撤销 under an answer: a filled pill was the one heavy shape in the conversation.
-                Button("再试一次") {
+                Button {
                     retried = true
                     Task { if !(await actions.retry(item)) { retried = false } }
+                } label: {
+                    Text("再试一次").text(.footnote, weight: .medium)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Tokens.bubble, in: .capsule)
+                        .contentShape(.capsule)
                 }
-                .buttonStyle(Quiet())
-                .text(.footnote)
+                .buttonStyle(.plain)
             }
         }
     }

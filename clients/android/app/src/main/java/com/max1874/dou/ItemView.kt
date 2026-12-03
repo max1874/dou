@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -267,17 +268,21 @@ private fun Reply(item: Item) {
             Item.Status.UNFINISHED -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(painterResource(R.drawable.ic_error), null, Modifier.padding(top = 3.dp).size(18.dp), tint = Tokens.danger.color)
-                    Text("没做完：${item.text}", style = MaterialTheme.typography.bodyLarge, color = Tokens.danger.color)
+                    // Said in the conversation's own ink, red only on the icon; resending stays a small button (DESIGN.md).
+                    Text("没做完：${item.text}", style = MaterialTheme.typography.bodyLarge)
                 }
                 // Sent again, the new attempt is its own message below, so the button goes away.
                 val screens = LocalScreens.current
                 val conversation = LocalConversation.current
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
-                // The same quiet action as 撤销 under an answer: a filled button was the one heavy shape in the conversation.
-                if (item.retryable && !retried) Quiet("再试一次") {
-                    retried = true
-                    screens.attempt({ retried = false }) { conversation.retry(item) }
-                }
+                if (item.retryable && !retried) Text(
+                    "再试一次",
+                    Modifier.clip(CircleShape).background(Tokens.bubble.color).clickable(role = Role.Button) {
+                        retried = true
+                        screens.attempt({ retried = false }) { conversation.retry(item) }
+                    }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
