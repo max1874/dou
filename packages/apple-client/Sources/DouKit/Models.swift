@@ -103,6 +103,9 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         files = try c.decodeIfPresent([SentFile].self, forKey: .files) ?? []
     }
 
+    /// The notes to list under an answer: a schedule change is already told by its events.
+    public var listedChanges: [String] { events.isEmpty ? changes : changes.filter { $0 != "定时任务.md" } }
+
     /// What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页".
     public var stepCounts: String {
         let notes: Set<String> = ["read", "locate", "find", "grep", "cite", "write", "edit"]

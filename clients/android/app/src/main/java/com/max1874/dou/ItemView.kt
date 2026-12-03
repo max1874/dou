@@ -31,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -235,7 +234,8 @@ private fun Answer(item: Item) {
         Copyable(if (item.copyable) item.text else "", if (item.steps.isEmpty()) "" else item.stepsLine) { Reply(item) }
         if (item.citations.isNotEmpty()) Quotes(item.citations)
         if (item.status != Item.Status.RUNNING && (item.events.isNotEmpty() || item.changes.isNotEmpty() || item.links.isNotEmpty())) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                 for (event in item.events) {
                     Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -243,10 +243,8 @@ private fun Answer(item: Item) {
                         Text(event, style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Changes(item)
-                    if (item.links.isNotEmpty()) WebSources(item.links)
-                }
+                Changes(item)
+                if (item.links.isNotEmpty()) WebSources(item.links)
             }
         }
     }
@@ -275,11 +273,10 @@ private fun Reply(item: Item) {
                 val screens = LocalScreens.current
                 val conversation = LocalConversation.current
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
-                if (item.retryable && !retried) {
-                    FilledTonalButton(onClick = {
-                        retried = true
-                        screens.attempt({ retried = false }) { conversation.retry(item) }
-                    }) { Text("再试一次") }
+                // The same quiet action as 撤销 under an answer: a filled button was the one heavy shape in the conversation.
+                if (item.retryable && !retried) Quiet("再试一次") {
+                    retried = true
+                    screens.attempt({ retried = false }) { conversation.retry(item) }
                 }
             }
         }
@@ -311,7 +308,7 @@ private fun Changes(item: Item) {
     val undone = item.commit.startsWith("已撤销")
     var confirming by remember { mutableStateOf(false) }
     var undoing by remember(item.commit) { mutableStateOf(false) }
-    for (path in item.changes) {
+    for (path in item.listedChanges) {
         Quiet(
             if (undone) "已撤销对 ${path.noteName} 的改动" else "改了 ${path.noteName}",
             if (undone) painterResource(R.drawable.ic_undo) else rememberVectorPainter(Icons.Outlined.Edit),

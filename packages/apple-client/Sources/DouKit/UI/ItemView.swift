@@ -228,17 +228,14 @@ private struct Answer: View {
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
             if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
+                Flow(spacing: 16, rowSpacing: 6) {
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
                         Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
                     }
-                    if !item.changes.isEmpty || !item.links.isEmpty {
-                        Flow(spacing: 16) {
-                            Changes(item: item)
-                            if !item.links.isEmpty { WebSources(links: item.links) }
-                        }
-                    }
+                    Changes(item: item)
+                    if !item.links.isEmpty { WebSources(links: item.links) }
                 }
                 .text(.footnote)
                 .foregroundStyle(.secondary)
@@ -268,17 +265,13 @@ private struct Answer: View {
                 .foregroundStyle(Tokens.danger)
                 .textSelection(.enabled)
             if item.retryable && !retried {
-                // The surface Max's own words sit on: the system's bordered button is a heavier grey on each platform.
-                Button {
+                // The same quiet action as 撤销 under an answer: a filled pill was the one heavy shape in the conversation.
+                Button("再试一次") {
                     retried = true
                     Task { if !(await actions.retry(item)) { retried = false } }
-                } label: {
-                    Text("再试一次").text(.callout, weight: .medium)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Tokens.bubble, in: .capsule)
-                        .contentShape(.capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Quiet())
+                .text(.footnote)
             }
         }
     }
@@ -331,7 +324,7 @@ private struct Changes: View {
     private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
-        ForEach(item.changes, id: \.self) { path in
+        ForEach(item.listedChanges, id: \.self) { path in
             Button { actions.open(.note(NoteReference(path: path))) } label: {
                 Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", icon: undone ? .undo : .pencil)
             }

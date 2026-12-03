@@ -86,6 +86,9 @@ val Item.stepCounts: String
         ).filter { it.first > 0 }.joinToString(" · ") { (count, words) -> words.format(count) }
     }
 
+/** The notes to list under an answer: a schedule change is already told by its events. */
+val Item.listedChanges get() = if (events.isEmpty()) changes else changes.filter { it != "定时任务.md" }
+
 /** The fold above a reply: "查了 3 处笔记 · 13.7 秒". */
 val Item.stepsLine get() = stepCounts + (took?.let { " · %.1f 秒".format(Locale.ROOT, it / 1000) } ?: "")
 
