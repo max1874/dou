@@ -44,7 +44,8 @@ public extension Image {
     }
 }
 
-/// The few sizes of text Dou uses. The iPhone takes the system's text styles, so Dynamic Type applies; the Mac has no such
+/// The few sizes of text Dou uses: on the Mac 14 points to read and 12 beside it, the measure of Grok Build (13 and 12)
+/// with a point more for Chinese. The iPhone takes the system's text styles, so Dynamic Type applies; the Mac has no such
 /// setting, so its sizes follow the window's own scale (⌘+ and ⌘-).
 public enum TextRole: Sendable {
     case title, headline, body, callout, footnote, caption
@@ -53,10 +54,10 @@ public enum TextRole: Sendable {
     var size: CGFloat {
         switch self {
         case .title: 20
-        case .headline, .body: 15
-        case .callout: 14
-        case .footnote: 13
-        case .caption: 12
+        case .headline, .body: 14
+        case .callout: 13
+        case .footnote: 12
+        case .caption: 11
         }
     }
     #else
@@ -133,11 +134,11 @@ public struct Face: View {
             .frame(width: size, height: size)
             .background(.white)
             .clipShape(.circle)
-            .overlay(Circle().strokeBorder(.separator, lineWidth: 0.5))
+            .overlay(Circle().strokeBorder(.line, lineWidth: 0.5))
             .overlay(alignment: .bottomTrailing) {
                 if let online {
                     Circle()
-                        .fill(online ? AnyShapeStyle(Tokens.ok) : AnyShapeStyle(.tertiary))
+                        .fill(online ? AnyShapeStyle(.ok) : AnyShapeStyle(.inkFaint))
                         .strokeBorder(.background, lineWidth: 2)
                         .frame(width: max(size * 0.3, 11), height: max(size * 0.3, 11))
                         .offset(x: 1, y: 1)

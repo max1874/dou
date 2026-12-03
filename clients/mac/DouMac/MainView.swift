@@ -27,9 +27,10 @@ struct MainView: View {
             // busy elsewhere.
             .overlay(alignment: .top) {
                 if !state.isEmpty {
-                    Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(state).font(.footnote).foregroundStyle(.inkSoft).lineLimit(1)
                         .padding(.horizontal, 12).frame(height: 26)
-                        .background(Tokens.bubble, in: .capsule)
+                        .background(.raised, in: .capsule)
+                        .overlay(Capsule().strokeBorder(.line))
                         .padding(.top, 6)
                         .transition(.opacity)
                 }
@@ -37,6 +38,8 @@ struct MainView: View {
             .motion(.presence, value: state)
         }
         .frame(minWidth: 520, minHeight: 420)
+        .background(.window)
+        .foregroundStyle(.ink)
         .toolbar(removing: .title)
         .toolbar {
             // What is open beside the page closes from the trailing edge of the toolbar, where a Mac keeps the button for
@@ -52,7 +55,7 @@ struct MainView: View {
             .sharedBackgroundVisibility(model.showsInspector ? .automatic : .hidden)
         }
         .inspector(isPresented: $model.showsInspector) {
-            Inspector().inspectorColumnWidth(min: 300, ideal: 360, max: 520)
+            Inspector().background(.window).inspectorColumnWidth(min: 300, ideal: 360, max: 520)
         }
         .navigationTitle("Dou")
         .overlay {
@@ -132,9 +135,9 @@ private struct RailItem: View {
     var body: some View {
         Button(action: action) {
             Icon(icon, size: 18, filled: chosen)
-                .foregroundStyle(chosen ? .primary : .secondary)
+                .foregroundStyle(chosen ? .ink : .inkSoft)
                 .frame(width: 40, height: 40)
-                .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
+                .background(chosen ? .chosen : hovered ? .quiet : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -183,23 +186,24 @@ private struct SearchPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("搜索").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
-                    Icon(.search, size: 17).foregroundStyle(.secondary)
+                    Icon(.search, size: 17).foregroundStyle(.inkSoft)
                     TextField("搜索说过的话", text: $model.search).textFieldStyle(.plain).font(.title3).focused($focused)
                         .onExitCommand { (model.search, model.page) = ("", .talk) }
                     if !model.search.isEmpty {
                         Button { model.search = "" } label: { Icon(.clear, size: 16, filled: true) }
-                            .accessibilityLabel("清除").buttonStyle(.plain).foregroundStyle(.secondary)
+                            .accessibilityLabel("清除").buttonStyle(.plain).foregroundStyle(.inkSoft)
                     }
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 44)
-                .background(Tokens.bubble, in: .capsule)
+                .background(.raised, in: .capsule)
+                .overlay(Capsule().strokeBorder(.line))
             }
             .frame(maxWidth: Tokens.column, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.top, 10)
             if query.isEmpty {
-                Text("搜你和 Dou 说过的每一句话。").font(.callout).foregroundStyle(.secondary)
+                Text("搜你和 Dou 说过的每一句话。").font(.callout).foregroundStyle(.inkSoft)
                     .frame(maxWidth: Tokens.column, alignment: .leading).padding(.horizontal, 20).padding(.top, 18)
                 Spacer(minLength: 0)
             } else {
@@ -225,7 +229,7 @@ private struct Inspector: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(current)).font(.title3.weight(.semibold)).lineLimit(1)
                     if case .note(let reference) = current, !reference.path.noteFolder.isEmpty {
-                        Text(reference.path.noteFolder).text(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        Text(reference.path.noteFolder).text(.caption).foregroundStyle(.inkSoft).lineLimit(1).truncationMode(.head)
                     }
                 }
                 Spacer(minLength: 0)

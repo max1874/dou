@@ -22,13 +22,14 @@ struct MainView: View {
             ConversationList(lines: lines, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
                 Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
             }
+            .containerBackground(.window, for: .navigation)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showsAccount = true } label: {
                         HStack(spacing: 8) {
                             Face(size: 30, online: conversation.connection == .online)
-                            if let trouble { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
+                            if let trouble { Text(trouble).font(.subheadline).foregroundStyle(.danger) }
                         }
                     }
                     .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
@@ -40,16 +41,20 @@ struct MainView: View {
                 }
             }
             .navigationDestination(for: Screen.self) { screen in
-                switch screen {
-                case .search: Search()
-                case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
-                case .opened(.job(let id)):
-                    JobDetail(id).navigationTitle(conversation.schedule?.jobs.first { $0.id == id }?.title ?? "定时任务")
-                case .opened(.note(let reference)):
-                    NoteView(reference).navigationTitle(reference.path.noteName)
+                Group {
+                    switch screen {
+                    case .search: Search()
+                    case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
+                    case .opened(.job(let id)):
+                        JobDetail(id).navigationTitle(conversation.schedule?.jobs.first { $0.id == id }?.title ?? "定时任务")
+                    case .opened(.note(let reference)):
+                        NoteView(reference).navigationTitle(reference.path.noteName)
+                    }
                 }
+                .containerBackground(.window, for: .navigation)
             }
         }
+        .foregroundStyle(.ink)
         .sheet(isPresented: $showsAccount) {
             NavigationStack {
                 ConnectView(current: account, forget: {
@@ -59,7 +64,7 @@ struct MainView: View {
             }
             .presentationDetents([.medium, .large])
             // Opaque: through glass, a failure line in the conversation behind shows as a red smear.
-            .presentationBackground(.background)
+            .presentationBackground(.window)
         }
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
         .environment(\.conversationActions, actions)
@@ -153,7 +158,7 @@ private struct Search: View {
                 // One quiet line: the field above already says what this page is.
                 Text("你说的、Dou 回的，还有他改过的笔记。")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkSoft)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 40)
             } else {

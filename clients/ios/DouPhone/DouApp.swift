@@ -21,7 +21,7 @@ struct DouApp: App {
             }
             .environment(conversation)
             // Dou has no accent colour: what can be pressed is ink.
-            .tint(.primary)
+            .tint(.ink)
             .onChange(of: account, initial: true) { _, account in
                 if let account { conversation.connect(account) } else { conversation.disconnect() }
             }

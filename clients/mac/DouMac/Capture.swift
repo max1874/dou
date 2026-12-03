@@ -25,6 +25,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_CAPTURE_SECTION=schedule|search|settings` goes to that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_DRAFT=<text>` puts those words in the composer, unsent.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
@@ -90,6 +91,7 @@ private struct CaptureModifier: ViewModifier {
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
             switch environment["DOU_CAPTURE_SECTION"] { case "schedule": model.page = .schedule; case "search": model.page = .search; case "settings": model.page = .settings; default: break }
             if let text = environment["DOU_CAPTURE_SEARCH"] { (model.search, model.page) = (text, .search) }
+            if let text = environment["DOU_CAPTURE_DRAFT"] { model.draft = text }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.open(.job(job.id))
             }

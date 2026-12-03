@@ -17,7 +17,7 @@ public struct DouHeader: View {
                 Text(state).multilineTextAlignment(.center)
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.inkSoft)
             .padding(.top, 5)
             .accessibilityElement(children: .combine)
         }
@@ -35,9 +35,9 @@ public struct DouHeader: View {
 
     private var dot: AnyShapeStyle {
         switch conversation.connection {
-        case .online: AnyShapeStyle(Tokens.ok)
-        case .connecting: AnyShapeStyle(.tertiary)
-        case .offline, .unpaired: AnyShapeStyle(Tokens.danger)
+        case .online: AnyShapeStyle(.ok)
+        case .connecting: AnyShapeStyle(.inkFaint)
+        case .offline, .unpaired: AnyShapeStyle(.danger)
         }
     }
 }
@@ -51,9 +51,9 @@ public struct InkButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(.background)
+            .foregroundStyle(.raised)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(.primary.opacity(configuration.isPressed ? 0.7 : enabled ? 1 : 0.3), in: .capsule)
+            .background(Tokens.ink.opacity(configuration.isPressed ? 0.7 : enabled ? 1 : 0.3), in: .capsule)
             .motion(.press, value: configuration.isPressed)
     }
 }
@@ -66,7 +66,7 @@ public struct QuietCapsuleButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.medium))
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Tokens.bubble.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .background(Tokens.quiet.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
             .motion(.press, value: configuration.isPressed)
     }
 }
@@ -83,7 +83,7 @@ public struct Part<Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 8)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.inkSoft).padding(.bottom, 8)
                 .accessibilityAddTraits(.isHeader)
             Divider()
             content
@@ -108,7 +108,7 @@ public struct Row<Control: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.subheadline).foregroundStyle(.inkSoft).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)

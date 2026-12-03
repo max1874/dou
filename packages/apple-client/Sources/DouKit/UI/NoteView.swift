@@ -45,7 +45,7 @@ public struct NoteView: View {
             if let movedPath {
                 Text(verbatim: "现在的位置：" + movedPath)
                     .text(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkSoft)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -95,9 +95,9 @@ public struct NoteView: View {
 
     private func excerpt(_ quote: String, reason: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("当时引用的原文").text(.footnote, weight: .medium).foregroundStyle(.secondary)
+            Text("当时引用的原文").text(.footnote, weight: .medium).foregroundStyle(.inkSoft)
             Text(verbatim: quote).text(.body).lineSpacing(5).textSelection(.enabled)
-            Text(reason).text(.footnote).foregroundStyle(.secondary)
+            Text(reason).text(.footnote).foregroundStyle(.inkSoft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -115,7 +115,7 @@ private struct NoteLine: View {
             Text("\(number)")
                 .text(.caption)
                 .monospacedDigit()
-                .foregroundStyle(cited ? .secondary : .tertiary)
+                .foregroundStyle(cited ? .inkSoft : .inkFaint)
                 .frame(width: 30, alignment: .trailing)
             Group {
                 // Selectable text is drawn by the system and would leave the mark out.

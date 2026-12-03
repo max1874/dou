@@ -20,7 +20,7 @@ struct PairView: View {
                         .background(.white, in: .rect(cornerRadius: 12))
                     VStack(spacing: 4) {
                         Text("用手机或另一台 Mac 扫码配对").font(.headline)
-                        Text("这个码等于口令，只给自己的设备使用。").font(.subheadline).foregroundStyle(.secondary)
+                        Text("这个码等于口令，只给自己的设备使用。").font(.subheadline).foregroundStyle(.inkSoft)
                     }
                     Button {
                         Pasteboard.copy(link)
@@ -39,11 +39,11 @@ struct PairView: View {
                 .padding(28)
             } else {
                 VStack(spacing: 4) {
-                    Icon(.qr, size: 34).foregroundStyle(.tertiary).padding(.bottom, 14)
+                    Icon(.qr, size: 34).foregroundStyle(.inkFaint).padding(.bottom, 14)
                     Text("还不能连接其他设备").font(.headline)
                     Text("这台 Mac 上的 Dou 还没打开远程连接。\n打开后这里会自动出现二维码。")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .multilineTextAlignment(.center)
                 }
                 .frame(width: 308, height: 300)

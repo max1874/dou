@@ -29,7 +29,7 @@ struct ConnectView: View {
                     Text("连接你的 Dou").font(.title2.weight(.semibold)).padding(.top, 14)
                     Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，扫出现的码。")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .multilineTextAlignment(.center)
                         .padding(.top, 6)
                 }
@@ -47,14 +47,14 @@ struct ConnectView: View {
                     if checking {
                         ProgressView()
                     } else if let error {
-                        Label(error, icon: .error, size: 17).foregroundStyle(Tokens.danger)
+                        Label(error, icon: .error, size: 17).foregroundStyle(.danger)
                     }
                 }
                 .font(.subheadline)
                 .padding(.top, 16)
                 Button("手动输入地址") { typing = true }
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkSoft)
                     .frame(minHeight: 44)
                     .padding(.top, 8)
                 if let forget {
@@ -182,7 +182,7 @@ private struct Typed: View {
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
+            if let error { Text(error).font(.subheadline).foregroundStyle(.danger) }
             Button("连接", action: submit)
                 .buttonStyle(InkButtonStyle())
                 .disabled(address.isEmpty || token.isEmpty)
@@ -196,7 +196,7 @@ private struct Typed: View {
     /// Typed on the page itself, over a rule, as the Mac's first run does.
     private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(.inkSoft)
             content().padding(.vertical, 12)
             Divider()
         }

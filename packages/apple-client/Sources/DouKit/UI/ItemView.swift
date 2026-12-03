@@ -25,13 +25,16 @@ public struct ConversationPhoto: Identifiable, @unchecked Sendable {
     public var id: String { name }
 }
 
-/// One exchange: what Max said in a bubble on the right; what Dou answered as text to read on the left, and under it the
-/// note lines it came from, highlighted, then what it changed. How Dou got there is the answer's tooltip, never a line.
+/// One exchange: what Max said in a box across the column; what Dou answered as text to read under it, and under that the
+/// note lines it came from, highlighted, then what it did. How Dou got there is the answer's tooltip, never a line.
 public struct ItemView: View {
     @Environment(Conversation.self) private var conversation
     let item: Item
 
     public init(item: Item) { self.item = item }
+
+    /// Where Dou's words start: in line with Max's inside their box.
+    static let inset: CGFloat = 10
 
     public var body: some View {
         let jobs = conversation.schedule?.jobs ?? []
@@ -44,7 +47,7 @@ public struct ItemView: View {
         case (.notice, _):
             Text(item.text)
                 .text(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkSoft)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         case (_, .schedule):
@@ -53,7 +56,7 @@ public struct ItemView: View {
         default:
             VStack(spacing: 14) {
                 Prompt(item: item)
-                Answer(item: item)
+                Answer(item: item).padding(.horizontal, Self.inset)
             }
         }
     }
@@ -69,7 +72,7 @@ private struct Said<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let caption {
-                let label = Label(caption, icon: .clock).labelStyle(Compact()).text(.footnote).foregroundStyle(.secondary)
+                let label = Label(caption, icon: .clock).labelStyle(Compact()).text(.footnote).foregroundStyle(.inkSoft)
                 if instruction.isEmpty {
                     label
                 } else {
@@ -77,7 +80,7 @@ private struct Said<Content: View>: View {
                         HStack(spacing: 4) {
                             label
                             Icon(.forward, size: 10)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.inkFaint)
                                 .rotationEffect(.degrees(showsInstruction ? 90 : 0))
                         }
                         .contentShape(.rect)
@@ -88,16 +91,17 @@ private struct Said<Content: View>: View {
                 if showsInstruction {
                     Text(instruction)
                         .text(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .lineSpacing(3)
                         .textSelection(.enabled)
                         .padding(.leading, 12)
-                        .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }
+                        .overlay(alignment: .leading) { Capsule().fill(.line).frame(width: 3) }
                         .transition(.reveal)
                 }
             }
             content
         }
+        .padding(.horizontal, ItemView.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -111,32 +115,40 @@ private struct Compact: LabelStyle {
     }
 }
 
+/// What Max said, in the column Dou answers in: a raised box with a fine line round it, the way Grok Build sets what its
+/// user asked (Max, 2026-12-03: "像 Grok 吧"). What came with the words sits above them, in line with the words.
 private struct Prompt: View {
     let item: Item
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            if let quote = item.quote {
-                Text(quote.line).text(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
-            if !item.files.isEmpty {
-                Flow(spacing: 6) {
-                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let quote = item.quote {
+                    Text(quote.line).text(.caption).foregroundStyle(.inkSoft).lineLimit(1)
+                }
+                if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
+                if !item.files.isEmpty {
+                    Flow(spacing: 6) {
+                        ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                    }
                 }
             }
+            .padding(.horizontal, ItemView.inset)
             if !item.words.isEmpty {
+                let box = RoundedRectangle(cornerRadius: Tokens.boxRadius, style: .continuous)
                 Text(item.words)
                     .text(.body)
                     .lineSpacing(4)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(Tokens.bubble, in: .rect(cornerRadius: Tokens.bubbleRadius))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, ItemView.inset)
+                    .padding(.vertical, 8)
+                    .background(.raised, in: box)
+                    .overlay(box.strokeBorder(.lineSoft))
+                    .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
             }
         }
-        .padding(.leading, 64)
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -151,13 +163,13 @@ public struct FileChip: View {
     }
 
     public var body: some View {
-        Label { Text(name) + Text("  " + size).foregroundStyle(.secondary) } icon: { Icon(.doc, size: 13) }
+        Label { Text(name) + Text("  " + size).foregroundStyle(.inkSoft) } icon: { Icon(.doc, size: 13) }
             .labelStyle(Compact())
             .text(.footnote)
             .lineLimit(1)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Tokens.bubble, in: .capsule)
+            .background(.quiet, in: .capsule)
     }
 }
 
@@ -192,15 +204,15 @@ private struct Thumbnail: View {
                         .frame(width: size.height > 0 ? min(height * 1.5, max(height * 0.56, height * size.width / size.height)) : height * 0.75, height: height)
                         .clipShape(shape)
                         // A screenshot is often the page's own colour; the edge says where it ends.
-                        .overlay(shape.strokeBorder(.primary.opacity(0.1)))
+                        .overlay(shape.strokeBorder(.line))
                         .contentShape(shape)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("看大图")
             } else if failed {
-                Label("图片不可用", icon: .photo).text(.footnote).foregroundStyle(.secondary)
+                Label("图片不可用", icon: .photo).text(.footnote).foregroundStyle(.inkSoft)
             } else {
-                shape.fill(Tokens.bubble).frame(width: height * 0.75, height: height).overlay { ProgressView().controlSize(.small) }
+                shape.fill(.quiet).frame(width: height * 0.75, height: height).overlay { ProgressView().controlSize(.small) }
             }
         }
         .motion(.presence, value: photo != nil || failed)
@@ -231,7 +243,8 @@ private struct Answer: View {
                 VStack(alignment: .leading, spacing: 6) {
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
-                        Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
+                        let parts = event.split(separator: " · ", maxSplits: 1).map(String.init)
+                        step(parts[0], parts.count > 1 ? parts[1] : "").lineLimit(2)
                     }
                     if !item.changes.isEmpty || !item.links.isEmpty {
                         Flow(spacing: 16) {
@@ -241,7 +254,7 @@ private struct Answer: View {
                     }
                 }
                 .text(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkSoft)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,7 +266,7 @@ private struct Answer: View {
     @ViewBuilder private var content: some View {
         switch item.status {
         case .queued:
-            Text("排着队，前面的做完就做").text(.body).foregroundStyle(.secondary)
+            Text("排着队，前面的做完就做").text(.body).foregroundStyle(.inkSoft)
         case .running:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Working(item: item)
@@ -261,21 +274,22 @@ private struct Answer: View {
             ReplyText(item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim)
         case .stopped:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
-            Text("已停止").text(.footnote).foregroundStyle(.secondary)
+            Text("已停止").text(.footnote).foregroundStyle(.inkSoft)
         case .unfinished:
             Label("没做完：\(item.text)", icon: .warning, size: 15)
                 .text(.body)
-                .foregroundStyle(Tokens.danger)
+                .foregroundStyle(.danger)
                 .textSelection(.enabled)
             if item.retryable && !retried {
-                // The surface Max's own words sit on: the system's bordered button is a heavier grey on each platform.
+                // Drawn like Max's own words, raised and lined: the system's bordered button is a heavier grey on each platform.
                 Button {
                     retried = true
                     Task { if !(await actions.retry(item)) { retried = false } }
                 } label: {
                     Text("再试一次").text(.callout, weight: .medium)
                         .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Tokens.bubble, in: .capsule)
+                        .background(.raised, in: .capsule)
+                        .overlay(Capsule().strokeBorder(.line))
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -296,12 +310,18 @@ private struct Working: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(.secondary).frame(width: 7, height: 7).breathing()
+            Circle().fill(.inkSoft).frame(width: 7, height: 7).breathing()
             Text(status).lineLimit(1).contentTransition(.opacity).motion(.swap, value: status)
         }
         .text(.body)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.inkSoft)
     }
+}
+
+/// A thing Dou did, in one line and without an icon: what he did a shade darker than what he did it to, as Grok Build
+/// writes its steps ("Edited rate-limit.ts").
+private func step(_ verb: String, _ rest: String) -> Text {
+    Text("\(Text(verb).foregroundStyle(.inkStrong))\(rest.isEmpty ? "" : " " + rest)")
 }
 
 /// A quiet action under an answer: grey until the pointer or a finger is on it.
@@ -312,7 +332,7 @@ struct Quiet: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(Compact())
-            .foregroundStyle(hovered && enabled ? .primary : .secondary)
+            .foregroundStyle(hovered && enabled ? .ink : .inkSoft)
             .opacity(configuration.isPressed || !enabled ? 0.5 : 1)
             .contentShape(.rect)
             .onHover { hovered = $0 }
@@ -333,7 +353,7 @@ private struct Changes: View {
     var body: some View {
         ForEach(item.changes, id: \.self) { path in
             Button { actions.open(.note(NoteReference(path: path))) } label: {
-                Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", icon: undone ? .undo : .pencil)
+                undone ? step("已撤销", "对 \(path.noteName) 的改动") : step("改了", path.noteName)
             }
             .buttonStyle(Quiet())
             .help(item.commit.isEmpty ? path : "\(path)\n\(item.commit)")
@@ -365,7 +385,7 @@ private struct WebSources: View {
     var body: some View {
         let first = links[0].site
         Button { isPresented = true } label: {
-            Label(links.count == 1 ? first : "\(first) 等 \(links.count) 个网页", icon: .globe)
+            step("看了", links.count == 1 ? first : "\(first) 等 \(links.count) 个网页")
         }
         .buttonStyle(Quiet())
         .accessibilityLabel("查看 \(links.count) 个网页来源")
@@ -379,7 +399,7 @@ private struct WebSources: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(link.title.isEmpty ? link.site : link.title).text(.footnote, weight: .medium).lineLimit(2)
-                                Text(link.site).text(.caption).foregroundStyle(.secondary)
+                                Text(link.site).text(.caption).foregroundStyle(.inkSoft)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(.rect)
@@ -418,7 +438,7 @@ private struct Quotes: View {
                                 .textRenderer(Marker())
                                 .padding(.horizontal, 3)
                         }
-                        Text("\(citation.path.noteName) · 第 \(citation.line) 行").text(.footnote).foregroundStyle(.secondary)
+                        Text("\(citation.path.noteName) · 第 \(citation.line) 行").text(.footnote).foregroundStyle(.inkSoft)
                     }
                     .contentShape(.rect)
                 }

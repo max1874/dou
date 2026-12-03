@@ -25,7 +25,7 @@ public struct SearchResults: View {
                     let heading = day.items[0].at.dayHeading
                     Text("\(heading.name) \(heading.detail)")
                         .text(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(day.items) { ItemView(item: $0) }

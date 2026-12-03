@@ -68,9 +68,9 @@ private struct Blocks: View {
             TableBlock(table: table)
         case .blockquote(let inner):
             Blocks(blocks: inner, quoted: true)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkSoft)
                 .padding(.leading, 14)
-                .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }
+                .overlay(alignment: .leading) { Capsule().fill(.line).frame(width: 3) }
         case .code(_, let code):
             CodeBlock(code: code)
         case .rule:
@@ -80,11 +80,11 @@ private struct Blocks: View {
 
     @ViewBuilder private func marker(_ item: MarkdownListItem) -> some View {
         if let checked = item.checked {
-            Icon(checked ? .ticked : .box, size: 15, filled: checked).foregroundStyle(checked ? .primary : .secondary)
+            Icon(checked ? .ticked : .box, size: 15, filled: checked).foregroundStyle(checked ? .ink : .inkSoft)
         } else if item.marker.first?.isNumber == true {
-            Text(item.marker).monospacedDigit().foregroundStyle(.secondary)
+            Text(item.marker).monospacedDigit().foregroundStyle(.inkSoft)
         } else {
-            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.secondary)
+            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.inkSoft)
         }
     }
 }
@@ -121,7 +121,7 @@ private struct TableBlock: View {
         Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(table.headers.enumerated()), id: \.offset) { column, header in
-                    cell(header, column, fills: fills).text(.footnote, weight: .medium).foregroundStyle(.secondary)
+                    cell(header, column, fills: fills).text(.footnote, weight: .medium).foregroundStyle(.inkSoft)
                 }
             }
             ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
@@ -174,7 +174,7 @@ private struct CodeBlock: View {
                 Icon(copied ? .check : .copy, size: 14)
             }
             .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.inkSoft)
             .padding(8)
             .help("复制代码")
             .accessibilityLabel(copied ? "已复制" : "复制代码")

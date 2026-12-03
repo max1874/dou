@@ -20,7 +20,7 @@ public struct ScheduleList: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(conversation.schedule?.errors ?? [], id: \.self) { error in
-                        Label(error, icon: .warning).font(.subheadline).foregroundStyle(Tokens.danger).padding(12)
+                        Label(error, icon: .warning).font(.subheadline).foregroundStyle(.danger).padding(12)
                     }
                     ForEach(jobs) { JobRow(job: $0) }
                 }
@@ -41,15 +41,15 @@ private struct JobRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job.title).fontWeight(.medium).lineLimit(1)
-                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.inkSoft).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                Text(job.paused ? "已暂停" : job.next.map(Self.coming) ?? "").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                Text(job.paused ? "已暂停" : job.next.map(Self.coming) ?? "").font(.subheadline).foregroundStyle(.inkSoft).monospacedDigit()
             }
             .opacity(job.paused ? 0.5 : 1)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(.quaternary.opacity(hovered ? 0.6 : 0), in: .rect(cornerRadius: 10))
+            .background(hovered ? .quiet : .clear, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -103,7 +103,7 @@ public struct JobDetail: View {
                         Text(job.when).font(.title2.weight(.semibold))
                         Text(isPaused ? "已暂停，不会到" : job.next.map { "下次 " + $0.scheduledDateAndTime } ?? "不会再到")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.inkSoft)
                             .monospacedDigit()
                     }
                     Spacer(minLength: 0)
@@ -119,15 +119,15 @@ public struct JobDetail: View {
                     }))
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .tint(Tokens.ok)
+                    .tint(.ok)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
+                    Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.inkSoft)
                     Text(job.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 // Rules frame a record; a job that has not run has none to frame.
                 if job.runs.isEmpty {
-                    Text("还没跑过").font(.subheadline).foregroundStyle(.secondary)
+                    Text("还没跑过").font(.subheadline).foregroundStyle(.inkSoft)
                 } else {
                     Part("执行记录") { ForEach(job.runs.reversed(), id: \.self) { Row($0.line).monospacedDigit() } }
                 }
@@ -145,14 +145,14 @@ public struct JobDetail: View {
                         }
                         .disabled(!sends || trial != nil)
                         Spacer(minLength: 0)
-                        Button("删除…", role: .destructive) { confirmsDelete = true }.foregroundStyle(Tokens.danger)
+                        Button("删除…", role: .destructive) { confirmsDelete = true }.foregroundStyle(.danger)
                     }
                     .buttonStyle(.plain)
                     .fontWeight(.medium)
-                    if let error { Label(error, icon: .error).font(.subheadline).foregroundStyle(Tokens.danger) }
+                    if let error { Label(error, icon: .error).font(.subheadline).foregroundStyle(.danger) }
                     Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。"))
                         .font(.footnote)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.inkFaint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

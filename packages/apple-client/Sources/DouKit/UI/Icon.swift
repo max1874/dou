@@ -85,7 +85,7 @@ private extension Path {
 
 public extension Label where Title == Text, Icon == DouKit.Icon {
     /// A label with one of Dou's icons, sized for the footnote text it usually sits beside.
-    init(_ title: String, icon: DouKit.Icon.Kind, size: CGFloat = 13) {
+    init(_ title: String, icon: DouKit.Icon.Kind, size: CGFloat = 12) {
         self.init { Text(title) } icon: { DouKit.Icon(icon, size: size) }
     }
 }

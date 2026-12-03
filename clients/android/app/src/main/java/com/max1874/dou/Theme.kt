@@ -78,9 +78,9 @@ val Tokens.Pair.color: Color @Composable get() = if (LocalDark.current) dark els
 
 private val light = lightColorScheme(
     primary = Color.Black, onPrimary = Color.White,
-    secondaryContainer = Tokens.bubble.light, onSecondaryContainer = Color.Black,
+    secondaryContainer = Tokens.raised.light, onSecondaryContainer = Color.Black,
     background = Color.White, onBackground = Color.Black, surface = Color.White, onSurface = Color.Black,
-    surfaceVariant = Tokens.bubble.light, onSurfaceVariant = Color(0xFF6E6E73),
+    surfaceVariant = Tokens.raised.light, onSurfaceVariant = Color(0xFF6E6E73),
     outline = Color(0xFFC6C6C8), outlineVariant = Color(0xFFE5E5EA),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7F8), surfaceContainer = Color(0xFFF2F2F4),
     surfaceContainerHigh = Color(0xFFECECEF), surfaceContainerHighest = Color(0xFFE5E5EA),
@@ -89,9 +89,9 @@ private val light = lightColorScheme(
 
 private val dark = darkColorScheme(
     primary = Color.White, onPrimary = Color.Black,
-    secondaryContainer = Tokens.bubble.dark, onSecondaryContainer = Color.White,
+    secondaryContainer = Tokens.raised.dark, onSecondaryContainer = Color.White,
     background = Color(0xFF0E0E0F), onBackground = Color.White, surface = Color(0xFF0E0E0F), onSurface = Color.White,
-    surfaceVariant = Tokens.bubble.dark, onSurfaceVariant = Color(0xFF98989D),
+    surfaceVariant = Tokens.raised.dark, onSurfaceVariant = Color(0xFF98989D),
     outline = Color(0xFF545458), outlineVariant = Color(0xFF2C2C2E),
     surfaceContainerLowest = Color(0xFF0E0E0F), surfaceContainerLow = Color(0xFF161618), surfaceContainer = Color(0xFF1C1C1E),
     surfaceContainerHigh = Color(0xFF242426), surfaceContainerHighest = Color(0xFF2C2C2E),

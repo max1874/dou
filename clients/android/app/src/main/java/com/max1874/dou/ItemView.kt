@@ -170,7 +170,7 @@ private fun Prompt(item: Item) {
             Copyable(item.words) {
                 Text(
                     item.words,
-                    Modifier.background(Tokens.bubble.color, RoundedCornerShape(Tokens.bubbleRadius)).padding(horizontal = 14.dp, vertical = 9.dp),
+                    Modifier.background(Tokens.raised.color, RoundedCornerShape(Tokens.boxRadius)).padding(horizontal = 14.dp, vertical = 9.dp),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -182,7 +182,7 @@ private fun Prompt(item: Item) {
 @Composable
 fun FileChip(name: String, size: String) {
     Row(
-        Modifier.background(Tokens.bubble.color, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.background(Tokens.quiet.color, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -222,7 +222,7 @@ private fun Thumbnail(name: String) {
                 )
             }
             loaded != null -> Text("图片不可用", style = MaterialTheme.typography.bodySmall, color = secondary)
-            else -> Box(Modifier.size(height * 0.75f, height).background(Tokens.bubble.color, shape), contentAlignment = Alignment.Center) {
+            else -> Box(Modifier.size(height * 0.75f, height).background(Tokens.raised.color, shape), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             }
         }

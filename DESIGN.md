@@ -28,6 +28,7 @@ write each new verdict here with its date and his words.
 | 2026-12-03 | "我感觉之前的 session 理解不到位", with the Grok Build app's installer | The previous reading (bodies with eyes and switches, 22 pt, one form) was a guess from the website and is dropped. The installer holds the real library (kept as a reference, never copied: `~/Projects/About-Intelligence/refer/uiux-refer/grok-build-desktop`): a 16-unit grid, one round 1.25-unit line, icons as large as the text beside them, plain shapes with nothing added inside, and every icon in an outline and a filled twin, filled for what is chosen or done. Dou's set is redrawn by that measure in shapes of its own, and every system symbol in the Mac and iPhone apps is replaced. Max said "图标先": the rest of that app's look is not yet taken. |
 | 2026-12-03 | "这个感觉有点丑" (对话: a circle with a pointed tail stuck on at the lower left), then of the tail-less bubble with its lower-left corner squared beside the magnifier: "一边左 一边右 感觉有点难受" | 对话 is a circle with one squared corner, no tail, and that corner is at the lower right, the way the magnifier's handle points. Icons that sit together lean one way: what sticks out of a shape goes to the lower right. |
 | 2026-12-03 | "现在还行" (the installed left column with 对话 turned to the lower right) | Accepted for now: the 16-unit set with round 1.25-unit lines, outline at rest and filled when chosen, and 对话 as it is. |
+| 2026-12-03 | "先学", then of the measured sheet (Grok Build's look beside Dou's, item by item): "1. 像 Grok 吧；2. 都好" | Max's words leave the right-hand bubble for a raised box across the column, as Grok Build sets its user's; and the rest of that look is taken (measured in the reference folder's README): one ink in four strengths instead of the system's greys, a window ground with raised things lighter, fine lines instead of shadows, what Dou did as plain lines with no icon, an ink send button. The Mac's text is 14 and 12 points, the reference's 13 and 12 with a point more for Chinese (the agent's call, put to Max with the sheet). |
 
 Standing from before, in `AGENTS.md`: Dou is someone Max talks to, so there are no chats to start or switch and no
 commands; a change lands on the Mac, the iPhone and Android together; every UI change is looked at as a picture, light
@@ -41,26 +42,26 @@ design/icons/*.svg ─┴─ node scripts/tokens.ts ─┤    (conversation, com
                                                └─ Tokens.kt ─ Compose views (clients/android; icons not yet: Android waits)
 ```
 
-Tokens hold only what is Dou's own. Everything else is the platform's: semantic colours, text styles, materials, bars.
+Tokens hold Dou's colours (ink and its strengths, the window's ground, raised things, lines), sizes and durations; `scripts/tokens.ts` also gives each colour a shorthand (`.inkSoft`, `.raised`) for views. The platform keeps text styles on phones, materials and bars.
 
 ## The design
 
 | Part | What it is |
 | --- | --- |
 | Window | Mac: icons straight on the window down its leading edge below the window's buttons, with no panel behind them and one shape behind the chosen one (Dou's face, 对话, 定时任务, 搜索, 设置 at the foot) chooses the page; a page is its name large at the head of the conversation's own column; a job or a note opened from a page shows in the system inspector, closed from the toolbar's trailing edge; the toolbar holds nothing else. iPhone and Android: they push over the conversation. |
-| Dou's words | Reading text without a box: 15 pt on the Mac (scaled by ⌘+/⌘-), the body text style on phones. |
-| Max's words | A quiet bubble on the right (`bubble`). |
+| Dou's words | Reading text without a box, in line with Max's words inside their box: 14 pt on the Mac (scaled by ⌘+/⌘-), the body text style on phones. |
+| Max's words | A `raised` box across the column, 8-point corners, a `lineSoft` line and a one-point shadow; what came with them (pictures, files, the line replied to) above, in line with the words. |
 | Sources | The quoted note line under a highlighter band (`marked`), the one colour in the conversation, with the note and line under it; pressing it opens the note at that line. |
-| What Dou did | Secondary lines under the answer: what a change did, the notes changed with 撤销, web pages read. No cards, chips or outlines. |
+| What Dou did | One plain line each under the answer, no icon: the verb in `inkStrong`, what it was done to in `inkSoft` (已加定时任务 …, 改了 投资 with 撤销, 看了 metacritic.com 等 2 个网页). No cards or chips. |
 | Time | Centred, small, only where the conversation picks up again: a new day, an hour of quiet, another entrance. |
-| Composer | One rounded field floating over the foot, without a placeholder. Its button sends; while Dou works its other face stops. Pictures and files are pasted or dropped in. |
+| Composer | One rounded `raised` field floating over the foot, set off by a `line` and no shadow, without a placeholder. Its button is ink and sends (faded while there is nothing to send); while Dou works its other face stops. Pictures and files are pasted or dropped in. |
 | Pages beside the conversation | One language (`DouHeader`, `Part`, `Row` in DouKit): Dou's face, name and state at the head of a page about him; a part is a small title, a rule and its rows; no boxes; ink fills only the one thing there is to do. |
 | 定时任务 | One list, what comes next first and paused jobs last: the name, under it how often and what it does, when it comes next at the edge. A job's page leads with when it comes and its switch, then what it does, its runs, and 在笔记里看 / 试跑 / 删除 as words. |
 | 插件 | A part of the Mac's 设置 page. |
 | First run, recovery, pairing | Centred on an empty page: Dou's face, what is the matter in a line or two, one ink capsule for the thing to do and a quiet capsule beside it. A form is typed on the page: a small label, the field, a rule. No grouped boxes, no system empty states. |
 | Photo viewer, scanner | Dark whatever the appearance: the picture or the camera takes everything, with one round close button; the scanner says where to point. |
 | Icons | Dou's own, never a system symbol (Max's rule, 2026-12-02). Each is an SVG in `design/icons`: centre lines on a 16-unit grid, one round line 1.25 units wide, an element marked `body` filled and one marked `cut` taken out of it in the filled form; `scripts/tokens.ts` writes them for `Icon` in DouKit. An icon is as large as the text beside it (13 pt beside footnotes, 18 in the Mac's left column, 20 in the iPhone's bar); its line grows from 1.25 points at 16 to 1.5 at 24. Outline at rest; filled when chosen (the Mac's left column), done or acting (the send and stop buttons, a ticked box). The one system glyph left is the iPhone sheet's close button, which is the system's control. Max accepted the left column as installed on 2026-12-03 ("现在还行"); the other shapes are the agent's and not looked at by him one by one. |
-| Colour | None of Dou's own beyond the highlighter, `ok` and `danger`. What can be pressed is ink. |
+| Colour | One ink (#141414, #F5F5F5 in dark) at 100, 74, 60 and 36 percent for text, verbs, secondary text and faint text, and at 12 and 8 percent for lines; the window's ground #F7F7F7 (#191919), raised things #FCFCFC (#212121). No hue beyond the highlighter, `ok` and `danger`. What can be pressed is ink. |
 | Motion | Six kinds in `Motion`, none bounces, Reduce Motion turns movement into a fade. |
 
 ## Checking a change

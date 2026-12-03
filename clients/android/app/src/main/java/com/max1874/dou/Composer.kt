@@ -104,7 +104,7 @@ fun Composer(modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
             .wrapContentWidth().widthIn(max = Tokens.column).fillMaxWidth()
             .dropShadow(shape, Shadow(10.dp, Color.Black.copy(alpha = 0.08f), offset = DpOffset(0.dp, 3.dp)))
-            .background(Tokens.field.color, shape)
+            .background(Tokens.raised.color, shape)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .contentReceiver(receiver)
             .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)

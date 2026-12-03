@@ -135,7 +135,7 @@ public struct ConversationList<Composer: View>: View {
                     VStack(spacing: 6) {
                         Face(size: 72).padding(.bottom, 10)
                         Text("Dou").text(.title)
-                        Text("跟 Dou 说点什么，或者让他记下来。").text(.callout).foregroundStyle(.secondary)
+                        Text("跟 Dou 说点什么，或者让他记下来。").text(.callout).foregroundStyle(.inkSoft)
                     }
                 } else {
                     ProgressView("正在连接 Dou…").controlSize(.small)
@@ -188,7 +188,7 @@ private struct TimeLine: View {
         let named = day.name == "今天" || day.name == "昨天"
         Text("\(day.name)\(named ? "" : " " + day.detail) \(at.clock)\(entrance.place.map { " · " + $0 } ?? "")")
             .text(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.inkSoft)
             .monospacedDigit()
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
@@ -201,7 +201,7 @@ private struct Failure: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(line.text, icon: .error).foregroundStyle(Tokens.danger).textSelection(.enabled)
+            Label(line.text, icon: .error).foregroundStyle(.danger).textSelection(.enabled)
             Button(action: dismiss) { Label("关掉", icon: .close) }.labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .text(.footnote)

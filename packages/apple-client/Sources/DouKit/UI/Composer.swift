@@ -45,15 +45,15 @@ public struct Composer: View {
                 .help("停止 Dou 正在做的事（⌘.）")
             }
             if current == nil || canSend {
-                RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+                RoundButton(icon: .send, label: "发送", prominent: true, action: submit).disabled(!canSend)
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .background(Tokens.field, in: .rect(cornerRadius: Tokens.fieldRadius))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.fieldRadius).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+        // Set off by a line, not lifted by a shadow.
+        .background(.raised, in: .rect(cornerRadius: Tokens.fieldRadius))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.fieldRadius).strokeBorder(.line))
         .frame(maxWidth: Tokens.column)
         .padding(.horizontal, 20)
         #if os(macOS)
@@ -91,11 +91,12 @@ private struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
+            // Ink, the way the one thing to do is drawn; a stop beside a draft steps back to grey.
             Icon(icon, size: icon == .stop ? 12 : 15, filled: true)
-                .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+                .foregroundStyle(prominent ? .raised : .inkSoft)
                 .frame(width: Self.side, height: Self.side)
-                .background(prominent ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
-                .opacity(enabled || !prominent ? 1 : 0.5)
+                .background(prominent ? .ink : .quiet, in: .circle)
+                .opacity(enabled ? 1 : 0.3)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -119,7 +120,7 @@ private struct Pending: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     Button { withMotion(.presence) { attachments.removeAll { $0.id == attachment.id } } } label: {
-                        Icon(.clear, size: 16, filled: true).background(.background, in: .circle)
+                        Icon(.clear, size: 16, filled: true).background(.raised, in: .circle)
                     }
                     .buttonStyle(.plain)
                     .offset(x: 5, y: -5)

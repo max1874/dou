@@ -62,17 +62,17 @@ struct SetupView: View {
     private func header(_ title: String, _ detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if let detail { Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let detail { Text(detail).foregroundStyle(.inkSoft).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
     /// A thing to fill in: its name, the words typed on the page itself, a rule under them.
     private func field(_ label: String, @ViewBuilder content: () -> some View, @ViewBuilder note: () -> some View = { EmptyView() }) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(.inkSoft)
             content().font(.body).padding(.vertical, 10)
             Divider()
-            note().font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+            note().font(.footnote).foregroundStyle(.inkSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
         }
         .disabled(busy)
     }
@@ -84,7 +84,7 @@ struct SetupView: View {
             Text("设置你的 Dou").font(.title2.weight(.semibold)).padding(.top, 14).accessibilityAddTraits(.isHeader)
             Text("Dou 在一台 Mac 上运行，用那里的笔记；\n你的其他设备都连到它。")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkSoft)
                 .multilineTextAlignment(.center)
                 .padding(.top, 6)
             Button("在这台 Mac 上运行 Dou") { step = .primary }.buttonStyle(InkButtonStyle()).padding(.top, 30)
@@ -105,7 +105,7 @@ struct SetupView: View {
         field("DeepSeek API 密钥") {
             SecureField("DeepSeek API 密钥", text: $apiKey, prompt: Text("输入 API 密钥")).labelsHidden().onSubmit(startPrimary)
         } note: {
-            Text("对话和用到的笔记内容会发给 DeepSeek，费用由你的 API 账号承担。[获取密钥](https://platform.deepseek.com/api_keys)").tint(.primary)
+            Text("对话和用到的笔记内容会发给 DeepSeek，费用由你的 API 账号承担。[获取密钥](https://platform.deepseek.com/api_keys)").tint(.ink)
         }
         if model.needsNoteAuthor { authorFields(submit: startPrimary) }
         actions("启动 Dou", waiting: "正在启动…", enabled: !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: startPrimary)
@@ -132,7 +132,7 @@ struct SetupView: View {
 
     private func actions(_ title: String, waiting: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let error { Text(error).foregroundStyle(Tokens.danger).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).foregroundStyle(.danger).fixedSize(horizontal: false, vertical: true) }
             Button(busy ? waiting : title, action: action)
                 .buttonStyle(InkButtonStyle())
                 .keyboardShortcut(.defaultAction)
@@ -142,7 +142,7 @@ struct SetupView: View {
                     (apiKey, link, error, step) = ("", "", nil, .choose)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkSoft)
                 .frame(maxWidth: .infinity)
                 .disabled(busy)
             }
@@ -162,13 +162,13 @@ struct SetupView: View {
                     folderPath("即将使用的位置", choice.path)
                     Text("确认后，Dou 会在这里读写笔记，沿用已有的对话、任务和设备配对。")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 18)
                     if model.needsNoteAuthor { authorFields(submit: confirmFolder).padding(.top, 22) }
                 }
-                if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger).multilineTextAlignment(.center).padding(.top, 14) }
+                if let error { Text(error).font(.subheadline).foregroundStyle(.danger).multilineTextAlignment(.center).padding(.top, 14) }
                 VStack(spacing: 10) {
                     if choice == nil {
                         Button("选择笔记文件夹…", action: chooseRecoveryFolder).buttonStyle(InkButtonStyle())
@@ -196,7 +196,7 @@ struct SetupView: View {
         VStack(spacing: 6) {
             Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let detail {
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.subheadline).foregroundStyle(.inkSoft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 14)
@@ -204,7 +204,7 @@ struct SetupView: View {
 
     private func folderPath(_ label: String, _ path: String) -> some View {
         VStack(spacing: 3) {
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(label).font(.footnote).foregroundStyle(.inkSoft)
             Text(verbatim: path).font(.subheadline).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 20)

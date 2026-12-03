@@ -9,11 +9,11 @@ private struct Display: View {
         Part("显示") {
             Row("字号", detail: "对话里的字，⌘+ 和 ⌘- 也能调") {
                 HStack(spacing: 10) {
-                    Icon(.textSmaller).foregroundStyle(.secondary)
+                    Icon(.textSmaller).foregroundStyle(.inkSoft)
                     Slider(value: Binding(get: { model.textScale }, set: { model.setTextScale($0) }), in: 0.85...1.35)
                         .frame(width: 150)
                         .accessibilityLabel("字号")
-                    Icon(.textLarger).foregroundStyle(.secondary)
+                    Icon(.textLarger).foregroundStyle(.inkSoft)
                 }
             }
         }
@@ -45,13 +45,13 @@ private struct ThisMac: View {
                         .textFieldStyle(.plain)
                         .padding(.horizontal, 8)
                         .frame(width: 150, height: 24)
-                        .background(Tokens.bubble, in: .rect(cornerRadius: 6))
+                        .background(Tokens.quiet, in: .rect(cornerRadius: 6))
                         .onSubmit(replaceKey)
                     Button("更换", action: replaceKey).disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             if let notice = model.loginNotice {
-                Text(notice).font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
+                Text(notice).font(.subheadline).foregroundStyle(.inkSoft).padding(.top, 10)
             }
         }
         .onDisappear { (newKey, keyChange) = ("", .idle) }
@@ -134,8 +134,8 @@ private struct Status: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(good ? AnyShapeStyle(Tokens.ok) : bad ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.tertiary)).frame(width: 7, height: 7)
-            Text(text).foregroundStyle(.secondary)
+            Circle().fill(good ? AnyShapeStyle(.ok) : bad ? AnyShapeStyle(.danger) : AnyShapeStyle(.inkFaint)).frame(width: 7, height: 7)
+            Text(text).foregroundStyle(.inkSoft)
         }
         .font(.subheadline)
     }
@@ -152,7 +152,7 @@ private struct ConnectGmail: View {
 
     var body: some View {
         if !model.isLocalAccount || (!model.isPrimary && needsClient) {
-            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").font(.subheadline).foregroundStyle(.secondary)
+            Text("要连接新的邮箱，在主 Mac 上打开 Dou。").font(.subheadline).foregroundStyle(.inkSoft)
         } else {
             Group {
                 if needsClient {
@@ -163,15 +163,15 @@ private struct ConnectGmail: View {
                             Text("在同一项目[启用 Gmail API](https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com)，再把文件导入 Dou。")
                         }
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                     }
                     Button("选择客户端 JSON 文件…", action: chooseFile)
                 } else {
-                    if imported { Text("已导入客户端。接下来用创建它的 Google 账号授权。").foregroundStyle(.secondary) }
+                    if imported { Text("已导入客户端。接下来用创建它的 Google 账号授权。").foregroundStyle(.inkSoft) }
                     Button("连接 Gmail 账号…") { Task { await connect() } }
                 }
-                if let failure { Text(failure).foregroundStyle(Tokens.danger).fixedSize(horizontal: false, vertical: true) }
+                if let failure { Text(failure).foregroundStyle(.danger).fixedSize(horizontal: false, vertical: true) }
             }
             .disabled(busy || model.conversation.connection != .online)
             .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
@@ -244,7 +244,7 @@ struct SettingsPage: View {
                     Text("Dou").font(.title2.weight(.semibold))
                     Text(model.conversation.connection == .online ? "在线 · " + (model.isLocalAccount ? "在这台 Mac 上" : "在主 Mac 上") : "连不上")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkSoft)
                 }
             }
             Display()
@@ -264,7 +264,7 @@ private struct SmallCapsuleButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 13)
             .frame(height: 28)
-            .background(Tokens.bubble.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .background(Tokens.quiet.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
             .opacity(enabled ? 1 : 0.4)
     }
 }
