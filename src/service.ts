@@ -81,7 +81,7 @@ const linked = (task: Task, markdown = false) => {
 const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
   .map(({ name, size }) => ({ name, size }));
 const blank = { task: null, prompt: "", status: "已完成", verbatim: false, topic: null, steps: [], citations: [], changes: [], commit: "",
-  background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: [], quote: null };
+  background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: [], quote: null, failure: null };
 
 // Older tasks recorded a message of only pictures or files by its stand-in alone, with no words of Max’s.
 const onlyAttachments = /^(?:（发了[^）\n]*）\n?)+$/u;
@@ -90,7 +90,7 @@ const taskFields = (task: Task | SavedTurn["task"]) => ({
   task: task.id, prompt: task.prompt, words: task.words ?? (onlyAttachments.test(task.prompt) ? "" : undefined), status: task.status, text: "result" in task ? task.result : task.text,
   verbatim: Boolean(task.presented), citations: task.citations, changes: task.changes, commit: displayCommit(task.commit),
   background: task.background, undoable: Boolean(changeRevision(task)), images: task.images ?? [], quote: task.quote ?? null,
-  files: appFiles(task.files), links: task.links ?? [],
+  files: appFiles(task.files), links: task.links ?? [], failure: "failure" in task ? task.failure ?? null : null,
 });
 const item = (task: Task) => ({
   ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,

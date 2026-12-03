@@ -51,6 +51,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var events: [String]
     /// Whether the changes can still be undone.
     public var undoable: Bool
+    /// Why it stopped unfinished, apart from what it had written; nil from a core that still put the reason in `text`.
+    public var failure: String?
     /// Whether sending the same words again is safe: the core says so only when nothing was changed or sent yet.
     public var retryable: Bool
     /// How long the last attempt took, in milliseconds.
@@ -70,7 +72,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
+        case id, task, kind, entrance, topic, at, prompt, status, text, failure, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
         case caption = "words"
     }
 
@@ -98,6 +100,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
         undoable = try c.decodeIfPresent(Bool.self, forKey: .undoable) ?? false
         retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
+        failure = try c.decodeIfPresent(String.self, forKey: .failure)
         took = try c.decodeIfPresent(Double.self, forKey: .took)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
         files = try c.decodeIfPresent([SentFile].self, forKey: .files) ?? []

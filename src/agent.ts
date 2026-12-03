@@ -150,6 +150,8 @@ export type Task = {
   // Persistent topic id (e.g. "mail"); absent means the main Dou thread.
   topic?: string;
   result: string;
+  // Why an unfinished task stopped, kept apart from what it had already written.
+  failure?: string;
   // The tool steps of the current attempt, as the conversation shows them.
   steps: Step[];
   sources: string[];

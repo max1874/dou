@@ -221,7 +221,6 @@ private struct Answer: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.
-    @State private var retried = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -260,38 +259,10 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            // One piece, as Cindy, Claude and Cursor draw it: what went wrong and the way to send it again in one outlined block.
-            // On one line it is as wide as its words; once they wrap it fills the column, so its edge lines up with Max's words.
-            ViewThatFits(in: .horizontal) {
-                unfinished(filling: false)
-                unfinished(filling: true)
-            }
+            // What Dou had written stays; where he stopped, one mark holds why and 再试一次 (DESIGN.md).
+            if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
+            Stopped(item: item, reason: item.failure ?? item.text)
         }
-    }
-
-    /// 没做完 leads in the reading ink, the reason follows quieter, red only marks the icon. The button is a rounded square,
-    /// not a capsule: `bubble` capsules are Max's words, and a capsule in a capsule is the composer.
-    private func unfinished(filling: Bool) -> some View {
-        HStack(spacing: 14) {
-            Label { Text("\(Text("没做完：").fontWeight(.medium))\(Text(item.text).foregroundStyle(.secondary))") } icon: {
-                Icon(.warning, size: 15).foregroundStyle(Tokens.danger)
-            }
-            .text(.callout)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: !filling, vertical: false)
-            .frame(maxWidth: filling ? .infinity : nil, alignment: .leading)
-            if item.retryable && !retried {
-                Button("再试一次") {
-                    retried = true
-                    Task { if !(await actions.retry(item)) { retried = false } }
-                }
-                .buttonStyle(Outlined())
-                .fixedSize()
-            }
-        }
-        .padding(.leading, 14).padding(.trailing, Outlined.inset).padding(.vertical, Outlined.inset)
-        .frame(minHeight: Outlined.height + 2 * Outlined.inset)
-        .overlay(RoundedRectangle(cornerRadius: Outlined.radius + Outlined.inset).strokeBorder(.separator))
     }
 }
 
@@ -315,21 +286,35 @@ private struct Working: View {
     }
 }
 
-/// A small outlined button inside a block, its corner concentric with the block's at `inset`.
-private struct Outlined: ButtonStyle {
-    static let height: CGFloat = 28, radius: CGFloat = 7, inset: CGFloat = 8
-    @State private var hovered = false
+/// Where Dou stopped without finishing: a red mark, nothing written beside it; its menu says why and holds 再试一次.
+private struct Stopped: View {
+    @Environment(\.conversationActions) private var actions
+    let item: Item
+    let reason: String
+    @State private var retried = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .text(.footnote, weight: .medium)
-            .padding(.horizontal, 12)
-            .frame(height: Self.height)
-            .background(.primary.opacity(configuration.isPressed ? 0.1 : hovered ? 0.05 : 0), in: .rect(cornerRadius: Self.radius))
-            .overlay(RoundedRectangle(cornerRadius: Self.radius).strokeBorder(.separator))
-            .contentShape(.rect(cornerRadius: Self.radius))
-            .onHover { hovered = $0 }
-            .motion(.press, value: configuration.isPressed)
+    var body: some View {
+        Menu {
+            Section(reason) {
+                if item.retryable && !retried {
+                    Button("再试一次") {
+                        retried = true
+                        Task { if !(await actions.retry(item)) { retried = false } }
+                    }
+                }
+            }
+        } label: {
+            // Reached from 44 pt around it, though it is drawn at the size of the text.
+            Icon(.error, size: 17, filled: true).foregroundStyle(Tokens.danger).padding(13.5).contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(-13.5)
+        .help(reason)
+        .accessibilityLabel("没做完")
+        .accessibilityValue(reason)
     }
 }
 
