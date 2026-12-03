@@ -56,6 +56,7 @@ Tokens hold only what is Dou's own. Everything else is the platform's: semantic 
 | 插件 | A part of the Mac's 设置 page. |
 | First run, recovery, pairing | Centred on an empty page: Dou's face, what is the matter in a line or two, one ink capsule for the thing to do and a quiet capsule beside it. A form is typed on the page: a small label, the field, a rule. No grouped boxes, no system empty states. |
 | Photo viewer, scanner | Dark whatever the appearance: the picture or the camera takes everything, with one round close button; the scanner says where to point. |
+| Icons | Dou's own, drawn in `DouKit/UI/Icon.swift`, never a system symbol where one of Dou's exists (Max's rule, 2026-12-02). A 24-unit grid; a thing is a soft body in one 2-unit line with solid parts inside; one form whether chosen or not. Drawn so far: 对话, 定时任务, 搜索, 设置. Every other icon in the apps is still a system symbol and is owed. The four shapes are the agent's and unjudged by Max. |
 | Colour | None of Dou's own beyond the highlighter, `ok` and `danger`. What can be pressed is ink. |
 | Motion | Six kinds in `Motion`, none bounces, Reduce Motion turns movement into a fade. |
 
