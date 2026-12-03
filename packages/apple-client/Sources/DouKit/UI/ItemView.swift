@@ -84,8 +84,9 @@ private struct Said<Content: View>: View {
 }
 
 /// A quiet line that opens what it names below it, set off by a rule: a job's instruction, the steps of an answer.
+/// A quiet line that opens what it folds; without a title, only its chevron shows.
 private struct Fold<Content: View>: View {
-    let title: String
+    var title: String?
     var icon: Icon.Kind?
     let hint: String
     @ViewBuilder var content: Content
@@ -95,12 +96,13 @@ private struct Fold<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withMotion(.expand) { open.toggle() } } label: {
                 HStack(spacing: 4) {
-                    if let icon { Label(title, icon: icon).labelStyle(Compact()) } else { Text(title) }
+                    if let title { if let icon { Label(title, icon: icon).labelStyle(Compact()) } else { Text(title) } }
                     Icon(.forward, size: 10).foregroundStyle(.tertiary).rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(title ?? hint)
             .accessibilityHint(open ? "收起" : hint)
             if open {
                 content
@@ -238,7 +240,7 @@ private struct Answer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !item.isActive, !item.steps.isEmpty {
-                Fold(title: item.workedLine, hint: "看 Dou 这次做了哪些事") {
+                Fold(hint: "看 Dou 这次做了哪些事") {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(item.steps.enumerated()), id: \.offset) { Text($0.element.line).lineLimit(1) }
                     }

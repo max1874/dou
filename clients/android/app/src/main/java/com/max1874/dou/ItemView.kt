@@ -119,7 +119,7 @@ private fun Said(caption: String?, instruction: String = "", content: @Composabl
 
 /** A quiet line that opens what it names below it, set off by a rule: a job's instruction, the steps of an answer. */
 @Composable
-private fun Fold(title: String, icon: Painter?, hint: String, content: @Composable () -> Unit) {
+private fun Fold(title: String?, icon: Painter?, hint: String, content: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -128,9 +128,9 @@ private fun Fold(title: String, icon: Painter?, hint: String, content: @Composab
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             icon?.let { Icon(it, null, Modifier.size(14.dp), tint = secondary) }
-            Text(title, style = MaterialTheme.typography.bodySmall, color = secondary)
+            title?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
             val angle by animateFloatAsState(if (open) 90f else 0f, Motion.EXPAND.spec(), label = "chevron")
-            Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(16.dp).rotate(angle), tint = MaterialTheme.colorScheme.outline)
+            Icon(painterResource(R.drawable.ic_arrow_right), if (title == null) hint else null, Modifier.size(16.dp).rotate(angle), tint = MaterialTheme.colorScheme.outline)
         }
         AnimatedVisibility(open) { Ruled(content) }
     }
@@ -248,7 +248,7 @@ private fun Thumbnail(name: String) {
 private fun Answer(item: Item) {
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.SWAP.spec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!item.isActive && item.steps.isNotEmpty()) {
-            Fold(item.workedLine, null, "看 Dou 这次做了哪些事") {
+            Fold(null, null, "看 Dou 这次做了哪些事") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (step in item.steps) {
                         Text(step.label, style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
