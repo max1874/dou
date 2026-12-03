@@ -131,7 +131,7 @@ private struct RailItem: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, filled: chosen)
+            Icon(icon)
                 .foregroundStyle(chosen ? .primary : .secondary)
                 .frame(width: 40, height: 40)
                 .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
