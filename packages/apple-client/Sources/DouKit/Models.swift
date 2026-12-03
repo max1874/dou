@@ -103,26 +103,15 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         files = try c.decodeIfPresent([SentFile].self, forKey: .files) ?? []
     }
 
-    /// What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页".
-    public var stepCounts: String {
-        let notes: Set<String> = ["read", "locate", "find", "grep", "cite", "write", "edit"]
-        func count(_ test: (Step) -> Bool) -> Int { steps.count(where: test) }
-        let mail = count { $0.name.hasPrefix("mail.") }
-        let plugins = count { $0.name.contains(".") } - mail
-        return [
-            (count { notes.contains($0.name) }, "查了 %d 处笔记"), (count { $0.name == "recall" }, "回想了 %d 次"),
-            (mail, "查了 %d 次邮件"), (plugins, "用了 %d 次插件"),
-            (count { $0.name == "skill" }, "读了 %d 个技能"), (count { $0.name == "exec" }, "运行了 %d 次命令"),
-            (count { $0.name == "delegate" }, "委派了 %d 次"),
-            (count { $0.name == "搜索" }, "搜了 %d 次网页"), (count { $0.name == "打开" }, "看了 %d 个网页"),
-        ]
-        .compactMap { $0.0 > 0 ? String(format: $0.1, $0.0) : nil }
-        .joined(separator: " · ")
-    }
-
-    /// The fold above a reply: "查了 3 处笔记 · 13.7 秒".
-    public var stepsLine: String {
-        stepCounts + (took.map { " · " + ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " 秒" } ?? "")
+    /// The fold above a finished answer, which opens its steps: "做了 14 秒", "做了 1 分 12 秒"; untimed, "做了 5 步".
+    public var workedLine: String {
+        guard let took else { return "做了 \(steps.count) 步" }
+        let seconds = max(1, Int((took / 1000).rounded()))
+        return switch (seconds / 60, seconds % 60) {
+        case (0, let s): "做了 \(s) 秒"
+        case (let m, 0): "做了 \(m) 分钟"
+        case (let m, let s): "做了 \(m) 分 \(s) 秒"
+        }
     }
 
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.

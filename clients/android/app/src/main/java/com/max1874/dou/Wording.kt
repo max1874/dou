@@ -67,27 +67,17 @@ val Step.displaySubject: String
 /** The step as a short line, in the words the terminal uses for Dou's tools. */
 val Step.label get() = displaySubject.let { if (it.isEmpty()) verb else "$verb $it" }
 
-private val noteTools = setOf("read", "locate", "find", "grep", "cite", "write", "edit")
-
-/** What the steps did, as "查了 2 处笔记 · 查了 1 次邮件 · 搜了 1 次网页"; only the note tools count as notes. */
-val Item.stepCounts: String
+/** The fold above a finished answer, which opens its steps: "做了 14 秒", "做了 1 分 12 秒"; untimed, "做了 5 步". */
+val Item.workedLine: String
     get() {
-        val mail = steps.count { it.name.startsWith("mail.") }
-        return listOf(
-            steps.count { it.name in noteTools } to "查了 %d 处笔记",
-            steps.count { it.name == "recall" } to "回想了 %d 次",
-            mail to "查了 %d 次邮件",
-            steps.count { '.' in it.name } - mail to "用了 %d 次插件",
-            steps.count { it.name == "skill" } to "读了 %d 个技能",
-            steps.count { it.name == "exec" } to "运行了 %d 次命令",
-            steps.count { it.name == "delegate" } to "委派了 %d 次",
-            steps.count { it.name == "搜索" } to "搜了 %d 次网页",
-            steps.count { it.name == "打开" } to "看了 %d 个网页",
-        ).filter { it.first > 0 }.joinToString(" · ") { (count, words) -> words.format(count) }
+        val seconds = (took ?: return "做了 ${steps.size} 步").let { maxOf(1, Math.round(it / 1000).toInt()) }
+        val (m, s) = seconds / 60 to seconds % 60
+        return when {
+            m == 0 -> "做了 $s 秒"
+            s == 0 -> "做了 $m 分钟"
+            else -> "做了 $m 分 $s 秒"
+        }
     }
-
-/** The fold above a reply: "查了 3 处笔记 · 13.7 秒". */
-val Item.stepsLine get() = stepCounts + (took?.let { " · %.1f 秒".format(Locale.ROOT, it / 1000) } ?: "")
 
 /** Where a quoted line comes from, as the conversation says it: "来自你的笔记 · 投资 · 第 12 行". */
 val Citation.source get() = "来自你的笔记 · ${path.noteName} · 第 $line 行"

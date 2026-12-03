@@ -26,7 +26,8 @@ public struct ConversationPhoto: Identifiable, @unchecked Sendable {
 }
 
 /// One exchange: what Max said in a bubble on the right; what Dou answered as text to read on the left, and under it the
-/// note lines it came from, highlighted, then what it changed. How Dou got there is the answer's tooltip, never a line.
+/// note lines it came from, highlighted, then what it changed. How Dou got there is one quiet line above the answer
+/// ("做了 14 秒 ›") that opens each step.
 public struct ItemView: View {
     @Environment(Conversation.self) private var conversation
     let item: Item
@@ -64,41 +65,52 @@ private struct Said<Content: View>: View {
     let caption: String?
     var instruction = ""
     @ViewBuilder var content: Content
-    @State private var showsInstruction = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let caption {
-                let label = Label(caption, icon: .clock).labelStyle(Compact()).text(.footnote).foregroundStyle(.secondary)
                 if instruction.isEmpty {
-                    label
+                    Label(caption, icon: .clock).labelStyle(Compact()).text(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Button { withMotion(.expand) { showsInstruction.toggle() } } label: {
-                        HStack(spacing: 4) {
-                            label
-                            Icon(.forward, size: 10)
-                                .foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(showsInstruction ? 90 : 0))
-                        }
-                        .contentShape(.rect)
+                    Fold(title: caption, icon: .clock, hint: "看这个定时任务让 Dou 做什么") {
+                        Text(instruction).lineSpacing(3).textSelection(.enabled)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(showsInstruction ? "收起这个定时任务的指令" : "看这个定时任务让 Dou 做什么")
-                }
-                if showsInstruction {
-                    Text(instruction)
-                        .text(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .padding(.leading, 12)
-                        .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }
-                        .transition(.reveal)
                 }
             }
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A quiet line that opens what it names below it, set off by a rule: a job's instruction, the steps of an answer.
+private struct Fold<Content: View>: View {
+    let title: String
+    var icon: Icon.Kind?
+    let hint: String
+    @ViewBuilder var content: Content
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withMotion(.expand) { open.toggle() } } label: {
+                HStack(spacing: 4) {
+                    if let icon { Label(title, icon: icon).labelStyle(Compact()) } else { Text(title) }
+                    Icon(.forward, size: 10).foregroundStyle(.tertiary).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "收起" : hint)
+            if open {
+                content
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }
+                    .transition(.reveal)
+            }
+        }
+        .text(.footnote)
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -225,6 +237,13 @@ private struct Answer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !item.isActive, !item.steps.isEmpty {
+                Fold(title: item.workedLine, hint: "看 Dou 这次做了哪些事") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(item.steps.enumerated()), id: \.offset) { Text($0.element.line).lineLimit(1) }
+                    }
+                }
+            }
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
             if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
@@ -245,7 +264,6 @@ private struct Answer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(item.steps.isEmpty ? "" : item.stepsLine)
         .contextMenu { if !item.text.isEmpty { Button("复制") { Pasteboard.copy(item.text) } } }
         .motion(.swap, value: item.status)
     }

@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,7 +73,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * One exchange: what Max said in a bubble on the right; what Dou answered as text to read on the left, and under it the
- * note lines it came from, highlighted, then what it changed. How Dou got there is in the answer's long-press menu.
+ * note lines it came from, highlighted, then what it changed. How Dou got there is one quiet line above the answer
+ * ("做了 14 秒 ›") that opens each step.
  */
 @Composable
 fun ItemView(item: Item) {
@@ -99,24 +101,38 @@ fun ItemView(item: Item) {
 /** Something Dou says on his schedule, under a small line naming the job. A task's line opens what the job told him to do. */
 @Composable
 private fun Said(caption: String?, instruction: String = "", content: @Composable () -> Unit) {
-    var shows by rememberSaveable(caption, instruction) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (caption != null) {
-            Row(
-                Modifier.clickable(instruction.isNotEmpty(), onClickLabel = if (shows) "收起这个定时任务的指令" else "看这个定时任务让 Dou 做什么") { shows = !shows },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(14.dp), tint = secondary)
-                Text(caption, style = MaterialTheme.typography.bodySmall, color = secondary)
-                if (instruction.isNotEmpty()) {
-                    val angle by animateFloatAsState(if (shows) 90f else 0f, Motion.EXPAND.spec(), label = "chevron")
-                    Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(16.dp).rotate(angle), tint = MaterialTheme.colorScheme.outline)
+            val clock = painterResource(R.drawable.ic_schedule)
+            if (instruction.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(clock, null, Modifier.size(14.dp), tint = secondary)
+                    Text(caption, style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
+            } else {
+                Fold(caption, clock, "看这个定时任务让 Dou 做什么") { Text(instruction, style = MaterialTheme.typography.bodySmall, color = secondary) }
             }
-            AnimatedVisibility(shows) { Ruled { Text(instruction, style = MaterialTheme.typography.bodySmall, color = secondary) } }
         }
         content()
+    }
+}
+
+/** A quiet line that opens what it names below it, set off by a rule: a job's instruction, the steps of an answer. */
+@Composable
+private fun Fold(title: String, icon: Painter?, hint: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.clickable(onClickLabel = if (open) "收起" else hint) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            icon?.let { Icon(it, null, Modifier.size(14.dp), tint = secondary) }
+            Text(title, style = MaterialTheme.typography.bodySmall, color = secondary)
+            val angle by animateFloatAsState(if (open) 90f else 0f, Motion.EXPAND.spec(), label = "chevron")
+            Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(16.dp).rotate(angle), tint = MaterialTheme.colorScheme.outline)
+        }
+        AnimatedVisibility(open) { Ruled(content) }
     }
 }
 
@@ -129,9 +145,9 @@ private fun Ruled(content: @Composable () -> Unit) {
     }
 }
 
-/** Holding it offers 复制, and for an answer how Dou got there: the phone's stand-in for the Mac's tooltip. */
+/** Holding it offers 复制. */
 @Composable
-private fun Copyable(text: String, how: String = "", content: @Composable () -> Unit) {
+private fun Copyable(text: String, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
@@ -143,7 +159,6 @@ private fun Copyable(text: String, how: String = "", content: @Composable () -> 
     }) {
         content()
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (how.isNotEmpty()) DropdownMenuItem(text = { Text(how, style = MaterialTheme.typography.bodySmall) }, onClick = {}, enabled = false)
             DropdownMenuItem(
                 text = { Text("复制") },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null, Modifier.size(18.dp)) },
@@ -232,7 +247,16 @@ private fun Thumbnail(name: String) {
 @Composable
 private fun Answer(item: Item) {
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.SWAP.spec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Copyable(if (item.copyable) item.text else "", if (item.steps.isEmpty()) "" else item.stepsLine) { Reply(item) }
+        if (!item.isActive && item.steps.isNotEmpty()) {
+            Fold(item.workedLine, null, "看 Dou 这次做了哪些事") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (step in item.steps) {
+                        Text(step.label, style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Copyable(if (item.copyable) item.text else "") { Reply(item) }
         if (item.citations.isNotEmpty()) Quotes(item.citations)
         if (item.status != Item.Status.RUNNING && (item.events.isNotEmpty() || item.changes.isNotEmpty() || item.links.isNotEmpty())) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
