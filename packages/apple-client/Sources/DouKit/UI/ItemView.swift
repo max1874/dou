@@ -226,9 +226,10 @@ private struct Answer: View {
         VStack(alignment: .leading, spacing: 12) {
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
-            if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
+            if item.status == .unfinished || item.status != .running && (!item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty) {
                 // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
                 Flow(spacing: 16, rowSpacing: 6) {
+                    if item.status == .unfinished { Stopped(item: item, reason: item.failure ?? item.text) }
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
                         Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
@@ -259,9 +260,8 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            // What Dou had written stays; where he stopped, one mark holds why and 再试一次 (DESIGN.md).
+            // What Dou had written stays; the footer says he stopped (DESIGN.md).
             if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
-            Stopped(item: item, reason: item.failure ?? item.text)
         }
     }
 }
@@ -286,7 +286,8 @@ private struct Working: View {
     }
 }
 
-/// Where Dou stopped without finishing: a red mark, nothing written beside it; its menu says why and holds 再试一次.
+/// Where Dou stopped without finishing, said the way the footer says what he did: 没做完 and 再试一次 beside it, the
+/// reason on the pointer or under a press.
 private struct Stopped: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
@@ -294,27 +295,21 @@ private struct Stopped: View {
     @State private var retried = false
 
     var body: some View {
-        Menu {
-            Section(reason) {
-                if item.retryable && !retried {
-                    Button("再试一次") {
-                        retried = true
-                        Task { if !(await actions.retry(item)) { retried = false } }
-                    }
-                }
-            }
-        } label: {
-            // Reached from 44 pt around it, though it is drawn at the size of the text.
-            Icon(.error, size: 17, filled: true).foregroundStyle(Tokens.danger).padding(13.5).contentShape(.rect)
+        Menu { Text(reason) } label: {
+            Label { Text("没做完") } icon: { Icon(.warning, size: 13).foregroundStyle(Tokens.danger) }
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(Quiet())
         .menuIndicator(.hidden)
         .fixedSize()
-        .padding(-13.5)
         .help(reason)
-        .accessibilityLabel("没做完")
-        .accessibilityValue(reason)
+        if item.retryable && !retried {
+            Button("再试一次") {
+                retried = true
+                Task { if !(await actions.retry(item)) { retried = false } }
+            }
+            .buttonStyle(Quiet())
+        }
     }
 }
 
