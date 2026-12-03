@@ -260,24 +260,38 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            // Said in the conversation's own ink, red only on the icon (Cindy, Claude); resending stays a small button, as in
-            // every app that offers it in the failed turn, drawn as an outline: filled with `bubble` it read as Max's words (DESIGN.md).
-            Label { Text("没做完：\(item.text)") } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
-                .text(.body)
-                .textSelection(.enabled)
-            if item.retryable && !retried {
-                Button {
-                    retried = true
-                    Task { if !(await actions.retry(item)) { retried = false } }
-                } label: {
-                    Text("再试一次").text(.footnote, weight: .medium)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .overlay(Capsule().strokeBorder(.separator))
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
+            // One piece, as Cindy, Claude and Cursor draw it: what went wrong and the way to send it again in one outlined block.
+            // On one line it is as wide as its words; once they wrap it fills the column, so its edge lines up with Max's words.
+            ViewThatFits(in: .horizontal) {
+                unfinished(filling: false)
+                unfinished(filling: true)
             }
         }
+    }
+
+    /// 没做完 leads in the reading ink, the reason follows quieter, red only marks the icon. The button is a rounded square,
+    /// not a capsule: `bubble` capsules are Max's words, and a capsule in a capsule is the composer.
+    private func unfinished(filling: Bool) -> some View {
+        HStack(spacing: 14) {
+            Label { Text("\(Text("没做完：").fontWeight(.medium))\(Text(item.text).foregroundStyle(.secondary))") } icon: {
+                Icon(.warning, size: 15).foregroundStyle(Tokens.danger)
+            }
+            .text(.callout)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: !filling, vertical: false)
+            .frame(maxWidth: filling ? .infinity : nil, alignment: .leading)
+            if item.retryable && !retried {
+                Button("再试一次") {
+                    retried = true
+                    Task { if !(await actions.retry(item)) { retried = false } }
+                }
+                .buttonStyle(Outlined())
+                .fixedSize()
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, Outlined.inset).padding(.vertical, Outlined.inset)
+        .frame(minHeight: Outlined.height + 2 * Outlined.inset)
+        .overlay(RoundedRectangle(cornerRadius: Outlined.radius + Outlined.inset).strokeBorder(.separator))
     }
 }
 
@@ -298,6 +312,24 @@ private struct Working: View {
         }
         .text(.body)
         .foregroundStyle(.secondary)
+    }
+}
+
+/// A small outlined button inside a block, its corner concentric with the block's at `inset`.
+private struct Outlined: ButtonStyle {
+    static let height: CGFloat = 28, radius: CGFloat = 7, inset: CGFloat = 8
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .text(.footnote, weight: .medium)
+            .padding(.horizontal, 12)
+            .frame(height: Self.height)
+            .background(.primary.opacity(configuration.isPressed ? 0.1 : hovered ? 0.05 : 0), in: .rect(cornerRadius: Self.radius))
+            .overlay(RoundedRectangle(cornerRadius: Self.radius).strokeBorder(.separator))
+            .contentShape(.rect(cornerRadius: Self.radius))
+            .onHover { hovered = $0 }
+            .motion(.press, value: configuration.isPressed)
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -267,24 +268,38 @@ private fun Reply(item: Item) {
                 Text("已停止", style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             Item.Status.UNFINISHED -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(painterResource(R.drawable.ic_error), null, Modifier.padding(top = 3.dp).size(18.dp), tint = Tokens.danger.color)
-                    // Said in the conversation's own ink, red only on the icon; resending stays a small button (DESIGN.md).
-                    Text("没做完：${item.text}", style = MaterialTheme.typography.bodyLarge)
-                }
                 // Sent again, the new attempt is its own message below, so the button goes away.
                 val screens = LocalScreens.current
                 val conversation = LocalConversation.current
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
-                if (item.retryable && !retried) Text(
-                    "再试一次",
-                    // An outline: filled with the bubble's grey it read as Max's words.
-                    Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable(role = Role.Button) {
-                        retried = true
-                        screens.attempt({ retried = false }) { conversation.retry(item) }
-                    }.padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+                // One piece: what went wrong and the way to send it again in one outlined block (DESIGN.md). 没做完 leads in the
+                // reading ink, the reason follows quieter, red only marks the icon; the button's corner is concentric with the block's.
+                Row(
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(15.dp))
+                        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).heightIn(min = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_error), null, Modifier.padding(top = 2.dp).size(16.dp), tint = Tokens.danger.color)
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append("没做完：") }
+                                withStyle(SpanStyle(color = secondary)) { append(item.text) }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (item.retryable && !retried) Text(
+                        "再试一次",
+                        Modifier.clip(RoundedCornerShape(7.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(7.dp))
+                            .clickable(role = Role.Button) {
+                                retried = true
+                                screens.attempt({ retried = false }) { conversation.retry(item) }
+                            }.padding(horizontal = 12.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }
