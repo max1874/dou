@@ -33,20 +33,21 @@ const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
 
 function taskResult(task: Task) {
-  return `Dou #${task.id} · ${task.status}\n${task.result}` + cited(task.citations) + linked(task) + changed(task) +
+  return `Dou #${task.id} · ${task.status}\n${[task.result, task.failure].filter(Boolean).join("\n")}` + cited(task.citations) + linked(task) + changed(task) +
     (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
 }
 
 // The end of a reply the user watched being written: its text is already on screen.
 function replyEnd(task: Task) {
-  const outcome = task.status === "已完成" || task.presented ? "" : task.status === "已停止" ? "\n已中断。" : "\n这轮没有完成：" + task.result;
+  const outcome = task.status === "已停止" ? "\n已中断。" : task.status === "未完成" ? "\n" + (task.failure ?? task.result) : "";
   return outcome + cited(task.citations) + linked(task) + changed(task) + "\n";
 }
 
 // A Feishu answer is the whole reply in one message: nobody watched it being written.
 function answer(task: Task) {
-  const reply = task.status === "已完成" || task.presented ? task.result
-    : "这件事没有完成：" + task.result;
+  // A failure says itself after whatever was written; an older one kept its reason as the text.
+  const reply = task.status === "未完成" && task.failure ? [task.result, task.failure].filter(Boolean).join("\n\n")
+    : task.status === "已完成" || task.presented ? task.result : "这件事没有完成：" + task.result;
   return reply + cited(task.citations) + linked(task, true) + changed(task);
 }
 
@@ -90,7 +91,7 @@ const taskFields = (task: Task | SavedTurn["task"]) => ({
   task: task.id, prompt: task.prompt, words: task.words ?? (onlyAttachments.test(task.prompt) ? "" : undefined), status: task.status, text: "result" in task ? task.result : task.text,
   verbatim: Boolean(task.presented), citations: task.citations, changes: task.changes, commit: displayCommit(task.commit),
   background: task.background, undoable: Boolean(changeRevision(task)), images: task.images ?? [], quote: task.quote ?? null,
-  files: appFiles(task.files), links: task.links ?? [], failure: "failure" in task ? task.failure ?? null : null,
+  files: appFiles(task.files), links: task.links ?? [], failure: task.failure ?? null,
 });
 const item = (task: Task) => ({
   ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,

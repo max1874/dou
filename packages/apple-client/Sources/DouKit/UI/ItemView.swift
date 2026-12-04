@@ -264,7 +264,7 @@ private struct Answer: View {
             // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
             if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             HStack(spacing: 12) {
-                Label { Text("没做完：\(item.failure ?? item.text)") } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
+                Label { Text(item.failure ?? item.text) } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
                     .text(.callout)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

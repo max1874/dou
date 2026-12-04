@@ -39,6 +39,8 @@ data class Item(
     val undoable: Boolean,
     /** Whether sending the same words again is safe: the core says so only when nothing was changed or sent yet. */
     val retryable: Boolean,
+    /** Why it stopped unfinished, apart from what it had written; null from a core that put the reason in [text]. */
+    val failure: String? = null,
     /** How long the last attempt took, in milliseconds. */
     val took: Double?,
     /** Image filenames stored on the service; quoted images lead the list. */
@@ -97,6 +99,7 @@ data class Item(
             events = json.getJSONArray("events").strings(),
             undoable = json.getBoolean("undoable"),
             retryable = json.optBoolean("retryable"),
+            failure = if (json.isNull("failure")) null else json.optString("failure").ifEmpty { null },
             took = if (json.isNull("took")) null else json.getDouble("took"),
             images = json.optJSONArray("images")?.strings() ?: emptyList(),
             files = json.optJSONArray("files")?.objects { SentFile(it.getString("name"), it.getLong("size")) } ?: emptyList(),

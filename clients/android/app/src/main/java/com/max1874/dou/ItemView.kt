@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -272,27 +271,22 @@ private fun Reply(item: Item) {
                 val screens = LocalScreens.current
                 val conversation = LocalConversation.current
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
-                // One piece: what went wrong and the way to send it again in one outlined block (DESIGN.md). 没做完 leads in the
-                // reading ink, the reason follows quieter, red only marks the icon; the button's corner is concentric with the block's.
+                // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
+                // the reason in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
+                if (item.failure != null && item.text.isNotEmpty()) ReplyText(item.text, item.verbatim)
                 Row(
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(15.dp))
-                        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).heightIn(min = 28.dp),
+                    Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(R.drawable.ic_error), null, Modifier.padding(top = 2.dp).size(16.dp), tint = Tokens.danger.color)
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append("没做完：") }
-                                withStyle(SpanStyle(color = secondary)) { append(item.text) }
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(painterResource(R.drawable.ic_warning), null, Modifier.padding(top = 2.dp).size(16.dp), tint = Tokens.danger.color)
+                        Text(item.failure ?: item.text, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (item.retryable && !retried) Text(
                         "再试一次",
-                        Modifier.clip(RoundedCornerShape(7.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(7.dp))
+                        Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                             .clickable(role = Role.Button) {
                                 retried = true
                                 screens.attempt({ retried = false }) { conversation.retry(item) }

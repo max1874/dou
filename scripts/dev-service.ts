@@ -62,9 +62,9 @@ const tasks = [
     "这周定了两件事：\n\n- **截图**统一用 CleanShot X（11 月 12 日）。\n- **Dou 替代 Hermes**，作为日常用的 agent（11 月 18 日）。\n\n另外启动器用 Raycast 是 11 月 1 日定的，不在这周。", {
     steps: [{ name: "read", subject: "Decisions.md" }],
     citations: [{ path: "Decisions.md", line: 4, quote: "截图统一用 CleanShot X" }, { path: "Decisions.md", line: 5, quote: "Dou 替代 Hermes" }] }),
-  task(5, 10 * 60_000, "app", "把上个月的账单汇总一下", "", { status: "未完成", failure: "模型暂时不可用（429），请稍后再试。" }),
+  task(5, 10 * 60_000, "app", "把上个月的账单汇总一下", "", { status: "未完成", failure: "模型服务一直很忙，这次没有回复。" }),
   task(8, 8 * 60_000, "app", "两个保险方案差在哪？", "差在三处：\n\n- **保额**：A 是 50 万，B 是 80 万。\n- **免赔额**：A 每年", {
-    status: "未完成", failure: "模型的连接断了。", steps: [{ name: "read", subject: "Insurance/方案对比.md" }] }),
+    status: "未完成", failure: "模型的连接断了，回复没写完。", steps: [{ name: "read", subject: "Insurance/方案对比.md" }] }),
   task(7, 5 * 60_000, "om_seed2", "我问这个", "GTA 6 在 Metacritic 上是 **99 分**，和《时之笛》并列史上最高；11 月 19 日发售。", {
     quote: { from: "user", text: "都是哪些游戏", images: 1 },
     steps: [{ name: "搜索", subject: "GTA 6 Metacritic score" }, { name: "打开", subject: "https://www.metacritic.com/game/grand-theft-auto-vi/" }],
