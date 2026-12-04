@@ -333,11 +333,20 @@ public struct Schedule: Codable, Sendable {
         public var name: String?
         public var text: String
         public var paused: Bool
+        /// The job as Max reads it, worded by the Core.
+        public var shown: Shown
         public var next: Date?
         public var fired: Date?
         /// The latest runs, oldest first.
         public var runs: [Run]
         public var id: String { key }
+    }
+
+    public struct Shown: Codable, Hashable, Sendable {
+        /// "2024 年 3 月 16 日起每 100 天 00:00", "12 月 4 日 周五 22:00"; a time written in words already, as written.
+        public var when: String
+        /// The text as the next message will say it: "已经 1000 天" where the note has "已经 {天数} 天".
+        public var text: String
     }
 
     public struct Run: Codable, Hashable, Sendable {

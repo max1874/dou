@@ -441,7 +441,7 @@ class Scheduled(item: Item, jobs: List<Schedule.Job>) {
         }
         name = job?.name ?: if (notice) "定时提醒" else "定时任务"
         // A one-off job's date is the time line's above it; only a repeating one says when it comes round.
-        val extra = listOfNotNull((time ?: job?.time)?.takeIf { '每' in it }, if (item.isScheduledTest) "试跑" else late)
+        val extra = listOfNotNull((job?.shown?.time ?: time)?.takeIf { '每' in it }, if (item.isScheduledTest) "试跑" else late)
         caption = if (job?.name != null || extra.isNotEmpty()) (listOf(name) + extra).joinToString(" · ") else null
         this.text = text
     }

@@ -25,7 +25,10 @@ const files: Record<string, string> = {
   "Decisions.md": "# 决定\n\n- 2026-11-01 启动器用 Raycast\n- 2026-11-12 截图统一用 CleanShot X\n- 2026-11-18 Dou 替代 Hermes\n",
   "Guides/Mac快捷键.md": "# Mac 快捷键\n\n## 启动\n\n- 打开 Raycast：连按两下 ⌘\n- 截图：⇧⌘4（CleanShot X 接管）\n- 切换输入法：Caps Lock\n",
   "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发：该换视频会员了\n" +
-    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n",
+    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n" +
+    // Rules written with a date, some with a placeholder: the apps show them in words, filled in.
+    "- 2024-03-16 起每 100 天 00:00 · 发：💕 在一起已经 {天数} 天\n- 2024-03-16 起每年 09:00 · 发：在一起 {周年} 周年\n" +
+    "- 2027-06-27 前 30、7、1 天 09:00 · 发：doudou.website 还有 {剩余天数} 天到期\n- 2027-01-08 08:10 · 发：交物业费\n",
 };
 for (const [path, text] of Object.entries(files)) {
   mkdirSync(dirname(join(workspace, path)), { recursive: true });

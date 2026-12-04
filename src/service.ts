@@ -15,7 +15,7 @@ import { createDouSdk } from "../packages/dou-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
-import { digest, jobText, latest, next, scheduleNote, when } from "./schedule.ts";
+import { digest, jobText, latest, next, scheduleNote, shown, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect, receive, write } from "./local.ts";
 import type { Command, Event, Location } from "./local.ts";
@@ -347,6 +347,7 @@ export async function serve(location: Location) {
     const now = Date.now();
     return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
       key: job.key, line: job.line, when: job.when, action: job.action, name: job.name ?? null, text: job.text, paused: job.paused,
+      shown: shown(job, now),
       next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
       runs: store.value.schedule[job.key]?.runs ?? [],
     })) };

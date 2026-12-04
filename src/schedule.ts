@@ -42,6 +42,8 @@ export type Job = {
   minute: number;
   occurrenceDay: OccurrenceDay;
   render?: (day: Day) => string;
+  // The time in Max's words, for a rule written with a date; the others read as written.
+  words?: (now: number) => string;
 };
 
 // Evaluates any dynamic day placeholders (`{天数}`, `{周年}`, `{剩余天数}`) for the firing day.
@@ -64,6 +66,17 @@ function dayAt(midnight: number): Day {
 
 // The instant of Beijing midnight on the day that contains `time`.
 const midnightOf = (time: number) => Math.floor((time + offset) / dayLength) * dayLength - offset;
+const dayOf = (serial: number) => dayAt(serial * dayLength - offset);
+
+// "3 月 16 日", with the year when it is not this year.
+function dateWords(day: Day, now: number) {
+  return `${day.year === dayAt(midnightOf(now)).year ? "" : `${day.year} 年 `}${day.month} 月 ${day.day} 日`;
+}
+
+// "2027 年 2 月 1 日起" for a rule that has not begun; once it has, the start goes without saying.
+function since(start: number, now: number) {
+  return start > dayAt(midnightOf(now)).serial ? `${dateWords(dayOf(start), now)}起` : "";
+}
 
 function dated(days: number[]): OccurrenceDay {
   return (from, direction) => direction === 1 ? days.find(day => day >= from) : days.findLast(day => day <= from);
@@ -117,7 +130,11 @@ function validDate(year: number, month: number, day: number) {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-type RuleResult = { occurrenceDay: OccurrenceDay; render?: (text: string, day: Day) => string };
+type RuleResult = {
+  occurrenceDay: OccurrenceDay;
+  render?: (text: string, day: Day) => string;
+  words?: (clock: string, now: number) => string;
+};
 
 // The day part of a job's time, without spaces. Returns how to recognise its days, or why it is not understood.
 function rule(when: string): RuleResult | string {
@@ -164,10 +181,13 @@ function rule(when: string): RuleResult | string {
       end = serialOf(ey, em, ed);
       if (end < start) return "结束日期早于开始日期";
     }
-    return { occurrenceDay: (from, direction) => {
-      const day = direction === 1 ? Math.max(from, start) : Math.min(from, end ?? from);
-      return day >= start && (end === undefined || day <= end) ? day : undefined;
-    } };
+    return {
+      occurrenceDay: (from, direction) => {
+        const day = direction === 1 ? Math.max(from, start) : Math.min(from, end ?? from);
+        return day >= start && (end === undefined || day <= end) ? day : undefined;
+      },
+      words: (clock, now) => `${since(start, now)}每天 ${clock}${end === undefined ? "" : `，到 ${dateWords(dayOf(end), now)}`}`,
+    };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})起每(\d+)天$/u.exec(when))) {
     const [year, month, date, step] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
@@ -181,6 +201,7 @@ function rule(when: string): RuleResult | string {
         return multiple >= 1 ? start + multiple * step : undefined;
       },
       render: (text, day) => text.replace(/\{天数\}/gu, String(day.serial - start)),
+      words: (clock, now) => `${since(start, now)}每 ${step} 天 ${clock}`,
     };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})起每年$/u.exec(when))) {
@@ -189,16 +210,22 @@ function rule(when: string): RuleResult | string {
     return {
       occurrenceDay: calendarDay(first => first + date - 1, month, year + 1),
       render: (text, day) => text.replace(/\{周年\}/gu, String(day.year - year)),
+      // The first year only counts the anniversaries, which the text says.
+      words: clock => `每年 ${month} 月 ${date} 日 ${clock}`,
     };
   }
   if ((match = /^(\d{4})-(\d{2})-(\d{2})(?:前(\d+(?:[、,，]\d+)*)天)?$/u.exec(when))) {
     const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
     if (!validDate(year, month, date)) return "没有这一天";
     const target = serialOf(year, month, date);
-    const dates = [...new Set((match[4] ?? "0").split(/[、,，]/u).map(days => target - Number(days)))].sort((a, b) => a - b);
+    const before = match[4]?.split(/[、,，]/u);
+    const dates = [...new Set((before ?? ["0"]).map(days => target - Number(days)))].sort((a, b) => a - b);
+    const day = dayOf(target);
     return {
       occurrenceDay: dated(dates),
       render: (text, day) => text.replace(/\{剩余天数\}/gu, String(target - day.serial)),
+      words: (clock, now) => before ? `${dateWords(day, now)}前 ${before.join("、")} 天 ${clock}`
+        : `${dateWords(day, now)} 周${weekdays[day.weekday]} ${clock}`,
     };
   }
   return "看不懂这个时间";
@@ -241,6 +268,7 @@ export function parseSchedule(text: string) {
       minute: hour * 60 + minute,
       occurrenceDay: parsedRule.occurrenceDay,
       ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
+      ...(parsedRule.words ? { words: (now: number) => parsedRule.words!(`${String(hour).padStart(2, "0")}:${time[3]}`, now) } : {}),
     });
   }
   return { jobs, errors };
@@ -268,7 +296,16 @@ export function next(job: Job, after: number) {
 // A time as Max reads it: "12 月 5 日 周六 08:00", with the year when it is not this year.
 export function when(time: number, now = Date.now()) {
   const day = dayAt(midnightOf(time));
-  const clock = new Date(time + offset).toISOString().slice(11, 16);
-  const year = day.year === dayAt(midnightOf(now)).year ? "" : `${day.year} 年 `;
-  return `${year}${day.month} 月 ${day.day} 日 周${weekdays[day.weekday]} ${clock}`;
+  return `${dateWords(day, now)} 周${weekdays[day.weekday]} ${new Date(time + offset).toISOString().slice(11, 16)}`;
+}
+
+// A job as the apps show it: its time in Max's words, and its text as the next message will read it (the last one, once
+// none is left to come), placeholders filled in. A date and a list of days each stay whole on a line ("6 月 27 日",
+// "前 30、7、1 天"), so a long rule wraps between phrases.
+export function shown(job: Job, now: number) {
+  const at = next(job, now) ?? latest(job, -Infinity, now);
+  return {
+    when: (job.words?.(now) ?? job.when).replace(/(?<=[\d年月日前]) (?=[\d年月日天个])/gu, "\u00a0").replace(/(?<=\d、)(?=\d)/gu, "\u2060"),
+    text: at === undefined ? job.text : jobText(job, at),
+  };
 }

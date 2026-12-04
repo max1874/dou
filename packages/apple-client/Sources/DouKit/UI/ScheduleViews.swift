@@ -41,7 +41,7 @@ private struct JobRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job.title).fontWeight(.medium).lineLimit(1)
-                    Text("\(job.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(job.shown.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Text(job.paused ? "已暂停" : job.next.map(Self.coming) ?? "").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
@@ -100,7 +100,7 @@ public struct JobDetail: View {
                 // When it comes is what a job is known by; the switch sits beside it.
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(job.when).font(.title2.weight(.semibold))
+                        Text(job.shown.when).font(.title2.weight(.semibold))
                         Text(isPaused ? "已暂停，不会到" : job.next.map { "下次 " + $0.scheduledDateAndTime } ?? "不会再到")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -123,7 +123,7 @@ public struct JobDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
-                    Text(job.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(job.shown.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 // Rules frame a record; a job that has not run has none to frame.
                 if job.runs.isEmpty {

@@ -167,10 +167,19 @@ data class Schedule(
         val name: String?,
         val text: String,
         val paused: Boolean,
+        /** The job as Max reads it, worded by the Core. */
+        val shown: Shown,
         val next: Long?,
         val fired: Long?,
         /** The latest runs, oldest first. */
         val runs: List<Run>,
+    )
+
+    data class Shown(
+        /** "2024 年 3 月 16 日起每 100 天 00:00", "12 月 4 日 周五 22:00"; a time written in words already, as written. */
+        val time: String,
+        /** The text as the next message will say it: "已经 1000 天" where the note has "已经 {天数} 天". */
+        val text: String,
     )
 
     data class Run(
@@ -194,6 +203,7 @@ data class Schedule(
                     name = if (it.isNull("name")) null else it.getString("name"),
                     text = it.getString("text"),
                     paused = it.getBoolean("paused"),
+                    shown = it.getJSONObject("shown").let { shown -> Shown(shown.getString("when"), shown.getString("text")) },
                     next = if (it.isNull("next")) null else it.getLong("next"),
                     fired = if (it.isNull("fired")) null else it.getLong("fired"),
                     runs = it.getJSONArray("runs").objects { run ->

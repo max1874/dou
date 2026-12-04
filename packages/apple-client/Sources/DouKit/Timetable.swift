@@ -46,7 +46,7 @@ public extension Schedule {
 
 public extension Schedule.Job {
     /// The job in one line: its name, or without one the first line of its text.
-    var title: String { name ?? Markdown.plainSummary(text) }
+    var title: String { name ?? Markdown.plainSummary(shown.text) }
 
     /// Whether the job sends its text as a reminder, rather than giving it to Dou to do.
     var sends: Bool { action != "做" }

@@ -150,11 +150,11 @@ fun JobDetail(key: String) {
             error?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = Tokens.danger.color) }
             Section(if (job.sends) "到点提醒你（发到飞书）" else "到点交给 Dou 做（回答发到飞书）") {
                 job.name?.let { Text(it, fontWeight = FontWeight.Medium) }
-                SelectionContainer { Text(job.text) }
+                SelectionContainer { Text(job.shown.text) }
             }
             Section("什么时候") {
                 Row {
-                    Text(job.time, Modifier.weight(1f))
+                    Text(job.shown.time, Modifier.weight(1f))
                     Text(if (isPaused) "已暂停，不会到" else job.next?.let { "下次 " + it.dayWeekdayTime() } ?: "不会再到", color = secondary)
                 }
             }
