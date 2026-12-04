@@ -221,15 +221,15 @@ private struct Answer: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.
+    @State private var retried = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
-            if item.status == .unfinished || item.status != .running && (!item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty) {
+            if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
                 // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
                 Flow(spacing: 16, rowSpacing: 6) {
-                    if item.status == .unfinished { Stopped(item: item, reason: item.failure ?? item.text) }
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
                         Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
@@ -260,8 +260,29 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            // What Dou had written stays; the footer says he stopped (DESIGN.md).
+            // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
+            // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
             if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
+            HStack(spacing: 12) {
+                Label { Text("没做完：\(item.failure ?? item.text)") } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
+                    .text(.callout)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if item.retryable && !retried {
+                    Button {
+                        retried = true
+                        Task { if !(await actions.retry(item)) { retried = false } }
+                    } label: {
+                        Text("再试一次").text(.footnote, weight: .medium)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .overlay(Capsule().strokeBorder(.separator))
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator))
         }
     }
 }
@@ -283,33 +304,6 @@ private struct Working: View {
         }
         .text(.body)
         .foregroundStyle(.secondary)
-    }
-}
-
-/// Where Dou stopped without finishing, said the way the footer says what he did: 没做完 and 再试一次 beside it, the
-/// reason on the pointer or under a press.
-private struct Stopped: View {
-    @Environment(\.conversationActions) private var actions
-    let item: Item
-    let reason: String
-    @State private var retried = false
-
-    var body: some View {
-        Menu { Text(reason) } label: {
-            Label { Text("没做完") } icon: { Icon(.warning, size: 13).foregroundStyle(Tokens.danger) }
-        }
-        .menuStyle(.button)
-        .buttonStyle(Quiet())
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(reason)
-        if item.retryable && !retried {
-            Button("再试一次") {
-                retried = true
-                Task { if !(await actions.retry(item)) { retried = false } }
-            }
-            .buttonStyle(Quiet())
-        }
     }
 }
 
