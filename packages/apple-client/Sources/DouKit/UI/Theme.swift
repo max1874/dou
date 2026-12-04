@@ -150,8 +150,9 @@ public struct Face: View {
 /// Lays chips and thumbnails out in rows, wrapping where the width ends.
 public struct Flow: Layout {
     var spacing: CGFloat
+    var rowSpacing: CGFloat
 
-    public init(spacing: CGFloat = 8) { self.spacing = spacing }
+    public init(spacing: CGFloat = 8, rowSpacing: CGFloat? = nil) { self.spacing = spacing; self.rowSpacing = rowSpacing ?? spacing }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = place(subviews, width: proposal.width ?? .infinity)
@@ -171,7 +172,7 @@ public struct Flow: Layout {
         for subview in subviews {
             let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if origin.x > 0, origin.x + size.width > width {
-                origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
+                origin = CGPoint(x: 0, y: origin.y + rowHeight + rowSpacing)
                 rowHeight = 0
             }
             frames.append(CGRect(origin: origin, size: size))

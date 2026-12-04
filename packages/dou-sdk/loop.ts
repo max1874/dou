@@ -2,7 +2,7 @@ import { classifyCommand, execToolDefinition, runExec, splitShellSegments } from
 import { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 import type { Model } from "./model.ts";
 import { formatSkillsPrompt, loadSkillFile, skillToolDefinition } from "./skills.ts";
-import { errorMessage } from "./types.ts";
+import { errorMessage, Failure } from "./types.ts";
 import type { ExecMode, Link, Message, SdkCallbacks, SdkRequest, SdkResult, SkillMeta, Tool } from "./types.ts";
 
 const defaultMaxTokens = 16_384;
@@ -213,7 +213,7 @@ export async function runLoop(
 
     // The final answer is the last step's text; intermediate pre-tool text was streamed live.
     if (!calls.length) {
-      if (!content.trim()) throw new Error("模型这次什么也没回，可以再试一次");
+      if (!content.trim()) throw new Failure("模型回了一条空的");
       return { text: content.trim(), links: collectedLinks };
     }
 

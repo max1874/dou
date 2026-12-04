@@ -108,7 +108,19 @@ function told(task: Task) {
   const action = did(task);
   return (task.status === "已完成" ? task.result + (changed && "\n" + changed)
     : task.status === "已停止" ? `（用户中断了这件事。${task.result ? "中断前说到：" + task.result : ""}）${changed}`
-    : `（这件事没有完成：${task.result}）${changed}`) + (action ? `\n（这次${action}）` : "");
+    : `${task.failure && task.result ? task.result + "\n" : ""}（这件事没有完成：${task.failure ?? task.result}）${changed}`) +
+    (action ? `\n（这次${action}）` : "");
+}
+
+// What Max reads when a task stops unfinished: one sentence of what happened and what became of the reply, as Orca and
+// Cindy write it (DESIGN.md). An SDK says what happened in his words; an error in no words of his is not shown.
+function failureSaid(error: unknown, wrote: boolean) {
+  const outcome = wrote ? "回复没写完" : "这次没有回复";
+  if (error instanceof Error && "what" in error && typeof error.what === "string") {
+    return `${error.what}，${outcome}。${"advice" in error && typeof error.advice === "string" ? error.advice : ""}`;
+  }
+  const said = errorMessage(error);
+  return /\p{Script=Han}/u.test(said) ? said : `出了点问题，${outcome}。`;
 }
 // What Dou did in a task.
 function did({ steps }: Task) {
@@ -150,6 +162,8 @@ export type Task = {
   // Persistent topic id (e.g. "mail"); absent means the main Dou thread.
   topic?: string;
   result: string;
+  // Why an unfinished task stopped, kept apart from what it had already written.
+  failure?: string;
   // The tool steps of the current attempt, as the conversation shows them.
   steps: Step[];
   sources: string[];
@@ -219,6 +233,7 @@ function saidTask(task: Task, reply = told(task)) {
       ...(task.images?.length ? { images: task.images } : {}),
       ...(task.additions?.length ? { additions: task.additions } : {}),
       ...task.presented ? { presented: true } : {},
+      ...task.failure ? { failure: task.failure } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
 }
@@ -527,7 +542,7 @@ export class Agent {
         this.#launch(task);
       } else if (!untouched(task) || task.attempts >= 3) {
         task.status = "未完成";
-        task.result = task.effects?.length
+        task.failure = task.effects?.length
           ? "主 Mac 在办这件事时重启了。上次操作可能已经生效，我没有重复执行。请先在对应的应用或文件里核对结果。" +
             (task.changes.length ? "这次的笔记改动列在下面。" : "")
           : task.changes.length
@@ -556,6 +571,7 @@ export class Agent {
     if (!again) task.attempts++;
     task.step = 0;
     task.result = "";
+    delete task.failure;
     delete task.presented;
     delete task.proposalVersion;
     task.steps = [];
@@ -593,7 +609,7 @@ export class Agent {
     const started = performance.now();
     const paths = new Set<string>(task.pluginReply ? [] : roots);
     let status: Task["status"] = "已完成";
-    let failure: string | undefined;
+    let failure: unknown;
     const turnState: TurnEdits = {};
     try {
       if (task.pluginReply) {
@@ -605,7 +621,7 @@ export class Agent {
     } catch (error) {
       if (error instanceof StateError) throw error;
       status = "未完成";
-      if (task.status !== "已停止") failure = errorMessage(error);
+      if (task.status !== "已停止") failure = error;
     }
     running.clock(false);
     task.waiting = undefined;
@@ -615,15 +631,15 @@ export class Agent {
       // Only a lone, successful proposal can be answered with a bare yes or no.
       const presentations = task.pluginReply && failure ? [] : running.presentations ?? [];
       if (presentations.length === 1 && !failure && presentations[0]!.version) task.proposalVersion = presentations[0]!.version;
-      const text = [...presentations.map(part => part.text), ...failure ? [failure] : []].join("\n\n");
+      const text = presentations.map(part => part.text).join("\n\n");
       task.presented = true;
-      this.#events.text(task, (task.result ? "\n\n" : "") + text);
+      if (text) this.#events.text(task, (task.result ? "\n\n" : "") + text);
       task.result = text;
-    } else if (failure) task.result = failure;
-    if (task.status === "已停止") {
-      status = "已停止";
-      if (task.result && !task.presented) task.result = sanitizeReply(task.result);
     }
+    if (task.status === "已停止") status = "已停止";
+    // What was written before a stop or a failure stays, cleaned as a finished reply is.
+    if (status !== "已完成" && task.result && !task.presented) task.result = sanitizeReply(task.result);
+    if (failure) task.failure = failureSaid(failure, Boolean(task.result.trim()));
     task.status = status;
     if (!isSilentScheduled(task)) this.#supersede(task);
     task.sources = [...paths];
@@ -645,6 +661,7 @@ export class Agent {
       ms: Math.round(performance.now() - started),
       prompt: task.prompt.slice(0, 200),
       resultChars: task.result.length,
+      ...failure ? { failure: errorMessage(failure).slice(0, 300) } : {},
       citations: task.citations.length,
       links: task.links?.length ?? 0,
       changes: task.changes,

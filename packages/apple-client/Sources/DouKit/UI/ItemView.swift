@@ -228,17 +228,14 @@ private struct Answer: View {
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
             if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
+                // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
+                Flow(spacing: 16, rowSpacing: 6) {
                     // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
                     ForEach(item.events, id: \.self) { event in
                         Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
                     }
-                    if !item.changes.isEmpty || !item.links.isEmpty {
-                        Flow(spacing: 16) {
-                            Changes(item: item)
-                            if !item.links.isEmpty { WebSources(links: item.links) }
-                        }
-                    }
+                    Changes(item: item)
+                    if !item.links.isEmpty { WebSources(links: item.links) }
                 }
                 .text(.footnote)
                 .foregroundStyle(.secondary)
@@ -263,23 +260,29 @@ private struct Answer: View {
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
-            Label("没做完：\(item.text)", icon: .warning, size: 15)
-                .text(.body)
-                .foregroundStyle(Tokens.danger)
-                .textSelection(.enabled)
-            if item.retryable && !retried {
-                // The surface Max's own words sit on: the system's bordered button is a heavier grey on each platform.
-                Button {
-                    retried = true
-                    Task { if !(await actions.retry(item)) { retried = false } }
-                } label: {
-                    Text("再试一次").text(.callout, weight: .medium)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Tokens.bubble, in: .capsule)
-                        .contentShape(.capsule)
+            // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
+            // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
+            if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
+            HStack(spacing: 12) {
+                Label { Text(item.failure ?? item.text) } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
+                    .text(.callout)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if item.retryable && !retried {
+                    Button {
+                        retried = true
+                        Task { if !(await actions.retry(item)) { retried = false } }
+                    } label: {
+                        Text("再试一次").text(.footnote, weight: .medium)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .overlay(Capsule().strokeBorder(.separator))
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator))
         }
     }
 }
@@ -331,7 +334,7 @@ private struct Changes: View {
     private var undone: Bool { item.commit.hasPrefix("已撤销") }
 
     var body: some View {
-        ForEach(item.changes, id: \.self) { path in
+        ForEach(item.listedChanges, id: \.self) { path in
             Button { actions.open(.note(NoteReference(path: path))) } label: {
                 Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", icon: undone ? .undo : .pencil)
             }

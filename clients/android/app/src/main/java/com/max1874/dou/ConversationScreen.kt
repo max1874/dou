@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,12 +90,11 @@ fun ConversationScreen() {
                 Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Face(72.dp)
                     Text("Dou", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
-                    Text("跟 Dou 说点什么，或者让他记下来。", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = secondary)
                 }
-            } else {
-                Row(Modifier.fillMaxSize().padding(padding), Arrangement.Center, Alignment.CenterVertically) {
+            } else if (conversation.connection == Conversation.Connection.Connecting) {
+                // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only a spinner.
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("正在连接 Dou…", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = secondary)
                 }
             }
         } else {

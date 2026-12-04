@@ -1,3 +1,4 @@
+import { Failure } from "./types.ts";
 import type { Link, Message, Step, Tool, ToolCall } from "./types.ts";
 
 type Action = { type?: string; queries?: string[]; url?: string; pattern?: string };
@@ -26,15 +27,15 @@ const retryDelays = [1_000, 2_000, 4_000];
 // How often a request that cannot reach the model service at all tries again once those are spent.
 const offlineDelay = 10_000;
 
-// The message of every error thrown here is what Max reads when a task fails, so it says in his words what happened and
-// whether trying again helps; the technical reason goes to the log.
-const failed = (said: string, detail: string) => {
+// Every error thrown here is what Max reads when a task fails: what happened in his words, and what to do only when sending
+// it again would not help (再试一次 sits beside it); the technical reason goes to the log.
+const failed = (what: string, detail: string, advice?: string) => {
   console.error("model endpoint:", detail.slice(0, 300));
-  return new Error(said);
+  return new Failure(what, advice);
 };
-const busy = "模型服务一直很忙，过会儿再试";
-const cut = "回复中途断了，可以再试一次";
-const garbled = "模型服务回的内容乱了，可以再试一次";
+const busy = "模型服务一直很忙";
+const cut = "模型的连接断了";
+const garbled = "模型服务回的内容乱了";
 
 const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =>
   type === "search" ? { name: "搜索", subject: (queries ?? []).join(" / ") }
@@ -138,14 +139,15 @@ export class Model {
       const status = response.status;
       if (status === 401 || status === 403) {
         await response.body?.cancel();
-        throw failed("模型服务不认 Dou 的密钥，要在主 Mac 上换一个", `refused (${status})`);
+        throw failed("模型服务不认 Dou 的密钥", `refused (${status})`, "要换一个密钥。");
       }
       const text = await response.text().catch(() => "");
       let reason: string | undefined;
       try { reason = (JSON.parse(text) as { error?: { message?: string } }).error?.message; } catch { reason = text.slice(0, 200); }
-      throw failed(status === 402 ? "模型服务的余额用完了，充值后再试"
-        : status === 429 || status >= 500 ? busy
-        : "模型服务不接受这次请求，原样再试也一样，换个说法试试", `refused (${status}): ${reason ?? ""}`);
+      const detail = `refused (${status}): ${reason ?? ""}`;
+      throw status === 402 ? failed("模型服务的余额用完了", detail, "充值后再试。")
+        : status === 429 || status >= 500 ? failed(busy, detail)
+        : failed("模型服务不接受这次请求", detail, "原样再试也一样，换个说法试试。");
     }
     let content = "";
     let reasoning = "";
@@ -194,9 +196,10 @@ export class Model {
       }
     }
     if (finish !== "stop" && finish !== "tool_calls") {
-      throw failed(finish === "length" ? "回复太长，说到一半被截住了，可以让 Dou 说简短些"
-        : finish === "content_filter" ? "模型服务拦下了这次回复，换个说法试试"
-        : cut, `did not finish the reply (${finish || "no finish reason"})`);
+      const detail = `did not finish the reply (${finish || "no finish reason"})`;
+      throw finish === "length" ? failed("说得太长，被模型截住了", detail, "可以让 Dou 说简短些。")
+        : finish === "content_filter" ? failed("模型服务拦下了这次回复", detail, "换个说法试试。")
+        : failed(cut, detail);
     }
     if ((finish === "tool_calls") !== (calls.length > 0) || calls.some(call => !call.id || !call.function.name)) {
       throw failed(garbled, "incomplete tool request");

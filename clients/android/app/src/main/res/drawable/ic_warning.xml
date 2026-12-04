@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dou's warning icon, from design/icons/warning.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M6.7,2.75 Q8,0.5 9.3,2.75 L14.4,11.75 Q15.7,14 13.1,14 H2.9 Q0.3,14 1.6,11.75 Z"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M8,5.75 V8.75 M8,11.25 V11.26"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round" />
+</vector>

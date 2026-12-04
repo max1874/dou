@@ -30,6 +30,19 @@ export type Tool = {
 export const tool = (name: string, description: string, required: string[], properties: object): Tool =>
   ({ type: "function", function: { name, description, parameters: { type: "object", required, additionalProperties: false, properties } } });
 
+/** Why a turn failed, in Max's words: what happened, and what to do when sending it again would not help. The core
+ * turns it into one sentence with what became of the reply (src/agent.ts). */
+export class Failure extends Error {
+  readonly what: string;
+  readonly advice: string;
+
+  constructor(what: string, advice = "") {
+    super(advice ? `${what}。${advice}` : what);
+    this.what = what;
+    this.advice = advice;
+  }
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

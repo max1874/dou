@@ -15,7 +15,7 @@ public struct ScheduleList: View {
             ($0.paused ? .distantFuture : $0.next ?? .distantFuture) < ($1.paused ? .distantFuture : $1.next ?? .distantFuture)
         }
         if jobs.isEmpty {
-            ContentUnavailableView { Label("还没有定时任务", icon: .clock, size: 44) } description: { Text("跟 Dou 说一声，比如「每天早上八点提醒我喝水」。") }
+            ContentUnavailableView { Label("还没有定时任务", icon: .clock, size: 44) }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -150,10 +150,6 @@ public struct JobDetail: View {
                     .buttonStyle(.plain)
                     .fontWeight(.medium)
                     if let error { Label(error, icon: .error).font(.subheadline).foregroundStyle(Tokens.danger) }
-                    Text("内容和时间跟 Dou 说一声就能改。" + (sends ? "" : "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。"))
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(20)

@@ -149,13 +149,9 @@ private struct Search: View {
 
     var body: some View {
         Group {
+            // Empty until something is typed: the field above already says what this page is.
             if query.isEmpty {
-                // One quiet line: the field above already says what this page is.
-                Text("你说的、Dou 回的，还有他改过的笔记。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 40)
+                Color.clear
             } else {
                 SearchResults(query: query)
             }

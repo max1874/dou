@@ -9,7 +9,7 @@ export { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 export { runLoop } from "./loop.ts";
 export { Model } from "./model.ts";
 export { discoverSkills, formatSkillsPrompt, loadSkillFile, parseFrontmatter, skillToolDefinition } from "./skills.ts";
-export { errorMessage, tool } from "./types.ts";
+export { errorMessage, Failure, tool } from "./types.ts";
 export type {
   ApprovalDecision,
   ApprovalRequest,

@@ -135,10 +135,10 @@ public struct ConversationList<Composer: View>: View {
                     VStack(spacing: 6) {
                         Face(size: 72).padding(.bottom, 10)
                         Text("Dou").text(.title)
-                        Text("跟 Dou 说点什么，或者让他记下来。").text(.callout).foregroundStyle(.secondary)
                     }
-                } else {
-                    ProgressView("正在连接 Dou…").controlSize(.small)
+                } else if conversation.connection == .connecting {
+                    // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only a spinner.
+                    ProgressView().controlSize(.small)
                 }
             }
         }

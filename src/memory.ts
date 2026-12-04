@@ -49,7 +49,7 @@ export type Said = {
   // The task's own words and evidence for the apps. The transcript above also tells the model
   // what happened (stopped, changes committed, etc.). Older records contain only the transcript.
   task?: {
-    id: number; status: string; prompt: string; words?: string; text: string; background: boolean; presented?: boolean;
+    id: number; status: string; prompt: string; words?: string; text: string; failure?: string; background: boolean; presented?: boolean;
     citations: { path: string; line: number; quote: string; source?: string }[];
     images?: string[];
     links?: { url: string; title: string }[];
