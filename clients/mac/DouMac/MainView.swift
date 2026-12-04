@@ -237,7 +237,8 @@ private struct Inspector: View {
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 20)
-            .frame(height: 44)
+            // A job's page names it itself; its head is there only to go back.
+            .frame(height: title(current).isEmpty && model.opened.count <= 1 ? 8 : 44)
             Group {
                 switch current {
                 case .schedule, nil: ScheduleList()
@@ -253,7 +254,7 @@ private struct Inspector: View {
     private func title(_ opened: Opened?) -> String {
         switch opened {
         case .schedule, nil: "定时任务"
-        case .job(let id): model.conversation.schedule?.jobs.first { $0.id == id }?.title ?? "定时任务"
+        case .job: ""
         case .note(let reference): reference.path.noteName
         }
     }

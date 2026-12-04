@@ -79,9 +79,14 @@ if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
 // Run history for the first job, so the apps' routine panel has something to show.
 const day = 86400_000;
-const [first] = parseSchedule(files["定时任务.md"]!).jobs;
+const seeded = parseSchedule(files["定时任务.md"]!).jobs;
+const [first] = seeded;
+const weather = seeded.find(job => job.name === "明日天气")!, hundred = seeded.find(job => job.text.includes("{天数}"))!;
+const nightly = (n: number) => { const due = Math.floor((now - n * day) / day) * day + 14 * 3600_000; return { at: due + 40_000, due }; };
 const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
-  { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] } };
+  { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] },
+  [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
+  [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
   version: 1, workspace: real, afterID: 0, nextID: 7, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),

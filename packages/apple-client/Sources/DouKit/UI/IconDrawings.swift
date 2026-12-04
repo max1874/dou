@@ -1,7 +1,7 @@
 // Generated from design/icons by scripts/tokens.ts. Do not edit.
 extension Icon {
     public enum Kind: Sendable, CaseIterable {
-        case back, box, check, clear, clock, close, copy, doc, done, error, forward, globe, offline, paste, pencil, photo, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
+        case back, box, check, clear, clock, close, copy, doc, done, error, forward, globe, more, offline, paste, pencil, photo, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
     }
 
     static let drawings: [Kind: Drawing] = [
@@ -17,6 +17,7 @@ extension Icon {
         .error: Drawing(body: "M 14.75 8 C 14.75 11.728 11.728 14.75 8 14.75 C 4.272 14.75 1.25 11.728 1.25 8 C 1.25 4.272 4.272 1.25 8 1.25 C 11.728 1.25 14.75 4.272 14.75 8 Z", cut: "M 8 4.5 L 8 8.5 M 8 11.25 L 8 11.26", line: ""),
         .forward: Drawing(body: "", cut: "", line: "M 6 2.75 L 11.25 8 L 6 13.25"),
         .globe: Drawing(body: "M 14.75 8 C 14.75 11.728 11.728 14.75 8 14.75 C 4.272 14.75 1.25 11.728 1.25 8 C 1.25 4.272 4.272 1.25 8 1.25 C 11.728 1.25 14.75 4.272 14.75 8 Z", cut: "M 10.75 8 C 10.75 11.728 9.519 14.75 8 14.75 C 6.481 14.75 5.25 11.728 5.25 8 C 5.25 4.272 6.481 1.25 8 1.25 C 9.519 1.25 10.75 4.272 10.75 8 Z M 1.25 8 L 14.75 8", line: ""),
+        .more: Drawing(body: "M 3.85 8 C 3.85 8.331 3.581 8.6 3.25 8.6 C 2.919 8.6 2.65 8.331 2.65 8 C 2.65 7.669 2.919 7.4 3.25 7.4 C 3.581 7.4 3.85 7.669 3.85 8 Z M 8.6 8 C 8.6 8.331 8.331 8.6 8 8.6 C 7.669 8.6 7.4 8.331 7.4 8 C 7.4 7.669 7.669 7.4 8 7.4 C 8.331 7.4 8.6 7.669 8.6 8 Z M 13.35 8 C 13.35 8.331 13.081 8.6 12.75 8.6 C 12.419 8.6 12.15 8.331 12.15 8 C 12.15 7.669 12.419 7.4 12.75 7.4 C 13.081 7.4 13.35 7.669 13.35 8 Z", cut: "", line: ""),
         .offline: Drawing(body: "", cut: "", line: "M 1.5 6.75 C 5.103 3.192 10.897 3.192 14.5 6.75 M 4.25 9.5 C 6.342 7.481 9.658 7.481 11.75 9.5 M 8 12.5 L 8 12.51 M 2.5 2.5 L 13.5 13.5"),
         .paste: Drawing(body: "M 6.25 1.25 L 9.75 1.25 C 10.302 1.25 10.75 1.698 10.75 2.25 L 10.75 3.25 C 10.75 3.802 10.302 4.25 9.75 4.25 L 6.25 4.25 C 5.698 4.25 5.25 3.802 5.25 3.25 L 5.25 2.25 C 5.25 1.698 5.698 1.25 6.25 1.25 Z", cut: "", line: "M 5.25 2.75 L 4.5 2.75 C 3.333 2.75 2.75 3.333 2.75 4.5 L 2.75 12.5 C 2.75 13.667 3.333 14.25 4.5 14.25 L 11.5 14.25 C 12.667 14.25 13.25 13.667 13.25 12.5 L 13.25 4.5 C 13.25 3.333 12.667 2.75 11.5 2.75 L 10.75 2.75"),
         .pencil: Drawing(body: "M 10.5 2.25 L 13.75 5.5 L 5.5 13.75 L 1.75 14.25 L 2.25 10.5 Z", cut: "", line: "M 8.75 4 L 12 7.25"),

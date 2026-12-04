@@ -131,7 +131,7 @@ function span(ms: number) {
 const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${span(ms)}）`;
 
 const scheduledPrompt = (job: Job, due: number, now: number, test = false) =>
-  `定时任务${test ? "试跑" : "到点了"}（${job.when}${test ? "" : late(now - due)}）：${jobText(job, due)}`;
+  `定时任务${test ? "手动运行" : "到点了"}（${job.when}${test ? "" : late(now - due)}）：${jobText(job, due)}`;
 
 // The first line with a given key owns its timing and pause state.
 function jobsByKey(jobs: readonly Job[]) {
@@ -367,8 +367,8 @@ export async function serve(location: Location) {
         agent.send(scheduledPrompt(job, due, now, test), origin);
       }
     } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
-      const text = jobText(job, due) + (test ? "（试跑）" : late(now - due));
-      notify("o-" + key, text, `（定时任务${test ? "试跑" : "到点"}：${job.when}）`);
+      const text = jobText(job, due) + (test ? "（手动运行）" : late(now - due));
+      notify("o-" + key, text, `（定时任务${test ? "手动运行" : "到点"}：${job.when}）`);
     }
   };
   const ran = (job: Job, due: number, now: number, test = false) => {
@@ -631,7 +631,7 @@ export async function serve(location: Location) {
         if (action === "run") {
           const job = (await workspace.schedule()).jobs.find(job => job.key === key);
           if (!job) throw new Error("这个定时任务已经不在了");
-          if (!feishu) throw new Error("飞书没开，试跑发不出去");
+          if (!feishu) throw new Error("飞书没开，发不出去");
           const now = Date.now();
           fire(job, now, now, true);
           store.save();

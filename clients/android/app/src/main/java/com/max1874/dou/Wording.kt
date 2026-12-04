@@ -107,17 +107,20 @@ val String.folder get() = substringBeforeLast('/', "")
 const val SCHEDULE_NOTE = "定时任务.md"
 
 
-/** One run in the job's history, e.g. "11 月 5 日 08:00 · 已发送", noting a test run or a late one. */
-val Schedule.Run.line: String
-    get() {
-        val late = ((at - due) / 60_000.0).roundToLong()
-        return "${at.dayTime()} · " + when {
-            test -> "试跑"
-            // Late from 5 minutes on, as the service and the other apps count it.
-            late >= 5 -> "已发送（晚了 $late 分钟）"
-            else -> "已发送"
-        }
-    }
+/** How one run went: "已发送", "已运行" or "手动运行", noting a late one. */
+fun Schedule.Run.outcome(sends: Boolean): String {
+    if (test) return "手动运行"
+    val late = ((at - due) / 60_000.0).roundToLong()
+    // Late from 5 minutes on, as the service and the other apps count it.
+    return (if (sends) "已发送" else "已运行") + if (late >= 5) "（晚了 $late 分钟）" else ""
+}
+
+/** The next day, without the hour the rule already says: "12 月 11 日 周五" under "每 100 天 00:00". */
+fun Long.nextDay(rule: String): String {
+    val full = dayWeekdayTime()
+    val clock = " " + Instant.ofEpochMilli(this).atZone(beijing).format(time)
+    return if (rule.endsWith(clock.trim()) && full.endsWith(clock)) full.removeSuffix(clock) else full
+}
 
 private fun formatter(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.CHINA)
 private val time = formatter("HH:mm")

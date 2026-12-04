@@ -135,8 +135,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var isInConversation: Bool { status == .running && !background }
     public var isActive: Bool { status == .running || status == .queued }
 
-    /// Whether this scheduled task was triggered as a manual test run.
-    public var isScheduledTest: Bool { entrance == .schedule && prompt.hasPrefix("定时任务试跑") }
+    /// Whether Max ran this scheduled task by hand; before 2026-12-04 such a run was called 试跑.
+    public var isScheduledTest: Bool { entrance == .schedule && (prompt.hasPrefix("定时任务手动运行") || prompt.hasPrefix("定时任务试跑")) }
 
     /// The scheduled instruction without its `"定时任务到点了（…）："` wrapper.
     public var scheduleInstruction: String {

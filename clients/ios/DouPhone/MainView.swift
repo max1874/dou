@@ -44,7 +44,7 @@ struct MainView: View {
                 case .search: Search()
                 case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
                 case .opened(.job(let id)):
-                    JobDetail(id).navigationTitle(conversation.schedule?.jobs.first { $0.id == id }?.title ?? "定时任务")
+                    JobDetail(id)
                 case .opened(.note(let reference)):
                     NoteView(reference).navigationTitle(reference.path.noteName)
                 }

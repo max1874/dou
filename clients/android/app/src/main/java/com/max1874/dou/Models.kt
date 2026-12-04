@@ -63,7 +63,8 @@ data class Item(
 
     /** A scheduled task's instruction, without its "定时任务到点了（…）：" wrapper. */
     val scheduleInstruction get() = if (entrance == Entrance.SCHEDULE) prompt.substringAfter('：').trim() else prompt
-    val isScheduledTest get() = entrance == Entrance.SCHEDULE && prompt.startsWith("定时任务试跑")
+    // Run by hand; before 2026-12-04 such a run was called 试跑.
+    val isScheduledTest get() = entrance == Entrance.SCHEDULE && (prompt.startsWith("定时任务手动运行") || prompt.startsWith("定时任务试跑"))
 
     /** The task Dou is working on in the conversation now; the composer can stop it or send it to the background. */
     val isInConversation get() = status == Status.RUNNING && !background

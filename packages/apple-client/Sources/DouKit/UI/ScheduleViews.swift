@@ -67,17 +67,19 @@ private struct JobRow: View {
     }
 }
 
-/// One scheduled job: on or off, what it does, when it comes, its latest runs, a trial run and deleting it. Its text and
-/// time are changed by asking Dou.
+/// One scheduled job, the same page whatever it does (Max, 2026-12-04: "都是定时任务，UI 不一样也不太好"), drawn after
+/// Orca's phone page: its name and when it comes next, then quiet wells for the switch and the time, the instruction a
+/// 做 job carries, and its last runs; 运行 is the one wide ink button at the foot, and the rest, deleting last, is
+/// under ⋯. Its text and time are changed by asking Dou.
 public struct JobDetail: View {
     @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
     private let id: Schedule.Job.ID
     @State private var error: String?
     @State private var confirmsDelete = false
-    /// A trial run in flight, then done: it lands in Feishu, not on this screen, so the button says it went.
-    @State private var trial: Trial?
-    private enum Trial { case running, sent }
+    /// A run in flight, then done: it lands in Feishu, not on this screen, so the button says it went.
+    @State private var run: Run?
+    private enum Run { case running, sent }
     /// What Max just switched to, shown at once until the schedule confirms it.
     @State private var paused: Bool?
     /// A switch on its way: the next one waits for it, so the last one Max made is the one that lands.
@@ -96,79 +98,183 @@ public struct JobDetail: View {
     private func detail(_ job: Schedule.Job, sends: Bool) -> some View {
         let isPaused = paused ?? job.paused
         return ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                // When it comes is what a job is known by; the switch sits beside it.
-                HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(job.shown.when).font(.title2.weight(.semibold))
-                        Text(isPaused ? "已暂停，不会到" : job.next.map { "下次 " + $0.scheduledDateAndTime } ?? "不会再到")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        Text(job.title).font(.title2.weight(.semibold)).foregroundStyle(isPaused ? .secondary : .primary)
+                        if let coming = Self.coming(job, isPaused) {
+                            Text(coming).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
                     Spacer(minLength: 0)
-                    Toggle(isPaused ? "已暂停" : "已启用", isOn: Binding(get: { !isPaused }, set: { on in
-                        guard !switching else { return }
-                        paused = !on
-                        switching = true
-                        Task {
-                            error = await actions.act(job, on ? .resume : .pause)
-                            if error != nil { paused = nil }
-                            switching = false
-                        }
-                    }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(Tokens.ok)
+                    #if os(macOS)
+                    menu(job, isPaused).buttonStyle(.plain).frame(width: 32, height: 32)
+                    #endif
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(job.sends ? "到点提醒你，发到飞书" : "到点交给 Dou 做，回答发到飞书").font(.subheadline).foregroundStyle(.secondary)
-                    Text(job.shown.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-                // Rules frame a record; a job that has not run has none to frame.
-                if job.runs.isEmpty {
-                    Text("还没跑过").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Part("执行记录") { ForEach(job.runs.reversed(), id: \.self) { Row($0.line).monospacedDigit() } }
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 22) {
-                        Button("在笔记里看") { actions.open(.note(NoteReference(path: scheduleNote, line: job.line))) }
-                        Button(trial == .sent ? "已试跑" : trial == .running ? "正在试跑…" : "试跑") {
-                            trial = .running
-                            Task {
-                                error = await actions.act(job, .run)
-                                trial = error == nil ? .sent : nil
-                                try? await Task.sleep(for: .seconds(3))
-                                trial = nil
-                            }
-                        }
-                        .disabled(!sends || trial != nil)
-                        Spacer(minLength: 0)
-                        Button("删除…", role: .destructive) { confirmsDelete = true }.foregroundStyle(Tokens.danger)
+                Well {
+                    WellRow("启用") {
+                        Toggle("启用", isOn: Binding(get: { !isPaused }, set: { setEnabled($0, job) }))
+                            .labelsHidden().toggleStyle(.switch).tint(Tokens.ok)
+                            #if os(macOS)
+                            .controlSize(.small)
+                            #endif
                     }
-                    .buttonStyle(.plain)
-                    .fontWeight(.medium)
-                    if let error { Label(error, icon: .error).font(.subheadline).foregroundStyle(Tokens.danger) }
+                    Divider().padding(.leading, 14)
+                    WellRow("时间") { Text(job.shown.when).foregroundStyle(.secondary) }
+                }
+                .padding(.top, 24)
+                if job.name != nil {
+                    Heading("要做的事")
+                    Well {
+                        Text(job.shown.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                if !job.runs.isEmpty {
+                    Heading("最近")
+                    Well {
+                        ForEach(Array(job.runs.reversed().prefix(3).enumerated()), id: \.offset) { index, run in
+                            if index > 0 { Divider().padding(.leading, 14) }
+                            WellRow(run.day) { Text(run.outcome(sends: job.sends)).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                if let error {
+                    Label(error, icon: .error).font(.subheadline).foregroundStyle(Tokens.danger).padding(.top, 16)
                 }
             }
-            .padding(20)
+            .monospacedDigit()
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
         }
-        .confirmationDialog("删除这个定时任务？", isPresented: $confirmsDelete) {
+        .safeAreaInset(edge: .bottom) {
+            Button(run == .sent ? "已运行" : run == .running ? "正在运行…" : "运行") {
+                run = .running
+                Task {
+                    error = await actions.act(job, .run)
+                    self.run = error == nil ? .sent : nil
+                    try? await Task.sleep(for: .seconds(3))
+                    self.run = nil
+                }
+            }
+            .buttonStyle(InkButtonStyle())
+            .disabled(!sends || run != nil)
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
+            #if os(iOS)
+            .background(.background)
+            #endif
+        }
+        #if os(iOS)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { menu(job, isPaused) } }
+        #endif
+        .confirmationDialog("删除「\(job.title)」？", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) { Task { error = await actions.act(job, .delete) } }
-        } message: {
-            Text("删掉「\(job.title)」后，到点不再执行。")
         }
         .onChange(of: job.paused) { paused = nil }
+    }
+
+    /// Everything else the page offers, deleting last.
+    private func menu(_ job: Schedule.Job, _ isPaused: Bool) -> some View {
+        Menu {
+            Button(isPaused ? "恢复" : "暂停") { setEnabled(isPaused, job) }
+            Button("在笔记里看") { actions.open(.note(NoteReference(path: scheduleNote, line: job.line))) }
+            Divider()
+            Button("删除…", role: .destructive) { confirmsDelete = true }
+        } label: {
+            Icon(.more, size: 20).contentShape(.rect)
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("更多")
+    }
+
+    private func setEnabled(_ on: Bool, _ job: Schedule.Job) {
+        guard !switching else { return }
+        paused = !on
+        switching = true
+        Task {
+            error = await actions.act(job, on ? .resume : .pause)
+            if error != nil { paused = nil }
+            switching = false
+        }
+    }
+
+    /// When it comes next, without the hour the rule already says ("下次 12 月 11 日 周五" under 每 100 天 00:00), and
+    /// nothing for a one-off job, whose 时间 is that day.
+    private static func coming(_ job: Schedule.Job, _ isPaused: Bool) -> String? {
+        if isPaused { return "已暂停" }
+        guard let next = job.next else { return "不会再到" }
+        let full = next.scheduledDateAndTime, clock = " " + next.clock
+        let day = job.shown.when.hasSuffix(next.clock) && full.hasSuffix(clock) ? String(full.dropLast(clock.count)) : full
+        return job.shown.when.replacing("\u{00a0}", with: " ").hasPrefix(day) ? nil : "下次 " + day
+    }
+}
+
+/// A quiet ground holding rows that belong together.
+private struct Well<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(wellFill, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// White on the Mac's grey inspector, a quiet grey on the phone's white page.
+#if os(macOS)
+private let wellFill = Tokens.field
+#else
+private let wellFill = Tokens.code
+#endif
+
+private struct WellRow<Value: View>: View {
+    let title: String
+    @ViewBuilder let value: Value
+
+    init(_ title: String, @ViewBuilder value: () -> Value) {
+        self.title = title
+        self.value = value()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+            Spacer(minLength: 0)
+            value
+        }
+        .frame(minHeight: 28)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+/// A well's name, above it.
+private struct Heading: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            .padding(.leading, 14).padding(.top, 24).padding(.bottom, 8)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 public extension Schedule.Run {
-    /// "11 月 5 日 08:00 · 已发送", with how late it ran when that was more than a few minutes.
-    var line: String {
+    /// "11 月 5 日 08:00".
+    var day: String {
+        let day = Calendar.current.dateComponents([.month, .day], from: at)
+        return "\(day.month!) 月 \(day.day!) 日 \(at.clock)"
+    }
+
+    /// "已发送", "已运行" or "手动运行", with how late it ran when that was more than a few minutes.
+    func outcome(sends: Bool) -> String {
+        if test == true { return "手动运行" }
         let minutes = (at.timeIntervalSince(due) / 60).rounded()
         let amount = minutes < 60 ? "\(Int(minutes)) 分钟" : minutes < 2880 ? "\(Int((minutes / 60).rounded())) 小时" : "\(Int((minutes / 1440).rounded())) 天"
-        let day = Calendar.current.dateComponents([.month, .day], from: at)
-        return "\(day.month!) 月 \(day.day!) 日 \(at.clock) · " + (test == true ? "试跑" : "已发送" + (minutes < 5 ? "" : "（晚了 \(amount)）"))
+        return (sends ? "已发送" : "已运行") + (minutes < 5 ? "" : "（晚了 \(amount)）")
     }
 }

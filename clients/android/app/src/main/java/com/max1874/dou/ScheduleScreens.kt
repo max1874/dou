@@ -1,22 +1,35 @@
 package com.max1874.dou
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -31,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +112,11 @@ private fun JobRow(job: Schedule.Job, time: String) {
     }
 }
 
-/** One scheduled job: on or off, what it does, when it comes, its latest runs, a trial run and deleting it. */
+/**
+ * One scheduled job, the same page whatever it does (Max, 2026-12-04: "都是定时任务，UI 不一样也不太好"): its name and
+ * when it comes next, then quiet wells for the switch and the time, the instruction a 做 job carries, and its last runs;
+ * 运行 is the one wide filled button at the foot, and the rest, deleting last, is under the overflow menu.
+ */
 @Composable
 fun JobDetail(key: String) {
     val conversation = LocalConversation.current
@@ -108,8 +126,9 @@ fun JobDetail(key: String) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var confirmsDelete by remember { mutableStateOf(false) }
-    // A trial run lands in Feishu, not on this screen, so the button says it went: null, "正在试跑", then "已试跑".
-    var trial by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    // A run lands in Feishu, not on this screen, so the button says it went: null, "正在运行…", then "已运行".
+    var run by remember { mutableStateOf<String?>(null) }
     // What Max just switched to, shown at once until the schedule confirms it.
     var paused by remember(job?.paused) { mutableStateOf<Boolean?>(null) }
     // A switch on its way: the next waits for it, so the last one Max made is the one that lands.
@@ -127,63 +146,88 @@ fun JobDetail(key: String) {
         then(error == null)
     }
 
-    Scaffold(topBar = { BackBar(job?.title ?: "定时任务", screens::back) }) { padding ->
+    fun setEnabled(job: Schedule.Job, on: Boolean) {
+        if (switching) return
+        paused = !on
+        switching = true
+        act(job, if (on) JobAction.RESUME else JobAction.PAUSE) {
+            if (!it) paused = null
+            switching = false
+        }
+    }
+
+    val isPaused = paused ?: job?.paused ?: false
+    Scaffold(
+        topBar = {
+            BackBar("", screens::back) {
+                if (job != null) Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem({ Text(if (isPaused) "恢复" else "暂停") }, onClick = { menu = false; setEnabled(job, isPaused) })
+                        DropdownMenuItem({ Text("在笔记里看") }, onClick = { menu = false; screens.open(Route.Note(NoteReference(SCHEDULE_NOTE, job.line))) })
+                        HorizontalDivider()
+                        DropdownMenuItem({ Text("删除…", color = Tokens.danger.color) }, onClick = { menu = false; confirmsDelete = true })
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            if (job != null) Button(
+                onClick = {
+                    run = "正在运行…"
+                    act(job, JobAction.RUN) { ok ->
+                        run = if (ok) "已运行" else null
+                        if (ok) scope.launch {
+                            delay(3000)
+                            run = null
+                        }
+                    }
+                },
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp).height(50.dp),
+                enabled = schedule.sends && run == null,
+            ) { Text(run ?: "运行", fontWeight = FontWeight.SemiBold) }
+        },
+    ) { padding ->
         if (job == null) {
             Unavailable("这个定时任务已经没有了", icon = painterResource(R.drawable.ic_schedule), modifier = Modifier.padding(padding))
             return@Scaffold
         }
-        val sends = schedule.sends
-        val isPaused = paused ?: job.paused
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isPaused) "已暂停" else "已启用", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(!isPaused, onCheckedChange = { on ->
-                    if (switching) return@Switch
-                    paused = !on
-                    switching = true
-                    act(job, if (on) JobAction.RESUME else JobAction.PAUSE) {
-                        if (!it) paused = null
-                        switching = false
+        val secondaryInk = secondary
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text(job.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = if (isPaused) secondaryInk else Color.Unspecified)
+            // Nothing for a one-off job, whose 时间 is that day.
+            val coming = if (isPaused) "已暂停" else job.next?.nextDay(job.shown.time)
+                ?.takeUnless { job.shown.time.replace('\u00a0', ' ').startsWith(it) }?.let { "下次 $it" } ?: if (job.next == null) "不会再到" else null
+            coming?.let {
+                Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR), color = secondaryInk)
+            }
+            Well(Modifier.padding(top = 24.dp)) {
+                WellRow("启用") { Switch(!isPaused, onCheckedChange = { setEnabled(job, it) }) }
+                HorizontalDivider(Modifier.padding(start = 14.dp))
+                WellRow("时间") { Text(job.shown.time, color = secondaryInk, style = tabular) }
+            }
+            if (job.name != null) {
+                WellHeading("要做的事")
+                Well { SelectionContainer { Text(job.shown.text, Modifier.fillMaxWidth().padding(14.dp)) } }
+            }
+            if (job.runs.isNotEmpty()) {
+                WellHeading("最近")
+                Well {
+                    job.runs.asReversed().take(3).forEachIndexed { index, run ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(start = 14.dp))
+                        WellRow(run.at.dayTime()) { Text(run.outcome(job.sends), color = secondaryInk) }
                     }
-                })
-            }
-            error?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = Tokens.danger.color) }
-            Section(if (job.sends) "到点提醒你（发到飞书）" else "到点交给 Dou 做（回答发到飞书）") {
-                job.name?.let { Text(it, fontWeight = FontWeight.Medium) }
-                SelectionContainer { Text(job.shown.text) }
-            }
-            Section("什么时候") {
-                Row {
-                    Text(job.shown.time, Modifier.weight(1f))
-                    Text(if (isPaused) "已暂停，不会到" else job.next?.let { "下次 " + it.dayWeekdayTime() } ?: "不会再到", color = secondary)
                 }
             }
-            Section("执行记录") {
-                if (job.runs.isEmpty()) Text("还没跑过", color = secondary)
-                for (run in job.runs.asReversed()) Text(run.line, style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = TABULAR))
-            }
-            Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) {
-                TextButton(onClick = { screens.open(Route.Note(NoteReference(SCHEDULE_NOTE, job.line))) }) { Text("在笔记里看 · 第 ${job.line} 行") }
-                Row {
-                    TextButton(enabled = sends && trial == null, onClick = {
-                        trial = "正在试跑"
-                        act(job, JobAction.RUN) { ok ->
-                            trial = if (ok) "已试跑" else null
-                            if (ok) scope.launch {
-                                delay(3000)
-                                trial = null
-                            }
-                        }
-                    }) { Text(trial ?: "试跑") }
-                    TextButton(onClick = { confirmsDelete = true }) { Text("删除…", color = Tokens.danger.color) }
-                }
-            }
+            error?.let { Text(it, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = Tokens.danger.color) }
         }
         if (confirmsDelete) {
             AlertDialog(
                 onDismissRequest = { confirmsDelete = false },
-                title = { Text("删除这个定时任务？") },
-                text = { Text("删掉「${job.title}」后，到点不再执行。") },
+                title = { Text("删除「${job.title}」？") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmsDelete = false
@@ -196,8 +240,24 @@ fun JobDetail(key: String) {
     }
 }
 
+private val tabular @Composable get() = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = TABULAR)
+
+/** A quiet ground holding rows that belong together. */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Header(title)
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+private fun Well(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().background(Tokens.code.color, RoundedCornerShape(16.dp)), content = content)
+}
+
+@Composable
+private fun WellRow(title: String, value: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = tabular)
+        value()
+    }
+}
+
+/** A well's name, above it. */
+@Composable
+private fun WellHeading(title: String) {
+    Text(title, Modifier.padding(start = 14.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = secondary)
 }

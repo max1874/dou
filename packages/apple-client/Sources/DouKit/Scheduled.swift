@@ -36,7 +36,7 @@ public struct Scheduled: Sendable {
         name = job?.name ?? (item.kind == .notice ? "定时提醒" : "定时任务")
         // A one-off job's date is the time line's above it; only a repeating one says when it comes round.
         let rule = (job?.shown.when ?? when).flatMap { $0.contains("每") ? $0 : nil }
-        let extra = [rule, item.isScheduledTest ? "试跑" : late].compactMap { $0 }
+        let extra = [rule, item.isScheduledTest ? "手动运行" : late].compactMap { $0 }
         caption = job?.name != nil || !extra.isEmpty ? ([name] + extra).joined(separator: " · ") : nil
         self.text = text
     }
