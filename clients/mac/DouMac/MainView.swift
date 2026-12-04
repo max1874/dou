@@ -28,6 +28,7 @@ struct MainView: View {
             .overlay(alignment: .top) {
                 if !state.isEmpty {
                     Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .help(offline)
                         .padding(.horizontal, 12).frame(height: 26)
                         .background(Tokens.bubble, in: .capsule)
                         .padding(.top, 6)
@@ -71,10 +72,16 @@ struct MainView: View {
         }
     }
 
+    /// Why Dou cannot be reached, kept off the page and given to the pointer.
+    private var offline: String {
+        if case .offline(let reason) = model.conversation.connection { return reason }
+        return ""
+    }
+
     private var state: String {
         switch model.conversation.connection {
         case .connecting: return "正在连接…"
-        case .offline(let reason): return "连不上：" + reason
+        case .offline: return "连不上"
         case .unpaired: return "配对失效了"
         case .online:
             let background = model.conversation.items.count { $0.background && $0.isActive }
@@ -199,8 +206,6 @@ private struct SearchPage: View {
             .padding(.horizontal, 20)
             .padding(.top, 10)
             if query.isEmpty {
-                Text("搜你和 Dou 说过的每一句话。").font(.callout).foregroundStyle(.secondary)
-                    .frame(maxWidth: Tokens.column, alignment: .leading).padding(.horizontal, 20).padding(.top, 18)
                 Spacer(minLength: 0)
             } else {
                 SearchResults(query: query)

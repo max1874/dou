@@ -120,9 +120,10 @@ fun SearchScreen(initial: String) {
     ) { padding ->
         val inner = Modifier.padding(padding).consumeWindowInsets(padding).imePadding()
         when {
-            query.isEmpty() -> Unavailable("搜索说过的话", "你说的、Dou 回的，还有他改过的笔记。", rememberVectorPainter(Icons.Outlined.Search), inner)
+            // Empty until something is typed: the field above already says what this page is.
+            query.isEmpty() -> Box(inner.fillMaxSize())
             error != null -> Unavailable("没能搜索", error, painterResource(R.drawable.ic_error), inner)
-            items.isEmpty() -> if (loading) Unavailable(null, modifier = inner) else Unavailable("没有“$query”的结果", "请检查拼写或尝试新的搜索。", rememberVectorPainter(Icons.Outlined.Search), inner)
+            items.isEmpty() -> if (loading) Unavailable(null, modifier = inner) else Unavailable("没有“$query”的结果", icon = rememberVectorPainter(Icons.Outlined.Search), modifier = inner)
             else -> LazyColumn(
                 inner.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),

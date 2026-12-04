@@ -43,7 +43,7 @@ public struct SearchResults: View {
             if let error {
                 ContentUnavailableView { Label("没能搜索", icon: .search, size: 44) } description: { Text(error) }
             } else if items.isEmpty {
-                if loading { ProgressView().controlSize(.small) } else { ContentUnavailableView { Label("没有找到「\(query)」", icon: .search, size: 44) } description: { Text("换个说法再搜。") } }
+                if loading { ProgressView().controlSize(.small) } else { ContentUnavailableView { Label("没有找到「\(query)」", icon: .search, size: 44) } }
             }
         }
         // Typing waits a moment before asking, and each new query drops the one before.

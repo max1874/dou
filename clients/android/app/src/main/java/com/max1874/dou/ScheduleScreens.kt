@@ -52,7 +52,7 @@ fun ScheduleList() {
     val screens = LocalScreens.current
     Scaffold(topBar = { BackBar("定时任务", screens::back) }) { padding ->
         if (schedule == null || schedule.jobs.isEmpty()) {
-            Unavailable("还没有定时任务", "跟 Dou 说一声，比如「每天早上八点提醒我喝水」。", painterResource(R.drawable.ic_schedule), Modifier.padding(padding))
+            Unavailable("还没有定时任务", icon = painterResource(R.drawable.ic_schedule), modifier = Modifier.padding(padding))
             return@Scaffold
         }
         LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding) {
@@ -178,10 +178,6 @@ fun JobDetail(key: String) {
                     TextButton(onClick = { confirmsDelete = true }) { Text("删除…", color = Tokens.danger.color) }
                 }
             }
-            Text(
-                "内容和时间跟 Dou 说一声就能改。" + if (sends) "" else "定时提醒经飞书发出，主 Mac 上的 Dou 连上飞书就能发和试跑。",
-                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = secondary,
-            )
         }
         if (confirmsDelete) {
             AlertDialog(
