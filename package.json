@@ -1,5 +1,5 @@
 {
-  "name": "dou-agent",
+  "name": "dou",
   "private": true,
   "type": "module",
   "engines": {
