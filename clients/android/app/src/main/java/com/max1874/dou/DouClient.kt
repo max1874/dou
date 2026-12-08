@@ -94,6 +94,9 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
 
     suspend fun stop(task: Int) = transport.call("POST", "/v1/tasks/$task/stop").getBoolean("ok")
 
+    /** False when the task no longer waits for an answer. */
+    suspend fun answer(task: Int, text: String) = transport.call("POST", "/v1/tasks/$task/answer", JSONObject().put("text", text)).getBoolean("ok")
+
     suspend fun retry(task: Int) = transport.call("POST", "/v1/tasks/$task/retry").getInt("task")
 
     /** Reverts the task's commit with a new one. */

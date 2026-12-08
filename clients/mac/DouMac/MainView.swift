@@ -23,8 +23,7 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Said over whatever page is open, and only when there is something to say: Dou cannot be reached, or he is
-            // busy elsewhere.
+            // Said over whatever page is open, and only when there is something to say: Dou cannot be reached.
             .overlay(alignment: .top) {
                 if !state.isEmpty {
                     Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -83,9 +82,8 @@ struct MainView: View {
         case .connecting: return "正在连接…"
         case .offline: return "连不上"
         case .unpaired: return "配对失效了"
-        case .online:
-            let background = model.conversation.items.count { $0.background && $0.isActive }
-            return background > 0 ? "后台在做 \(background) 件事" : ""
+        // Each task in the background says how it stands under its own message.
+        case .online: return ""
         }
     }
 
@@ -94,6 +92,7 @@ struct MainView: View {
         actions.open = { [model] in model.open($0) }
         actions.viewPhoto = { [model] in model.viewing = $0 }
         actions.retry = { [model] in await model.retry($0) }
+        actions.answer = { [model] in await model.answer($0, $1) }
         actions.undo = { [model] in await model.undo($0) }
         actions.act = { [model] in await model.act(on: $0, $1) }
         return actions
@@ -244,6 +243,7 @@ private struct Inspector: View {
                 case .schedule, nil: ScheduleList()
                 case .job(let id): JobDetail(id)
                 case .note(let reference): NoteView(reference).id(model.inspection)
+                case .thread(let id): ThreadView(id)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -255,6 +255,7 @@ private struct Inspector: View {
         switch opened {
         case .schedule, nil: "定时任务"
         case .job: ""
+        case .thread: "话题"
         case .note(let reference): reference.path.noteName
         }
     }

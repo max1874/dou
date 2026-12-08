@@ -216,6 +216,14 @@ public struct DouClient: Sendable {
 
     public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
 
+    /// False when the task no longer waits for an answer.
+    public func answer(task: Int, _ text: String) async throws -> Bool {
+        struct Answer: Encodable, Sendable { var text: String }
+        struct Done: Decodable { var ok: Bool }
+        let done: Done = try await call("POST", "/v1/tasks/\(task)/answer", body: Answer(text: text))
+        return done.ok
+    }
+
     public func retry(task: Int) async throws -> Int {
         struct Retried: Decodable { var task: Int }
         let result: Retried = try await call("POST", "/v1/tasks/\(task)/retry")

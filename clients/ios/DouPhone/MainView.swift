@@ -47,6 +47,8 @@ struct MainView: View {
                     JobDetail(id)
                 case .opened(.note(let reference)):
                     NoteView(reference).navigationTitle(reference.path.noteName)
+                case .opened(.thread(let id)):
+                    ThreadView(id).navigationTitle("话题")
                 }
             }
         }
@@ -86,6 +88,7 @@ struct MainView: View {
         actions.open = { path.append(.opened($0)) }
         actions.viewPhoto = { viewing = $0 }
         actions.retry = { item in await attempt { try await conversation.retry(item) } }
+        actions.answer = { item, text in await attempt { try await conversation.answer(item, text) } }
         actions.undo = { item in await attempt { try await conversation.undo(item) } }
         actions.act = { job, action in
             do {
@@ -116,7 +119,7 @@ struct MainView: View {
 
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `account`, `typed` (the address sheet), `scan` (the scanner) or `photo` (the last picture, opened).
+    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `account`, `typed` (the address sheet), `scan` (the scanner) or `photo` (the last picture, opened).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
@@ -124,6 +127,8 @@ struct MainView: View {
             path = [.opened(.note(NoteReference(path: String(match.1), line: Int(match.2))))]
         } else if show.hasPrefix("job:"), let job = conversation.schedule?.jobs.first(where: { $0.text.contains(show.dropFirst(4)) }) {
             path = [.opened(.schedule), .opened(.job(job.id))]
+        } else if show.hasPrefix("thread:"), let id = Int(show.dropFirst(7)) {
+            path = [.opened(.thread(id))]
         } else if show.hasPrefix("search") {
             path = [.search]
         } else if show == "schedule" {

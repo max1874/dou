@@ -57,10 +57,14 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var retryable: Bool
     /// How long the last attempt took, in milliseconds.
     public var took: Double?
+    /// When it ended; older tasks have only how long their last attempt took.
+    public var endedAt: Date?
     /// Image filenames stored on the service; quoted images lead the array (docs/apps.md).
     public var images: [String] = []
     /// The files sent with the message.
     public var files: [SentFile] = []
+    /// What Dou and Max said about it while it ran in the background.
+    public var thread: [ThreadEntry] = []
 
     /// What Max said, which the bubble shows beside the pictures and files themselves.
     public var words: String { caption ?? prompt }
@@ -72,7 +76,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, failure, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, images, files
+        case id, task, kind, entrance, topic, at, prompt, status, text, failure, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, endedAt, images, files, thread
         case caption = "words"
     }
 
@@ -102,8 +106,25 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
         failure = try c.decodeIfPresent(String.self, forKey: .failure)
         took = try c.decodeIfPresent(Double.self, forKey: .took)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
         files = try c.decodeIfPresent([SentFile].self, forKey: .files) ?? []
+        thread = try c.decodeIfPresent([ThreadEntry].self, forKey: .thread) ?? []
+    }
+
+    /// Gone to the background: from here on it is a thread, and what it says comes later in the conversation.
+    public var threaded: Bool { background && task != nil }
+
+    /// The question Dou is waiting on Max to answer, if he is.
+    public var asking: ThreadEntry? {
+        guard status == .running, let last = thread.last, last.from == .dou else { return nil }
+        return last
+    }
+
+    /// When a background task ended, so its outcome takes its place in the conversation then.
+    public var ended: Date? {
+        guard background, !isActive else { return nil }
+        return endedAt ?? at.addingTimeInterval((took ?? 0) / 1000)
     }
 
     /// The notes to list under an answer: a schedule change is already told by its events.
@@ -148,6 +169,17 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// One thing said about a background task: Dou asking, Max answering, in its thread or in the conversation.
+public struct ThreadEntry: Codable, Hashable, Sendable {
+    public enum Speaker: String, Codable, Sendable { case dou, max }
+
+    public var at: Date
+    public var from: Speaker
+    public var text: String
+    /// How many of the task's steps came before it.
+    public var after: Int
+}
+
 public struct Step: Codable, Hashable, Sendable {
     public var name: String
     public var subject: String
@@ -177,6 +209,7 @@ public struct Step: Codable, Hashable, Sendable {
         case "exec": "terminal"
         case "delegate": "arrow.triangle.branch"
         case "stop": "stop.circle"
+        case "answer": "arrowshape.turn.up.right"
         default: name.hasPrefix("mail.") ? "envelope" : "sparkles"
         }
     }
@@ -190,7 +223,7 @@ public struct Step: Codable, Hashable, Sendable {
 
     private static let verbs = [
         "read": "读", "locate": "找笔记", "find": "找笔记", "grep": "搜笔记", "cite": "引用", "write": "写", "edit": "改",
-        "recall": "回想", "skill": "技能", "exec": "运行", "delegate": "委派", "stop": "停止",
+        "recall": "回想", "skill": "技能", "exec": "运行", "delegate": "委派", "stop": "停止", "answer": "转告",
         "搜索": "搜网页", "打开": "看网页", "查找": "在网页里找",
     ]
     private static let mailVerbs = [

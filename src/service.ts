@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, ended, entrance, isSilentScheduled } from "./agent.ts";
+import { Agent, asking, ended, entrance, isSilentScheduled } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -78,12 +78,12 @@ const onlyAttachments = /^(?:（发了[^）\n]*）\n?)+$/u;
 const taskFields = (task: Task | SavedTurn["task"]) => ({
   task: task.id, prompt: task.prompt, words: task.words ?? (onlyAttachments.test(task.prompt) ? "" : undefined), status: task.status, text: "result" in task ? task.result : task.text,
   verbatim: Boolean(task.presented), citations: task.citations, changes: task.changes, commit: displayCommit(task.commit),
-  background: task.background, undoable: Boolean(changeRevision(task)), images: task.images ?? [], quote: task.quote ?? null,
+  background: task.background, thread: task.thread ?? [], undoable: Boolean(changeRevision(task)), images: task.images ?? [], quote: task.quote ?? null,
   files: appFiles(task.files), links: task.links ?? [], failure: task.failure ?? null,
 });
 const item = (task: Task) => ({
   ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,
-  steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, took: task.took ?? null, retryable: retryable(task),
+  steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, took: task.took ?? null, endedAt: task.endedAt ?? null, retryable: retryable(task),
 });
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
   ...blank, id: key, kind: "notice", at, text, entrance, topic: topic ?? null,
@@ -180,6 +180,15 @@ export async function serve(location: Location) {
       if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
+    // A question reaches Max on Feishu wherever the task was asked, until the apps can notify him themselves.
+    asked: (task, question) => {
+      // Dou is not typing while it waits.
+      if (entrance(task) === "feishu") feishu?.done(task.origin!);
+      if (feishuOff) return;
+      store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${question}` });
+      store.save();
+      flush();
+    },
     changed: task => {
       if (isSilentScheduled(task)) apps?.publish("remove", { id: "t" + task.id });
       else if (!isHiddenFromApps(task)) apps?.publish("item", item(task));
@@ -274,7 +283,8 @@ export async function serve(location: Location) {
   // no commit will take it, it reaches no other device and it cannot be undone. From 2026-11-23 to 11-26 three files sat like
   // that while each reply called them recorded, and only Max reading the chat found it. Each file is reported once.
   const check = async () => {
-    const quiet = () => !closing && agent.list().every(ended);
+    // A task waiting for Max's answer holds no changes.
+    const quiet = () => !closing && agent.list().every(task => ended(task) || asking(task));
     if (!quiet()) return;
     try {
       const paths = await workspace.stranded();
@@ -531,6 +541,7 @@ export async function serve(location: Location) {
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),
+      answer: async (id, text) => ({ ok: await agent.answer(id, text) }),
       retry: id => {
         const task = agent.list().find(task => task.id === id);
         if (!task || !retryable(task)) throw new Error("这件事不能重试。");

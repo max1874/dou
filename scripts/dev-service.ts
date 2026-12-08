@@ -29,6 +29,10 @@ const files: Record<string, string> = {
     // Rules written with a date, some with a placeholder: the apps show them in words, filled in.
     "- 2024-03-16 起每 100 天 00:00 · 发：💕 在一起已经 {天数} 天\n- 2024-03-16 起每年 09:00 · 发：在一起 {周年} 周年\n" +
     "- 2027-06-27 前 30、7、1 天 09:00 · 发：doudou.website 还有 {剩余天数} 天到期\n- 2027-01-08 08:10 · 发：交物业费\n",
+  "Money/信用卡/2026-11.md": "# 招行信用卡 2026 年 11 月\n\n| 日期 | 商户 | 金额 |\n| --- | --- | --- |\n| 11-03 | Apple iCloud+ | 68.00 |\n" +
+    "| 11-03 | Apple | 68.00 |\n| 11-08 | 滴滴出行 | 32.50 |\n| 11-21 | 京东 | 1,299.00 |\n",
+  "Insurance/保单.md": "# 保单\n\n- 重疾险 · 平安 · 每年 3 月 12 日续费 · 6,820 元\n- 医疗险 · 众安 · 每年 7 月 1 日续费 · 368 元\n" +
+    "- 车险 · 人保 · 每年 9 月 26 日续费 · 4,150 元\n",
 };
 for (const [path, text] of Object.entries(files)) {
   mkdirSync(dirname(join(workspace, path)), { recursive: true });
@@ -74,6 +78,25 @@ const tasks = [
     links: [{ url: "https://www.metacritic.com/game/grand-theft-auto-vi/", title: "Grand Theft Auto VI Reviews - Metacritic" },
       { url: "https://www.aa.com.tr/en/life/gta-vi", title: "GTA VI ties Metacritic record" }] }),
 ];
+// DOU_DEV_THREAD=1: two tasks that went to the background and asked Max something, one answered in the conversation and done,
+// one waiting on him.
+if (process.env.DOU_DEV_THREAD) tasks.push(
+  task(11, 50 * 60_000, "app", "整理一下今年的保险，列个续费时间表", "三份保单，按续费日排：\n\n| 续费日 | 保单 | 金额 |\n| --- | --- | --- |\n" +
+    "| 3 月 12 日 | 重疾险 · 平安 | 6,820 元 |\n| 7 月 1 日 | 医疗险 · 众安 | 368 元 |\n| 9 月 26 日 | 车险 · 人保 | 4,150 元 |\n\n" +
+    "一年合计 11,338 元。三个日子都加进了定时任务，各提前一周提醒你。", {
+    background: true, took: 14 * 60_000, steps: [{ name: "locate", subject: "保险" }, { name: "read", subject: "Insurance/保单.md" },
+      { name: "edit", subject: "定时任务.md" }],
+    citations: [{ path: "Insurance/保单.md", line: 3, quote: "重疾险 · 平安 · 每年 3 月 12 日续费 · 6,820 元" }],
+    changes: ["定时任务.md"], commit: "已提交 7c1e0b2", events: ["已加定时任务 · 每年 3 月 5 日、6 月 24 日、9 月 19 日 09:00 · 保险续费"],
+    thread: [
+      { at: now - 46 * 60_000, from: "dou", text: "车险的保单只找到 2025 年的那份。今年续保了吗？续了的话还是人保？", after: 2 },
+      { at: now - 44 * 60_000, from: "max", text: "续了，还是人保", after: 2 },
+    ] }),
+  task(10, 44 * 60_000, "app", "续了，还是人保", "好，我接着排。", { steps: [{ name: "answer", subject: "整理一下今年的保险，列个续费时间表" }] }),
+  task(12, 6 * 60_000, "app", "把 11 月的信用卡账单对一下，看看有没有重复扣款", "", {
+    status: "进行中", background: true, steps: [{ name: "grep", subject: "Apple" }, { name: "read", subject: "Money/信用卡/2026-11.md" }],
+    thread: [{ at: now - 2 * 60_000, from: "dou", text: "11 月 3 日有两笔 Apple 的 68 元：一笔是 iCloud+，另一笔对不上。你还有别的 Apple ID 在付钱吗？", after: 2 }] }),
+);
 // DOU_DEV_EMPTY=1: a Dou nobody has spoken to yet.
 if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
@@ -88,7 +111,7 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: 7, tasks, schedule, outbox: [],
+  version: 1, workspace: real, afterID: 0, nextID: 13, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
   notices: process.env.DOU_DEV_EMPTY ? [] : [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
@@ -115,6 +138,25 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
     return { text: [`这条带了 ${here.length} 张图（${here.join("、")}），`, `对话里一共看得到 ${messages.flatMap(message => pictures(message.content)).length} 张。`] };
   }
   const step = messages.slice(messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "assistant").length;
+  // A task of DOU_DEV_THREAD: it looks, asks Max (once in the background), and answers once he has.
+  // The message itself, without the list of background work that rides ahead of it.
+  const said = user.replace(/^（Still running in the background[^\n]*\n/u, "");
+  if (said.includes("账单对一下")) {
+    if (step === 0) return { calls: [call("grep", { phrase: "Apple" })] };
+    if (step === 1) return { calls: [call("read", { path: "Money/信用卡/2026-11.md" })] };
+    if (!user.includes("The user: ")) {
+      // A minute of thought first, so a new message of this has gone to the background when it asks.
+      if (step === 2) return { text: Array.from({ length: said.includes("12 月") ? 50 : 0 }, () => ""), pause: 1000, calls: [call("exec", { command: "dou-tool ask \"11 月 3 日有两笔 Apple 的 68 元：一笔是 iCloud+，另一笔对不上。你还有别的 Apple ID 在付钱吗？\"", purpose: "问你" })] };
+      return { text: ["我问你一下。"] };
+    }
+    return { text: ["对上了：", "另一笔是你美区 Apple ID 的 Apple Music，", "11 月没有重复扣款。"], pause: 300 };
+  }
+  // A message that answers what a background task asks is passed on to it.
+  const waiting = /"id":(\d+),[^}]*"asking":/u.exec(user);
+  if (waiting && !user.includes("慢")) {
+    if (step === 0) return { calls: [call("exec", { command: `dou-tool answer ${waiting[1]}`, purpose: "转给那件事" })] };
+    return { text: ["好，我接着对。"] };
+  }
   if (user.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };

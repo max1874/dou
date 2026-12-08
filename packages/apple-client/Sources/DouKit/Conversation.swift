@@ -282,6 +282,12 @@ public final class Conversation {
         _ = try await client.stop(task: task)
     }
 
+    public func answer(_ item: Item, _ text: String) async throws {
+        guard let task = item.task else { return }
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        guard try await client.answer(task: task, text) else { throw DouError(message: "这件事已经不在等你回答了。") }
+    }
+
     public func retry(_ item: Item) async throws {
         guard let task = item.task else { return }
         guard let client else { throw DouError(message: "还没连上 Dou。") }

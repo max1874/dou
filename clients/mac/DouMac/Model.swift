@@ -249,6 +249,11 @@ final class Model {
         catch { fail(error); return false }
     }
 
+    func answer(_ item: Item, _ text: String) async -> Bool {
+        do { try await conversation.answer(item, text); return true }
+        catch { fail(error); return false }
+    }
+
     func undo(_ item: Item) async {
         do { try await conversation.undo(item) } catch { fail(error) }
     }

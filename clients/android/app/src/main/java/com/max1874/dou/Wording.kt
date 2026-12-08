@@ -28,6 +28,7 @@ private val verbs = mapOf(
     "exec" to "运行",
     "delegate" to "委派",
     "stop" to "停止",
+    "answer" to "转告",
     "搜索" to "搜网页",
     "打开" to "看网页",
     "查找" to "在网页里找",

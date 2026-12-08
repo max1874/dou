@@ -38,6 +38,7 @@ sealed interface Route {
     data class Job(val key: String) : Route
     data class Note(val reference: NoteReference) : Route
     data class Search(val text: String = "") : Route
+    data class Thread(val task: Int) : Route
     data object Account : Route
 }
 
@@ -100,7 +101,7 @@ class Screens : ViewModel() {
 
     /**
      * Debug builds: reaches the screen `--es show` names once the conversation has loaded, so it can be photographed
-     * without anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>` or `account`.
+     * without anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>` or `account`.
      */
     fun rehearse(show: String, conversation: Conversation) = viewModelScope.launch {
         if (show != "account") snapshotFlow { conversation.items.isNotEmpty() && conversation.schedule != null }.first { it }
@@ -110,6 +111,7 @@ class Screens : ViewModel() {
             note != null -> listOf(Route.Note(NoteReference(note.groupValues[1], note.groupValues[2].toInt())))
             job != null -> listOf(Route.Schedule, Route.Job(job.key))
             show.startsWith("search") -> listOf(Route.Search(show.substringAfter(':', "")))
+            show.startsWith("thread:") -> listOf(Route.Thread(show.removePrefix("thread:").toInt()))
             show == "schedule" -> listOf(Route.Schedule)
             show == "account" -> listOf(Route.Account)
             else -> emptyList()
@@ -144,6 +146,7 @@ fun DouApp(conversation: Conversation, screens: Screens, dark: Boolean? = null) 
                         entry<Route.Job> { JobDetail(it.key) }
                         entry<Route.Note> { key(conversation.account) { NoteView(it.reference) } }
                         entry<Route.Search> { SearchScreen(it.text) }
+                        entry<Route.Thread> { ThreadScreen(it.task) }
                         entry<Route.Account> { ConnectScreen() }
                     },
                 )

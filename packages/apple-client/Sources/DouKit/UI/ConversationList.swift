@@ -40,34 +40,51 @@ public struct ConversationList<Composer: View>: View {
     }
 
     private enum Row: Identifiable {
-        case item(Item), line(LocalLine)
+        case item(Item), later(Item, ThreadEntry?), line(LocalLine)
 
         var id: String {
             switch self {
             case .item(let item): item.id
+            case .later(let item, let entry): item.id + "-" + (entry.map { String($0.at.timeIntervalSince1970) } ?? "end")
             case .line(let line): line.id.uuidString
             }
         }
         var at: Date {
             switch self {
             case .item(let item): item.at
+            case .later(let item, let entry): entry?.at ?? item.ended ?? item.at
             case .line(let line): line.at
             }
         }
+        var task: Int? {
+            switch self {
+            case .item(let item), .later(let item, _): item.task
+            case .line: nil
+            }
+        }
         var entrance: Item.Entrance {
-            if case .item(let item) = self { item.entrance } else { .app }
+            switch self {
+            case .item(let item), .later(let item, _): item.entrance
+            case .line: .app
+            }
         }
     }
 
     private var rows: [Row] {
         var lines = lines[...]
         var rows: [Row] = []
-        for item in conversation.items {
-            while let line = lines.first, line.at < item.at {
+        // What a background task asks and how it ends stand where they were said, among everything else. Max's answers are his
+        // own messages here, or were said in its thread.
+        let said = conversation.items.flatMap { item -> [Row] in
+            guard item.threaded else { return [.item(item)] }
+            return [.item(item)] + item.thread.filter { $0.from == .dou }.map { .later(item, $0) } + (item.ended == nil ? [] : [.later(item, nil)])
+        }
+        for row in said.sorted(by: { $0.at < $1.at }) {
+            while let line = lines.first, line.at < row.at {
                 rows.append(.line(line))
                 lines.removeFirst()
             }
-            rows.append(.item(item))
+            rows.append(row)
         }
         return rows + lines.map(Row.line)
     }
@@ -83,6 +100,8 @@ public struct ConversationList<Composer: View>: View {
                     }
                     switch row {
                     case .item(let item): ItemView(item: item)
+                    // Under its own card or its last line, a task's words need not be quoted again.
+                    case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
                     case .line(let line): Failure(line: line) { dismiss(line) }
                     }
                 }
@@ -129,6 +148,21 @@ public struct ConversationList<Composer: View>: View {
                 Task { await conversation.loadOlder(in: everywhere) }
             }
         }
+        #if DEBUG
+        // `DOU_CAPTURE_SCROLL=<text>`: rest on the first message that contains it, for a capture.
+        .task {
+            guard let text = ProcessInfo.processInfo.environment["DOU_CAPTURE_SCROLL"] else { return }
+            while true {
+                if let row = self.rows.first(where: { if case .item(let item) = $0 { item.words.contains(text) } else { false } }) {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    following = false
+                    position.scrollTo(id: row.id, anchor: .top)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        #endif
         .overlay {
             if rows.isEmpty {
                 if conversation.connection == .online {

@@ -5,6 +5,8 @@ public enum Opened: Hashable, Sendable {
     case schedule
     case job(Schedule.Job.ID)
     case note(NoteReference)
+    /// A background task's thread, by its task number.
+    case thread(Int)
 }
 
 /// A note, whole, as it reads rather than as it is typed, scrolled to the line an answer drew on, which carries the same

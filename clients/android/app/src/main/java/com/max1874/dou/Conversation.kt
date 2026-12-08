@@ -267,6 +267,11 @@ class Conversation(private val accounts: AccountStore, private val cache: File) 
         (client ?: throw DouError("还没连上 Dou。")).stop(task)
     }
 
+    suspend fun answer(item: Item, text: String) {
+        val task = item.task ?: return
+        if (!(client ?: throw DouError("还没连上 Dou。")).answer(task, text)) throw DouError("这件事已经不在等你回答了。")
+    }
+
     suspend fun retry(item: Item) {
         val task = item.task ?: return
         sent = (client ?: throw DouError("还没连上 Dou。")).retry(task)

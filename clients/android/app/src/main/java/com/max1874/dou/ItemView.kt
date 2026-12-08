@@ -92,7 +92,8 @@ fun ItemView(item: Item) {
         )
         else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Prompt(item)
-            Answer(item)
+            // Gone to the background: its answer is said later, where and when it comes.
+            if (!item.threaded) Answer(item)
         }
     }
 }
@@ -167,7 +168,9 @@ private fun Prompt(item: Item) {
                 for (file in item.files) FileChip(file.name, file.size.sizeText)
             }
         }
-        if (item.words.isNotEmpty()) {
+        if (item.threaded) {
+            ThreadCard(item)
+        } else if (item.words.isNotEmpty()) {
             Copyable(item.words) {
                 Text(
                     item.words,
@@ -231,7 +234,7 @@ private fun Thumbnail(name: String) {
 }
 
 @Composable
-private fun Answer(item: Item) {
+fun Answer(item: Item) {
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.SWAP.spec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Copyable(if (item.copyable) item.text else "", if (item.steps.isEmpty()) "" else item.stepsLine) { Reply(item) }
         if (item.citations.isNotEmpty()) Quotes(item.citations)

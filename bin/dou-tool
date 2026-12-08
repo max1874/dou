@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Task-scoped CLI bridge to Dou Core (`cite`, `recall`, `stop`, `schedule`, `digest`, `delegate`, `keep`),
+// Task-scoped CLI bridge to Dou Core (`cite`, `recall`, `stop`, `ask`, `answer`, `schedule`, `digest`, `delegate`, `keep`),
 // usable identically by every peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`) with zero MCP or in-process JS coupling.
 import { createConnection } from "node:net";
 
@@ -46,6 +46,8 @@ if (!action || action === "-h" || action === "--help") {
     "  dou-tool recall --files-on DATE [--words W] [--before CURSOR]   Find files uploaded on a Beijing date",
     "  dou-tool digest [--day DATE] [--after CURSOR]         Review a day in order; continue with the returned next cursor",
     "  dou-tool stop <id>                                    Stop a running background task by its numeric id",
+    "  dou-tool ask <question>                               In the background: ask the user and wait for the answer",
+    "  dou-tool answer <id>                                  Pass the user's message on to the background task waiting for it",
     "  dou-tool schedule                                     Validate 定时任务.md and return each job's next run time",
     "  dou-tool keep [<path> ...]                            Take changed, uncommitted files (all, or those named) into this task's commit",
     "  dou-tool delegate --harness <id> --brief <B> [--cwd D] Dispatch an isolated worker on a peer harness (claude-sdk / codex-sdk / dou-sdk)",
@@ -56,7 +58,7 @@ if (!action || action === "-h" || action === "--help") {
 
 if (!socketPath || !token) fail("dou-tool requires DOU_BRIDGE_SOCK and DOU_TASK_TOKEN (set inside a Dou task)");
 
-const coreActions = new Set(["cite", "recall", "digest", "stop", "schedule", "delegate", "keep"]);
+const coreActions = new Set(["cite", "recall", "digest", "stop", "ask", "answer", "schedule", "delegate", "keep"]);
 let bridgeAction = action;
 let args = {};
 if (coreActions.has(action)) {
@@ -75,9 +77,11 @@ if (coreActions.has(action)) {
       ...(flags.day !== undefined ? { day: flags.day } : positionals[0] ? { day: positionals[0] } : {}),
       ...(flags.after !== undefined ? { after: flags.after } : {}),
     };
-  } else if (action === "stop") {
+  } else if (action === "stop" || action === "answer") {
     const rawId = flags.id ?? positionals[0];
     args = { id: Number(rawId) };
+  } else if (action === "ask") {
+    args = { question: flags.question ?? positionals.join(" ") };
   } else if (action === "schedule") {
     args = {};
   } else if (action === "keep") {

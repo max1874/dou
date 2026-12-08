@@ -44,8 +44,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** A row of the conversation: something Dou keeps, or a failure on this phone. */
-private class Entry(val id: String, val at: Long, val entrance: Item.Entrance, val item: Item?, val line: LocalLine?)
+/**
+ * A row of the conversation: something Dou keeps, or a failure on this phone. A background task also has rows [later]: what
+ * it asks ([said]) and how it ends, each where it was said.
+ */
+private class Entry(
+    val id: String, val at: Long, val entrance: Item.Entrance, val item: Item?, val line: LocalLine?,
+    val later: Boolean = false, val said: ThreadEntry? = null,
+)
 
 /**
  * Dou's one conversation, everything said from every entrance: one reading column that keeps to its end as replies
@@ -103,8 +109,12 @@ fun ConversationScreen() {
     }
 }
 
-private fun rows(items: List<Item>, lines: List<LocalLine>): List<Entry> =
-    (items.map { Entry(it.id, it.at, it.entrance, it, null) } + lines.map { Entry(it.id, it.at, Item.Entrance.APP, null, it) }).sortedBy { it.at }
+// Max's answers are his own messages here, or were said in the thread.
+private fun rows(items: List<Item>, lines: List<LocalLine>): List<Entry> = (items.flatMap { item ->
+    listOf(Entry(item.id, item.at, item.entrance, item, null)) + if (!item.threaded) emptyList() else
+        item.thread.filter { it.fromDou }.map { Entry("${item.id}-${it.at}", it.at, item.entrance, item, null, true, it) } +
+            listOfNotNull(item.ended?.let { Entry("${item.id}-end", it, item.entrance, item, null, true) })
+} + lines.map { Entry(it.id, it.at, Item.Entrance.APP, null, it) }).sortedBy { it.at }
 
 @Composable
 private fun Rows(rows: List<Entry>, padding: PaddingValues) {
@@ -134,7 +144,13 @@ private fun Rows(rows: List<Entry>, padding: PaddingValues) {
         itemsIndexed(newestFirst, key = { _, row -> row.id }) { index, row ->
             Column(Modifier.widthIn(max = Tokens.column), verticalArrangement = Arrangement.spacedBy(Tokens.exchangeGap)) {
                 if (resumes(row, newestFirst.getOrNull(index + 1))) TimeLine(row.at, row.entrance)
-                if (row.item != null) ItemView(row.item) else Failure(row.line!!) { screens.lines.remove(row.line) }
+                val previous = newestFirst.getOrNull(index + 1)
+                when {
+                    // Under its own card or its last line, a task's words need not be quoted again.
+                    row.later -> Later(row.item!!, row.said, quoted = previous?.item?.task != row.item.task)
+                    row.item != null -> ItemView(row.item)
+                    else -> Failure(row.line!!) { screens.lines.remove(row.line) }
+                }
             }
         }
     }

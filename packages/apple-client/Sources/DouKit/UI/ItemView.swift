@@ -7,6 +7,8 @@ public struct ConversationActions: Sendable {
     /// False when it could not be sent again.
     public var retry: @MainActor @Sendable (Item) async -> Bool = { _ in false }
     public var undo: @MainActor @Sendable (Item) async -> Void = { _ in }
+    /// Max's answer to what a background task asked; false when it was not taken.
+    public var answer: @MainActor @Sendable (Item, String) async -> Bool = { _, _ in false }
     /// Why it failed, or nil.
     public var act: @MainActor @Sendable (Schedule.Job, JobAction) async -> String? = { _, _ in nil }
 
@@ -53,7 +55,8 @@ public struct ItemView: View {
         default:
             VStack(spacing: 14) {
                 Prompt(item: item)
-                Answer(item: item)
+                // Gone to the background: its answer is said later, where and when it comes.
+                if !item.threaded { Answer(item: item) }
             }
         }
     }
@@ -125,7 +128,9 @@ private struct Prompt: View {
                     ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
                 }
             }
-            if !item.words.isEmpty {
+            if item.threaded {
+                ThreadCard(item: item)
+            } else if !item.words.isEmpty {
                 Text(item.words)
                     .text(.body)
                     .lineSpacing(4)
@@ -217,7 +222,7 @@ private struct Thumbnail: View {
     }
 }
 
-private struct Answer: View {
+struct Answer: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.

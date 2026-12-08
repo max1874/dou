@@ -48,6 +48,10 @@ data class Item(
     /** The files sent with the message. */
     val files: List<SentFile> = emptyList(),
     private val sentWords: String? = null,
+    /** What Dou asked Max while it ran in the background, and what he answered. */
+    val thread: List<ThreadEntry> = emptyList(),
+    /** When it ended, in milliseconds since the epoch; older tasks have only [took]. */
+    val endedAt: Long? = null,
 ) {
     enum class Kind { TASK, NOTICE }
     enum class Entrance { APP, FEISHU, TERMINAL, SCHEDULE, UNKNOWN }
@@ -70,6 +74,15 @@ data class Item(
     val isInConversation get() = status == Status.RUNNING && !background
     val isActive get() = status == Status.RUNNING || status == Status.QUEUED
 
+    /** Gone to the background: from here on it is a thread, and what it says comes later in the conversation. */
+    val threaded get() = background && task != null
+
+    /** The question Dou is waiting on Max to answer, if he is. */
+    val asking get() = thread.lastOrNull()?.takeIf { status == Status.RUNNING && it.fromDou }
+
+    /** When a background task ended, so its outcome takes its place in the conversation then. */
+    val ended get() = if (background && !isActive) endedAt ?: (at + (took ?: 0.0).toLong()) else null
+
     /** Only a finished reply can be copied: a stopped or unfinished one is not the answer. */
     val copyable get() = status == Status.DONE && text.isNotEmpty()
 
@@ -88,7 +101,10 @@ data class Item(
         .put("undoable", undoable).put("retryable", retryable).put("failure", failure ?: JSONObject.NULL)
         .put("took", took ?: JSONObject.NULL).put("images", JSONArray(images))
         .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("size", it.size) }))
-        .put("words", sentWords)
+        .put("words", sentWords).put("endedAt", endedAt ?: JSONObject.NULL)
+        .put("thread", JSONArray(thread.map {
+            JSONObject().put("at", it.at).put("from", if (it.fromDou) "dou" else "max").put("text", it.text).put("after", it.after)
+        }))
 
     companion object {
         fun from(json: JSONObject) = Item(
@@ -122,11 +138,18 @@ data class Item(
             images = json.optJSONArray("images")?.strings() ?: emptyList(),
             files = json.optJSONArray("files")?.objects { SentFile(it.getString("name"), it.getLong("size")) } ?: emptyList(),
             sentWords = json.opt("words") as? String,
+            thread = json.optJSONArray("thread")?.objects {
+                ThreadEntry(it.getLong("at"), it.getString("from") == "dou", it.getString("text"), it.getInt("after"))
+            } ?: emptyList(),
+            endedAt = if (json.isNull("endedAt")) null else json.optLong("endedAt"),
         )
     }
 }
 
 data class SentFile(val name: String, val size: Long)
+
+/** One thing said about a background task: Dou asking, Max answering, each after [after] of its steps. */
+data class ThreadEntry(val at: Long, val fromDou: Boolean, val text: String, val after: Int)
 
 data class Step(val name: String, val subject: String)
 

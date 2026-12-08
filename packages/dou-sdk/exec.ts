@@ -30,6 +30,8 @@ const readOnlyPrefixes = [
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
   /^dou-tool\s+(?:cite|recall|schedule|digest|--help|-h)\b/u,
+  // A question to the user changes nothing a second run could repeat: only an untouched task may ask.
+  /^dou-tool\s+ask\b/u,
   /^dou-tool\s+mail\s+watch\s+--mode(?:=|\s+)list$/u,
   /^dou-tool\s+[a-z][a-z0-9-]*\s+(?:accounts|drafts|list|search|read|get|status|show|info|fetch|check|help|--help|-h)\b/u,
   /^lark-cli\s+(?:--version|-v|--help|-h|help|schema|config\s+(?:show|list|get)|auth\s+status)\b/u,

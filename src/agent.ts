@@ -65,7 +65,7 @@ When the user says what comes next ("接下来，3号"), they announce what they
 Changing notes: create or edit notes only when the user asks for a change (such as recording a decision or correcting a note), not when they only ask a question. Telling you a lasting fact about their life is asking (who someone is to them, something they own, a date, a thing now done): record it in a note where the workspace keeps such facts, without asking permission first, so that it is found when they ask later. When they say something is done, stopping its reminder is not the record: find the note that tracks it and write there that it is done, with the date. Read the target note first and keep its structure and language. A note is where the thing will be looked up later: record what the user said or what you observed, marking in place what you could not make out, and keep your reasoning, advice and lists of open questions out of it unless they ask for those to be kept. With nothing running, the program checks the notes itself and says, as a turn marked "（Dou 自检）", which files are changed and in no commit; those edits were made outside your tasks. When the user tells you to keep or commit them, run \`dou-tool keep\` (all of them) or \`dou-tool keep "<path>" ...\`: they are committed with this task, and it answers with the ones it left for their owner (rules for other agents, another task's unfinished work), which you tell the user. Do not commit, restore or discard them with git yourself. Never create or modify any AGENTS.md or CLAUDE.md (at root or in any subfolder) — tell the user what you would change instead. The program commits each finished task's changes, handles any configured sync, and shows the changed files under your reply, so leave out git steps and never write a "改动：" line or a list of paths yourself.
 Reminders and scheduled work: jobs live in ${scheduleNote} at the workspace root, one top-level list item per job, in the format that note describes. A job handed to you (做) also carries a short name of a few words in 「」 right after 做, which is what lists show instead of the instruction: \`每天 22:00 · 做「明日天气」：查明天上海的天气，一句话告诉我\`; a reminder (发) takes one only when its text is long. Adding or changing a name leaves the job the same job. After editing ${scheduleNote}, run \`dou-tool schedule\` to verify the format and get exact next run times (never compute next run times by hand).
 The web: you can search the web and open pages when supported; for anything that may have changed since training (releases, scores, prices, versions, news, people's roles), check before answering. Never search the web for what the user's notes hold.
-Background work is real: when something takes long, or the user speaks again meanwhile, the program keeps it running in the background (shown as "${moving}") and later delivers its outcome as "（后台那件事结束了：…）". Running background tasks are listed as data with each message; when the user asks to stop one, run \`dou-tool stop <id>\` (never mention the numeric id to the user).
+Background work is real: when something takes long, or the user speaks again meanwhile, the program keeps it running in the background (shown as "${moving}") and later delivers its outcome as "（后台那件事结束了：…）". Running background tasks are listed as data with each message; when the user asks to stop one, run \`dou-tool stop <id>\` (never mention the numeric id to the user). Working in the background, when you cannot go on without the user's answer and have changed nothing yet, run \`dou-tool ask "<one question>"\` and end your turn: the task waits for the answer and then starts over with it. One listed as asking is waiting for the user; when their message answers it, run \`dou-tool answer <id>\` (their message is passed on as it is) and reply in a few words.
 A line in parentheses at the end of an earlier reply of yours, such as "（这次搜了 2 次网页）", is the program's record of what you did then; never write such a line yourself.
 Memory: you see only the newest turns, but everything said is kept with its time. When the user refers to something said earlier or asks about a past day, run \`dou-tool recall --words "..."\` and/or \`dou-tool recall --day YYYY-MM-DD\` (or \`dou-tool recall\` with no flags for recent turns); if a page returns a next cursor and you need earlier matches, repeat that search with --before and the cursor. Never say you forgot or that a chat was reset. Before telling the user you do not know a person or a thing they mention, and before searching the web for it, look in the notes and run recall: they may have told you. When what you recall is also in a note, answer from the note and cite its line. To review an entire day's settled decisions and consolidate unwritten facts into workspace notes, run \`dou-tool digest [--day YYYY-MM-DD]\`. If it returns a next cursor, continue with \`dou-tool digest --after CURSOR\` until the day is complete. A continued turn carries on the preceding exchange.
 For previously sent files, use \`dou-tool recall --files-on YYYY-MM-DD\` to find uploads by the day they were sent, or search by filename using --words. Use each file's own path or extracted text to answer. If it is unavailable, say so instead of substituting another upload with the same name.
@@ -131,6 +131,9 @@ function did({ steps }: Task) {
     ...steps.filter(step => step.name === "stop").map(step => `停下了「${step.subject}」`)].filter(Boolean).join("，");
 }
 
+// What a background task asked Max and what he answered, each after that many of its steps.
+export type ThreadEntry = { at: number; from: "dou" | "max"; text: string; after: number };
+
 export type Task = {
   id: number;
   // When the message arrived, in ms since the epoch.
@@ -181,8 +184,12 @@ export type Task = {
   events: string[];
   // Why the task is waiting instead of working, while the model service cannot be reached.
   waiting?: string;
+  // What Dou asked Max while it ran in the background, and what he answered, in its thread or in the conversation.
+  thread?: ThreadEntry[];
   // How long the last attempt took, in ms.
   took?: number;
+  // When it ended, in ms since the epoch: for one that waited on Max, long after its last attempt began.
+  endedAt?: number;
   step: number;
   attempts: number;
 };
@@ -191,6 +198,7 @@ export type Task = {
 export type Events = {
   text(task: Task, text: string): void;
   waiting(task: Task): void;
+  asked?(task: Task, question: string): void;
   changed(task: Task): void;
   undone?(entry: SavedTurn): void;
   finished(task: Task): void;
@@ -201,7 +209,7 @@ type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed
 // `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
 // after which a task in the conversation moves to the background.
 type Running = {
-  controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean;
+  controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean; asked?: boolean;
   writing?: Set<string>;
   presentations?: { text: string; version?: string }[];
 };
@@ -213,6 +221,10 @@ export const entrance = ({ origin }: Pick<Task, "origin">) =>
 export const ended = (task: Pick<Task, "status">) => task.status !== "进行中" && task.status !== "排队中";
 // Nothing a second run could repeat: no note written, nothing done outside the notes.
 const untouched = (task: Task) => !task.changes.length && !task.effects?.length;
+// A background task that asked Max something and waits, holding no model call, for his answer.
+export const asking = (task: Pick<Task, "status" | "thread">) => task.status === "进行中" && task.thread?.at(-1)?.from === "dou";
+// Answered, and waiting for a background slot to go on.
+const answered = (task: Task) => task.status === "进行中" && task.thread?.at(-1)?.from === "max";
 
 function committed(verb: string, done: { hash: string; added: number; removed: number; pushed: boolean; unpushed: string }) {
   const lines = [done.added ? `+${done.added}` : "", done.removed ? `−${done.removed}` : ""].filter(Boolean).join(" ");
@@ -233,6 +245,7 @@ function saidTask(task: Task, reply = told(task)) {
       ...task.presented ? { presented: true } : {},
       ...task.failure ? { failure: task.failure } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
+      ...task.thread?.length ? { thread: task.thread } : {},
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
 }
 
@@ -451,15 +464,41 @@ export class Agent {
     const task = this.#tasks.find(task => task.id === id && !ended(task));
     if (!task) return false;
     if (task.pluginReply && task.effects?.length) return false;
-    const waiting = task.status === "排队中";
+    const queued = task.status === "排队中";
+    // Waiting for Max, with no attempt running to end it: it ends here, and is delivered as a stopped run is.
+    const idle = !queued && !this.#running.has(id);
     task.status = "已停止";
-    if (waiting) {
+    task.endedAt = Date.now();
+    if (queued) {
       task.delivered = true;
       this.#memory.keep(saidTask(task));
     }
+    if (idle) this.#remember(task);
     this.#store.save();
     this.#events.changed(task);
+    if (idle) this.#events.finished(task);
     this.#running.get(id)?.controller.abort();
+    return true;
+  }
+
+  // Max's answer to what a background task asked, said in its thread or passed on from the conversation: the task starts
+  // over from his message, knowing what it asked and what he said.
+  async answer(id: number, text: string) {
+    text = text.trim();
+    if (!text) throw new Error("这条消息是空的");
+    if (this.#closing) throw new Error("Dou 正在重启，过一会儿再发");
+    // An ask ends its attempt as it is recorded; only that end is waited for, never a run that is working.
+    const running = this.#running.get(id);
+    if (running && !running.asked) return false;
+    await running?.done;
+    const task = this.#tasks.find(task => task.id === id);
+    if (this.#closing || !task || !asking(task) || this.#running.has(id)) return false;
+    task.thread!.push({ at: Date.now(), from: "max", text, after: task.steps.length });
+    this.#trace.write({ task: id, kind: "answer" });
+    this.#store.save();
+    this.#events.changed(task);
+    // With both background slots taken, it goes on when one frees.
+    if (!this.crowded) this.#launch(task, true);
     return true;
   }
 
@@ -525,11 +564,13 @@ export class Agent {
   async resume() {
     for (const task of this.#tasks.filter(task => task.status === "进行中")) {
       task.background = true;
+      if (asking(task)) continue;
       // A confirmed plugin action runs again: the plugin's own record says whether it already took effect.
       if (task.pluginReply && task.effects?.length) {
         this.#launch(task);
       } else if (!untouched(task) || task.attempts >= 3) {
         task.status = "未完成";
+        task.endedAt = Date.now();
         task.failure = task.effects?.length
           ? "主 Mac 在办这件事时重启了。上次操作可能已经生效，我没有重复执行。请先在对应的应用或文件里核对结果。" +
             (task.changes.length ? "这次的笔记改动列在下面。" : "")
@@ -562,7 +603,8 @@ export class Agent {
     delete task.failure;
     delete task.presented;
     delete task.proposalVersion;
-    task.steps = [];
+    // A thread is laid out against the steps it came between.
+    if (!task.thread?.length) task.steps = [];
     task.events = [];
     task.sources = [];
     task.citations = [];
@@ -614,6 +656,13 @@ export class Agent {
     running.clock(false);
     task.waiting = undefined;
     if (this.#closing) return;
+    if (running.asked && task.status === "进行中") {
+      // What it wrote before asking is not an answer.
+      task.result = "";
+      this.#store.save();
+      this.#events.changed(task);
+      return this.#freed();
+    }
     if (running.again && task.status === "进行中" && untouched(task)) return this.#launch(task, true);
     if (task.status !== "已停止" && (running.presentations || task.pluginReply)) {
       // Only a lone, successful proposal can be answered with a bare yes or no.
@@ -629,6 +678,7 @@ export class Agent {
     if (status !== "已完成" && task.result && !task.presented) task.result = sanitizeReply(task.result);
     if (failure) task.failure = failureSaid(failure, Boolean(task.result.trim()));
     task.status = status;
+    task.endedAt = Date.now();
     if (!isSilentScheduled(task)) this.#supersede(task);
     task.sources = [...paths];
     task.took = Math.round(performance.now() - started);
@@ -659,13 +709,18 @@ export class Agent {
     this.#events.changed(task);
     this.#events.finished(task);
     settle.resolve();
-    // A background slot came free: the task in the conversation takes it if it has run long, or is scheduled work Max waits behind.
-    const front = this.#foreground;
-    if (front && task.background) {
-      if (this.#overdue === front) this.background("auto");
-      else if (entrance(front) === "schedule" && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
-    }
+    if (task.background) this.#freed();
     this.#next();
+  }
+
+  // A background slot came free: the task in the conversation takes it if it has run long, or is scheduled work Max waits behind.
+  #freed() {
+    const waiting = this.#tasks.find(task => answered(task) && !this.#running.has(task.id));
+    if (waiting && !this.crowded) this.#launch(waiting, true);
+    const front = this.#foreground;
+    if (!front) return;
+    if (this.#overdue === front) this.background("auto");
+    else if (entrance(front) === "schedule" && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
   }
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
@@ -769,7 +824,8 @@ export class Agent {
 
     const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
     const running = others.length ? "（Still running in the background, as data: " +
-      JSON.stringify(others.map(({ id, prompt, at }) => ({ id, request: prompt, since: when(at) }))) + "）\n" : "";
+      JSON.stringify(others.map(other => ({ id: other.id, request: other.prompt, since: when(other.at),
+        ...asking(other) ? { asking: other.thread!.at(-1)!.text } : {} }))) + "）\n" : "";
     const own = this.#turn(task);
     if (own && running) own.running = running;
     // The main app displays exchanges from every channel. Its model must see the same
@@ -800,7 +856,9 @@ export class Agent {
         turn, name => shown.get(name) === turn),
       reply: turn.reply,
     })));
-    const prompt = await this.#content(running + sent(task, asked(task)) + filed(task.files) + "\n\n" + replying, task);
+    const thread = task.thread?.length ? "\n（Working on this in the background you asked the user, and they answered; go on from their answer:\n" +
+      task.thread.map(entry => `${entry.from === "dou" ? "You" : "The user"}: ${entry.text}`).join("\n") + "）" : "";
+    const prompt = await this.#content(running + sent(task, asked(task)) + thread + filed(task.files) + "\n\n" + replying, task);
 
     const { token, dispose } = this.#bridge.register(async (action, args) => {
       const bridgeStart = performance.now();
@@ -822,6 +880,23 @@ export class Agent {
           const res = this.#stopFor(task, args.id);
           this.#step(task, { name: "stop", subject: res.request });
           result = res;
+        } else if (action === "ask") {
+          const question = String(args.question ?? "").trim();
+          if (!question) throw new Error("ask needs the question");
+          if (!task.background) throw new Error("You are still in the conversation: ask in your reply.");
+          if (!untouched(task)) throw new Error("This task has already changed something: finish it and ask in your reply.");
+          (task.thread ??= []).push({ at: Date.now(), from: "dou", text: question, after: task.steps.length });
+          this.#trace.write({ task: task.id, kind: "ask", question: question.slice(0, 200) });
+          this.#events.asked?.(task, question);
+          run.asked = true;
+          run.controller.abort();
+          result = { asked: true, next: "end your turn; the task starts over with the answer" };
+        } else if (action === "answer") {
+          const target = this.#tasks.find(other => other.id === args.id && other !== task);
+          if (!target || !asking(target)) throw new Error(`#${String(args.id)} is not waiting for an answer`);
+          this.#step(task, { name: "answer", subject: target.prompt });
+          if (!await this.answer(target.id, task.words || task.prompt)) throw new Error(`#${String(args.id)} is not waiting for an answer`);
+          result = { answered: target.id };
         } else if (action === "schedule") {
           result = await this.#workspace.scheduleSummary();
         } else if (action === "keep") {

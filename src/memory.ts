@@ -55,6 +55,7 @@ export type Said = {
     links?: { url: string; title: string }[];
     files?: { name: string; size: number; path: string; textPath?: string; source?: { message?: string; at?: number; quoted?: true } }[];
     quote?: Quote; additions?: AddedInput[];
+    thread?: { at: number; from: "dou" | "max"; text: string; after: number }[];
     changes: string[]; commit: string; revision?: string;
   };
 };

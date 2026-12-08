@@ -61,23 +61,29 @@ import kotlinx.coroutines.withContext
 /**
  * Where Max talks to Dou: one field floating over the foot of the conversation, growing with what he types, holding what
  * he pasted above the words. Its button sends; with nothing to send while Dou works on something here, the same button
- * stops that, and with a draft the stop stays beside it, so stopping never costs what is typed.
+ * stops that, and with a draft the stop stays beside it, so stopping never costs what is typed. In a thread it only answers
+ * what [answering] asked: words, nothing to stop.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Composer(modifier: Modifier = Modifier) {
+fun Composer(modifier: Modifier = Modifier, answering: Item? = null) {
     val conversation = LocalConversation.current
     val screens = LocalScreens.current
     val field = rememberTextFieldState()
     val attachments = conversation.attachments
     val resolver = LocalContext.current.contentResolver
-    val canSend = field.text.isNotBlank() || attachments.isNotEmpty()
-    val current = conversation.current
+    val canSend = field.text.isNotBlank() || (answering == null && attachments.isNotEmpty())
+    val current = conversation.current.takeIf { answering == null }
 
     fun send() {
         if (!canSend) return
-        val (words, sending) = field.text.toString() to attachments.toList()
+        val words = field.text.toString()
         field.clearText()
+        if (answering != null) {
+            screens.attempt({ field.setTextAndPlaceCursorAtEnd(words) }) { conversation.answer(answering, words.trim()) }
+            return
+        }
+        val sending = attachments.toList()
         attachments.clear()
         // Not sent: the words and attachments come back, before anything typed or pasted since.
         screens.attempt({
@@ -106,14 +112,14 @@ fun Composer(modifier: Modifier = Modifier) {
             .dropShadow(shape, Shadow(10.dp, Color.Black.copy(alpha = 0.08f), offset = DpOffset(0.dp, 3.dp)))
             .background(Tokens.field.color, shape)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .contentReceiver(receiver)
+            .then(if (answering == null) Modifier.contentReceiver(receiver) else Modifier)
             .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
             .animateContentSize(Motion.PRESENCE.spec()),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f).heightIn(min = 36.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-            if (attachments.isNotEmpty()) {
+            if (answering == null && attachments.isNotEmpty()) {
                 FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (attachment in attachments) Pending(attachment) { attachments.remove(attachment) }
                 }
