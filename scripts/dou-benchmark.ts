@@ -16,7 +16,8 @@
 // `at` picks the notes (the last commit before it) and the conversation (what was said before it). A message with `gap` is
 // said that many seconds after the one before, without waiting for an answer; one without is said once the one before is
 // answered; one marked `later` is a later task, two days on, which no longer has the earlier ones of its case in view, only
-// the notes and what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's. `afterCommit` is what the notes repository does on
+// the notes and what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's.
+// `cites` names the note its answer must quote, for a question whose answer is in the notes. `afterCommit` is what the notes repository does on
 // its own after a push (Max's regenerates its index), run on the copy after each commit.
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -28,7 +29,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number };
+type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number; cites?: string };
 type Case = { id: string; kind: string; at: string; say: Step[] };
 type Benchmark = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
 type Said = { at: number; prompt: string; reply: string; topic?: string };
@@ -159,7 +160,7 @@ function repeated(reply: string, added: string) {
   return count;
 }
 
-type Row = { id: string; kind: string; later: boolean; was?: number; item: Item; questions: number; echoed: number; fromNote: boolean };
+type Row = { id: string; kind: string; later: boolean; was?: number; item: Item; questions: number; echoed: number; fromNote: boolean; cited?: boolean };
 const rows: Row[] = [];
 try {
   for (const each of cases) {
@@ -198,6 +199,8 @@ try {
           const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
           // Judged against what earlier tasks of the case recorded, before this task's own additions count.
           const fromNote = item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote));
+          const owed = mine.find(step => step.cites)?.cites;
+          const cited = owed === undefined ? undefined : item.citations.some(({ path }) => path === owed);
           const tools = readdirSync(join(state, "trace")).flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))
             .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string })
             .filter(event => event.task === task && event.kind === "tool");
@@ -231,13 +234,14 @@ try {
           const row: Row = { id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
             was: mine.reduce<number | undefined>((sum, step) => step.was === undefined ? sum : (sum ?? 0) + step.was, undefined),
             questions: (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length, echoed: repeated(item.text, added),
-            fromNote };
+            fromNote, cited };
           rows.push(row);
           console.log(`\n━━━ ${each.id} · ${row.kind} · said ${each.at.slice(5, 16).replace("T", " ")} ━━━\n` +
             `said: ${mine.map(step => JSON.stringify(step.text ?? "") + (step.images?.length ? ` + ${step.images.length} image(s)` : "")).join(" then ")}\n` +
             `status: ${item.status} · ${Math.round((item.took ?? 0) / 1000)} s · ${item.steps.length} steps · reply ${item.text.length} chars` +
             `${row.was === undefined ? "" : ` (the real reply was ${row.was})`} · questions ${row.questions} · word for word from what it recorded ${row.echoed} chars\n` +
             `citations: ${item.citations.map(({ path, line }) => `${path}:${line}`).join(", ") || "none"}${first.later ? ` · cites what the case recorded: ${row.fromNote ? "yes" : "NO"}` : ""}` +
+            (owed === undefined ? "" : ` · cites ${owed}: ${cited ? "yes" : "NO"}`) +
             ` · web pages: ${item.links.length} · changes: ${item.changes.join(", ") || "none"} · ${item.commit || "no commit"}\n` +
             (first.later ? item.citations.map(({ path, line, quote }) => `  原文 ${path}:${line} 「${quote}」\n`).join("") : "") +
             `reply:\n${item.text}`);
@@ -252,9 +256,10 @@ try {
 
   const pad = (value: unknown, width: number) => String(value ?? "").padEnd(width);
   console.log("\n━━━ table ━━━\n" + ["case", "kind", "real", "reply", "?", "echo", "cites", "changed", "commit"].map((name, column) => pad(name, column ? 8 : 22)).join(""));
-  for (const { id, kind, was, item, questions, echoed, later, fromNote } of rows) {
+  const mark = (pass: boolean | undefined) => pass === undefined ? "" : pass ? " ✓" : " ✗";
+  for (const { id, kind, was, item, questions, echoed, later, fromNote, cited } of rows) {
     console.log(pad(id, 22) + [kind, was ?? "-", item.status === "已完成" ? item.text.length : item.status, questions, echoed,
-      item.citations.length + (later ? fromNote ? " ✓" : " ✗" : ""), item.changes.length, /已提交/u.test(item.commit) ? "yes" : item.changes.length ? "NO" : "-"]
+      item.citations.length + mark(later ? fromNote : cited), item.changes.length, /已提交/u.test(item.commit) ? "yes" : item.changes.length ? "NO" : "-"]
       .map(value => pad(value, 8)).join(""));
   }
   const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -263,7 +268,8 @@ try {
     console.log(`${kind}: ${group.length} replies · median ${median(group.map(row => row.item.text.length))} chars` +
       ` (really ${median(group.flatMap(row => row.was ?? []))}) · more than one question in ${group.filter(row => row.questions > 1).length}` +
       ` · repeats 40+ chars of its note in ${group.filter(row => row.echoed >= 40).length}` +
-      (kind === "later" ? ` · answered from what the case recorded in ${group.filter(row => row.fromNote).length}` : ""));
+      (kind === "later" ? ` · answered from what the case recorded in ${group.filter(row => row.fromNote).length}` : "") +
+      (group.some(row => row.cited !== undefined) ? ` · cites the note it owes in ${group.filter(row => row.cited).length} of ${group.filter(row => row.cited !== undefined).length}` : ""));
   }
   tally();
   console.log(`model: ${model.DOU_MODEL} · ${spent.calls} requests · ${spent.prompt} prompt tokens (${spent.cached} from cache) · ${spent.completion} completion tokens`);
