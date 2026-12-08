@@ -117,121 +117,6 @@ export function wrapUntrustedEmail(
 
 export type ParsedAttachment = { filename: string; mimeType: string; size: number };
 
-export type ParsedEmail = {
-  from: string;
-  to: string;
-  cc: string;
-  replyTo: string;
-  subject: string;
-  date: string;
-  messageId: string;
-  references: string;
-  text: string;
-  attachments: ParsedAttachment[];
-};
-
-function parseHeaders(headerBlock: string): Map<string, string> {
-  const map = new Map<string, string>();
-  const lines = headerBlock.replace(/\r\n/gu, "\n").split("\n");
-  let currentKey = "";
-  for (const line of lines) {
-    if (/^[ \t]/u.test(line) && currentKey) {
-      map.set(currentKey, `${map.get(currentKey) ?? ""} ${line.trim()}`);
-      continue;
-    }
-    const idx = line.indexOf(":");
-    if (idx <= 0) continue;
-    currentKey = line.slice(0, idx).trim().toLowerCase();
-    const val = line.slice(idx + 1).trim();
-    const prev = map.get(currentKey);
-    map.set(currentKey, prev ? `${prev}, ${val}` : val);
-  }
-  return map;
-}
-
-function headerParam(headerValue: string, paramName: string): string {
-  const re = new RegExp(`(?:^|;)\\s*${paramName}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, "iu");
-  const m = re.exec(headerValue);
-  return (m?.[1] ?? m?.[2] ?? "").trim();
-}
-
-function decodeBody(rawBody: string, encoding: string, charset: string): string {
-  const enc = encoding.trim().toLowerCase();
-  if (enc === "base64") {
-    return decodeCharset(Buffer.from(rawBody.replace(/\s+/gu, ""), "base64"), charset);
-  }
-  if (enc === "quoted-printable") {
-    return decodeQuotedPrintable(rawBody, charset);
-  }
-  return decodeCharset(Buffer.from(rawBody, "latin1"), charset);
-}
-
-// Parses a raw RFC 2822 / MIME email into decoded headers, sanitized body text, and attachment metadata.
-export function parseMimeMessage(raw: string): ParsedEmail {
-  const normalized = raw.replace(/\r\n/gu, "\n");
-  const sep = normalized.indexOf("\n\n");
-  const headerBlock = sep >= 0 ? normalized.slice(0, sep) : normalized;
-  const bodyBlock = sep >= 0 ? normalized.slice(sep + 2) : "";
-  const headers = parseHeaders(headerBlock);
-
-  const plainParts: string[] = [];
-  const htmlParts: string[] = [];
-  const attachments: ParsedAttachment[] = [];
-
-  function walk(partHeaders: Map<string, string>, partBody: string) {
-    const ct = partHeaders.get("content-type") ?? "text/plain; charset=utf-8";
-    const mimeType = ct.split(";")[0]!.trim().toLowerCase();
-    const disp = partHeaders.get("content-disposition") ?? "";
-    const enc = partHeaders.get("content-transfer-encoding") ?? "7bit";
-    const charset = headerParam(ct, "charset") || "utf-8";
-    const filename = decodeHeader(headerParam(disp, "filename") || headerParam(ct, "name"));
-
-    if (mimeType.startsWith("multipart/")) {
-      const boundary = headerParam(ct, "boundary");
-      if (!boundary) return;
-      const marker = `--${boundary}`;
-      const chunks = partBody.split(marker).slice(1);
-      for (const chunk of chunks) {
-        if (chunk.startsWith("--")) break;
-        const trimmed = chunk.replace(/^\n/u, "").replace(/\n$/u, "");
-        const pSep = trimmed.indexOf("\n\n");
-        if (pSep < 0) continue;
-        walk(parseHeaders(trimmed.slice(0, pSep)), trimmed.slice(pSep + 2));
-      }
-      return;
-    }
-
-    if (filename || disp.toLowerCase().startsWith("attachment")) {
-      const approxBytes = enc.toLowerCase() === "base64"
-        ? Math.floor(partBody.replace(/\s+/gu, "").length * 0.75)
-        : Buffer.byteLength(partBody);
-      attachments.push({ filename: filename || "attachment", mimeType, size: approxBytes });
-      return;
-    }
-
-    if (mimeType === "text/plain") {
-      plainParts.push(sanitizePlainText(decodeBody(partBody, enc, charset)));
-    } else if (mimeType === "text/html") {
-      htmlParts.push(htmlToSafeText(decodeBody(partBody, enc, charset)));
-    }
-  }
-
-  walk(headers, bodyBlock);
-
-  return {
-    from: decodeHeader(headers.get("from") ?? ""),
-    to: decodeHeader(headers.get("to") ?? ""),
-    cc: decodeHeader(headers.get("cc") ?? ""),
-    replyTo: decodeHeader(headers.get("reply-to") ?? ""),
-    subject: decodeHeader(headers.get("subject") ?? ""),
-    date: headers.get("date") ?? "",
-    messageId: headers.get("message-id") ?? "",
-    references: headers.get("references") ?? "",
-    text: plainParts.filter(Boolean).join("\n\n") || htmlParts.filter(Boolean).join("\n\n"),
-    attachments,
-  };
-}
-
 function encodeHeaderUtf8(value: string): string {
   const clean = value.replace(/[\r\n]+/gu, " ").trim();
   if (/^[\x20-\x7E]*$/u.test(clean) && !clean.includes("=?")) return clean;
@@ -248,7 +133,7 @@ type DraftFields = {
   references?: string;
 };
 
-// Resolve display names once, before preview. MIME headers and SMTP then use the same mailboxes.
+// Resolve display names once, before preview. The MIME headers then name the same mailboxes.
 function addresses(value: string): string[] {
   const list = value.trim();
   const mailbox = /(?:(?:"(?:[^"\\]|\\.)*"\s*|[^",<>:;@\\()[\]]*)<([^<>]+)>|([^\s<>,]+))\s*(?:,\s*|$)/yu;

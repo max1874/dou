@@ -4,23 +4,19 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginContext } from "../../src/plugins.ts";
 import type { GmailDriver } from "./gmail.ts";
-import type { ImapDriver } from "./imap.ts";
 
-type Driver = GmailDriver | ImapDriver;
 // `cursor` is the provider's position after the last check; empty until the first check that reached the mailbox.
 type Watch = { topic: string; account: string; mailbox: string; cursor: string };
 
 // The mailbox an alias names. An alias later pointed at another mailbox never inherits the subscription.
-function identity({ account }: Driver) {
-  return JSON.stringify([account.provider, account.email.toLowerCase(),
-    ...(account.provider === "imap" ? [account.host.toLowerCase(), account.port ?? 993, account.username ?? account.email]
-      : [account.apiBase ?? ""])]);
+function identity({ account }: GmailDriver) {
+  return JSON.stringify([account.provider, account.email.toLowerCase(), account.apiBase ?? ""]);
 }
 
 const key = (...parts: string[]) => "m-" + createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 
 // A channel subscribed to a mailbox hears of each new message, sender and subject, as a notice in its own conversation.
-export function mountMailWatch(ctx: PluginContext, drivers: Map<string, Driver>, resolve: (name: unknown) => Driver) {
+export function mountMailWatch(ctx: PluginContext, drivers: Map<string, GmailDriver>, resolve: (name: unknown) => GmailDriver) {
   // The offline configuration CLI mounts plugins too. Only the running Core owns a workspace's watches.
   const channels = ctx.channels;
   if (!channels) return;

@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { defaultPluginRoot, PluginHost } from "../src/plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
 import { GmailDriver, startGmailLoopbackAuth } from "../plugins/mail/gmail.ts";
-import { ImapDriver } from "../plugins/mail/imap.ts";
 
 function fail(message) {
   console.error(message);
@@ -88,7 +87,6 @@ if (!cmd || cmd === "-h" || cmd === "--help") {
     "  dou-plugin list",
     "  dou-plugin mail setup-gmail-client --client-id <id>          (reads client secret from stdin)",
     "  dou-plugin mail add-gmail --alias <alias> [--email <hint>] [--no-open]",
-    "  dou-plugin mail add-imap --alias <alias> --email <addr> --host <imap> --smtp-host <smtp> [--port 993] [--smtp-port 465]  (reads auth code from stdin)",
     "  dou-plugin mail remove --alias <alias>",
     "  dou-plugin mail check",
   ].join("\n"));
@@ -154,31 +152,6 @@ if (sub === "add-gmail") {
   process.exit(0);
 }
 
-if (sub === "add-imap") {
-  const alias = typeof flags.alias === "string" ? flags.alias.trim().toLowerCase() : "";
-  const email = typeof flags.email === "string" ? flags.email.trim() : "";
-  const host = typeof flags.host === "string" ? flags.host.trim() : "";
-  const smtpHost = typeof flags["smtp-host"] === "string" ? flags["smtp-host"].trim() : "";
-  if (!alias || !email || !host || !smtpHost) {
-    fail("requires --alias, --email, --host, and --smtp-host");
-  }
-  const port = typeof flags.port === "string" ? Number(flags.port) : 993;
-  const smtpPort = typeof flags["smtp-port"] === "string" ? Number(flags["smtp-port"]) : 465;
-  const password = await readSecretFromStdin(`Paste IMAP/SMTP authorization code for ${email} (Ctrl-D to finish): `);
-  await mkdir(mailDataDir, { recursive: true, mode: 0o700 });
-  const entry = { alias, email, provider: "imap", host, port, smtpHost, smtpPort };
-  const driver = new ImapDriver(entry, mailDataDir);
-  await driver.savePassword(password);
-  const status = await driver.check();
-  stored.plugins.mail = {
-    enabled: true,
-    config: { ...mailCfg, accounts: upsertAccount(mailCfg.accounts, entry) },
-  };
-  await saveStored(configFile, stored);
-  console.log(`Connected IMAP account "${alias}" (${status.email}, ${status.messages} inbox messages).`);
-  process.exit(0);
-}
-
 if (sub === "remove") {
   const alias = typeof flags.alias === "string" ? flags.alias.trim().toLowerCase() : "";
   if (!alias) fail("requires --alias <alias>");
@@ -197,15 +170,9 @@ if (sub === "check") {
   let failed = 0;
   for (const acc of mailCfg.accounts) {
     try {
-      if (acc.provider === "gmail") {
-        const d = new GmailDriver(acc, { clientId: mailCfg.gmailClientId, clientSecret: mailCfg.gmailClientSecret }, mailDataDir);
-        const p = await d.profile();
-        console.log(`OK   ${acc.alias.padEnd(14)} gmail  ${p.emailAddress}`);
-      } else {
-        const d = new ImapDriver(acc, mailDataDir);
-        const s = await d.check();
-        console.log(`OK   ${acc.alias.padEnd(14)} imap   ${s.email} (${s.messages} inbox)`);
-      }
+      const d = new GmailDriver(acc, { clientId: mailCfg.gmailClientId, clientSecret: mailCfg.gmailClientSecret }, mailDataDir);
+      const p = await d.profile();
+      console.log(`OK   ${acc.alias.padEnd(14)} gmail  ${p.emailAddress}`);
     } catch (error) {
       failed++;
       console.error(`FAIL ${acc.alias.padEnd(14)} ${acc.provider.padEnd(6)} ${error instanceof Error ? error.message : String(error)}`);

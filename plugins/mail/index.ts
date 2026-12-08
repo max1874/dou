@@ -2,21 +2,17 @@ import { join } from "node:path";
 import { PluginSetupError, type DouPlugin, type PluginActionContext } from "../../src/plugins.ts";
 import { GmailDriver, startGmailLoopbackAuth } from "./gmail.ts";
 import type { GmailAccountConfig, GmailOAuthClient, MailDraftResult, MailSummary } from "./gmail.ts";
-import { ImapDriver } from "./imap.ts";
-import type { ImapAccountConfig } from "./imap.ts";
 import { Drafts, decisionStatus, preview, type SavedDraft } from "./drafts.ts";
 import { normalizeDraft, NotSent } from "./sanitize.ts";
 import { mountMailWatch } from "./watch.ts";
 
-export type MailAccountEntry = GmailAccountConfig | ImapAccountConfig;
+export type MailAccountEntry = GmailAccountConfig;
 
 export type MailPluginConfig = {
   gmailClientId: string;
   gmailClientSecret: string;
   accounts: MailAccountEntry[];
 };
-
-type AnyDriver = GmailDriver | ImapDriver;
 
 function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -45,19 +41,13 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       accounts: {
         type: "array",
         default: [],
-        description: "Configured email accounts (Gmail OAuth2 or IMAP/SMTP)",
+        description: "Configured Gmail accounts (OAuth2)",
         items: {
           type: "object",
           properties: {
-            alias: { type: "string", required: true, description: "Short unique account alias (e.g. gmail, qq)" },
+            alias: { type: "string", required: true, description: "Short unique account alias (e.g. gmail, work)" },
             email: { type: "string", required: true, description: "Email address" },
-            provider: { type: "string", required: true, description: "gmail or imap" },
-            host: { type: "string", description: "IMAP host (imap provider only, e.g. imap.qq.com)" },
-            port: { type: "number", description: "IMAP port (default 993)" },
-            smtpHost: { type: "string", description: "SMTP host (imap provider only, e.g. smtp.qq.com)" },
-            smtpPort: { type: "number", description: "SMTP port (default 465)" },
-            username: { type: "string", description: "IMAP/SMTP username if different from email" },
-            tls: { type: "boolean", description: "Use TLS (default true; false allowed on localhost only)" },
+            provider: { type: "string", required: true, description: "gmail" },
             apiBase: { type: "string", description: "Optional Gmail API base URL override" },
             tokenUrl: { type: "string", description: "Optional OAuth token URL override" },
           },
@@ -71,24 +61,15 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       clientId: str(config.gmailClientId),
       clientSecret: str(config.gmailClientSecret),
     };
-    const drivers = new Map<string, AnyDriver>();
+    const drivers = new Map<string, GmailDriver>();
     for (const acc of config.accounts ?? []) {
       const alias = acc.alias.trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9._-]{0,31}$/u.test(alias)) {
         throw new PluginSetupError(`邮件插件的设置不对：账号简称「${acc.alias}」只能用字母、数字和 . _ -`);
       }
       if (drivers.has(alias)) throw new PluginSetupError(`邮件插件的设置不对：有两个账号都叫「${alias}」`);
-      if (acc.provider === "gmail") {
-        drivers.set(alias, new GmailDriver({ ...acc, alias }, client, ctx.dataDir));
-      } else if (acc.provider === "imap") {
-        if (!acc.host || !acc.smtpHost) {
-          const lacking = [!acc.host && "IMAP", !acc.smtpHost && "SMTP"].filter(Boolean).join(" 和 ");
-          throw new PluginSetupError(`邮件插件的设置不完整：${acc.email} 缺少 ${lacking} 地址`);
-        }
-        drivers.set(alias, new ImapDriver({ ...acc, alias }, ctx.dataDir));
-      } else {
-        throw new PluginSetupError(`邮件插件的设置不对：${acc.email} 的类型只能是 gmail 或 imap`);
-      }
+      if (acc.provider !== "gmail") throw new PluginSetupError(`邮件插件的设置不对：${acc.email} 的类型只能是 gmail`);
+      drivers.set(alias, new GmailDriver({ ...acc, alias }, client, ctx.dataDir));
     }
 
     const drafts = new Drafts(join(ctx.dataDir, "pending-drafts.json"));
@@ -104,7 +85,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       return draft;
     }
 
-    function resolveAccount(raw: unknown): AnyDriver {
+    function resolveAccount(raw: unknown): GmailDriver {
       const name = str(raw).toLowerCase();
       if (!name) {
         if (drivers.size === 1) return drivers.values().next().value!;
@@ -119,7 +100,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
       throw new Error(`unknown mail account "${name}" (configured: ${[...drivers.keys()].join(", ") || "none"})`);
     }
 
-    function selectTargets(rawAccount: unknown): AnyDriver[] {
+    function selectTargets(rawAccount: unknown): GmailDriver[] {
       if (str(rawAccount)) return [resolveAccount(rawAccount)];
       if (!drivers.size) throw new Error("no mail accounts configured yet");
       return [...drivers.values()];
@@ -136,7 +117,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
           alias: d.account.alias,
           email: d.account.email,
           provider: d.account.provider,
-          authorized: d instanceof GmailDriver ? await d.hasToken() : await d.hasSecret(),
+          authorized: await d.hasToken(),
         })));
         return { accounts };
       },
@@ -151,7 +132,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const limit = num(args.limit, 15);
         const unreadOnly = bool(args.unread);
         const settled = await Promise.allSettled(targets.map(d =>
-          d instanceof GmailDriver ? d.list(limit, unreadOnly, callCtx.signal) : d.list(limit, unreadOnly),
+          d.list(limit, unreadOnly, callCtx.signal),
         ));
         const messages: MailSummary[] = [];
         const errors: { account: string; error: string }[] = [];
@@ -175,7 +156,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const targets = selectTargets(args.account);
         const limit = num(args.limit, 15);
         const settled = await Promise.allSettled(targets.map(d =>
-          d instanceof GmailDriver ? d.search(query, limit, callCtx.signal) : d.search(query, limit),
+          d.search(query, limit, callCtx.signal),
         ));
         const messages: MailSummary[] = [];
         const errors: { account: string; error: string }[] = [];
@@ -198,9 +179,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const id = str(args.id) || str(args._);
         if (!id) throw new Error("read requires --id <messageId>");
         const maxChars = num(args["max-chars"] ?? args.maxChars, 12_000);
-        return driver instanceof GmailDriver
-          ? await driver.read(id, maxChars, callCtx.signal)
-          : await driver.read(id, maxChars);
+        return await driver.read(id, maxChars, callCtx.signal);
       },
     });
 
@@ -213,7 +192,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const ids = (str(args.id) || str(args._)).split(",").map(id => id.trim()).filter(Boolean);
         if (!ids.length) throw new Error("mark-read requires --id <messageId>");
         callCtx.recordSideEffect(`把 ${driver.account.email} 的 ${ids.length} 封邮件标为已读`);
-        await (driver instanceof GmailDriver ? driver.markRead(ids, callCtx.signal) : driver.markRead(ids));
+        await driver.markRead(ids, callCtx.signal);
         return { account: driver.account.alias, read: ids };
       },
     });
@@ -227,9 +206,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const replyToId = str(args.id) || str(args["reply-to"]);
         const body = str(args.body);
         if (!replyToId || !body) throw new Error("draft-reply requires --id <messageId> and --body <text>");
-        const draft = driver instanceof GmailDriver
-          ? await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal)
-          : await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body });
+        const draft = await driver.createDraft({ replyToId, to: str(args.to), cc: str(args.cc), subject: str(args.subject), body }, callCtx.signal);
         return show(draft, callCtx);
       },
     });
@@ -244,9 +221,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const subject = str(args.subject);
         const body = str(args.body);
         if (!to || !subject || !body) throw new Error("draft-new requires --to, --subject, and --body");
-        const draft = driver instanceof GmailDriver
-          ? await driver.createDraft({ to, cc: str(args.cc), subject, body }, callCtx.signal)
-          : await driver.createDraft({ to, cc: str(args.cc), subject, body });
+        const draft = await driver.createDraft({ to, cc: str(args.cc), subject, body }, callCtx.signal);
         return show(draft, callCtx);
       },
     });
@@ -266,7 +241,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         const draft = normalizeDraft({
           ...old, to: str(args.to) || old.to, cc: typeof args.cc === "string" ? args.cc.trim() : old.cc, subject: str(args.subject) || old.subject, body,
         });
-        if (driver instanceof GmailDriver) await driver.updateDraft(draft, callCtx.signal);
+        await driver.updateDraft(draft, callCtx.signal);
         return show(draft, callCtx);
       },
     });
@@ -340,7 +315,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
         alias: d.account.alias,
         email: d.account.email,
         provider: d.account.provider,
-        authorized: d instanceof GmailDriver ? await d.hasToken() : await d.hasSecret(),
+        authorized: await d.hasToken(),
       })));
       return { accounts, gmailClientConfigured: Boolean(client.clientId && client.clientSecret) };
     });
@@ -364,7 +339,7 @@ export const mailPlugin: DouPlugin<MailPluginConfig> = {
     // there is added, or authorized again if it is already here. Runs on the primary Mac, where Google's redirect lands.
     ctx.route("POST", "/oauth/start", async () => {
       const aliasFor = (email: string) => {
-        for (const d of drivers.values()) if (d instanceof GmailDriver && d.account.email.toLowerCase() === email.toLowerCase()) return d.account.alias;
+        for (const d of drivers.values()) if (d.account.email.toLowerCase() === email.toLowerCase()) return d.account.alias;
         const base = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^[^a-z0-9]+/u, "").slice(0, 28) || "gmail";
         let alias = base;
         for (let n = 2; drivers.has(alias); n++) alias = `${base}-${n}`;

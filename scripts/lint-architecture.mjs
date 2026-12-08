@@ -60,9 +60,8 @@ const groups = [
     label: "plugins/mail",
     root: fileURLToPath(new URL("../plugins/mail/", import.meta.url)),
     allowedImports: {
-      "index.ts": ["../../src/plugins.ts", "gmail.ts", "imap.ts"],
+      "index.ts": ["../../src/plugins.ts", "gmail.ts"],
       "gmail.ts": ["sanitize.ts", "node:crypto", "node:events", "node:fs/promises", "node:http", "node:path"],
-      "imap.ts": ["gmail.ts", "sanitize.ts", "node:crypto", "node:fs/promises", "node:net", "node:path", "node:tls"],
       "sanitize.ts": [],
     },
   },
