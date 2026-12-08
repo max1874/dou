@@ -187,15 +187,12 @@ export type Task = {
   attempts: number;
 };
 
-// `text` and `step` report a task's output wherever it runs; `changed` follows every change an app shows.
+// `text` reports a task's output as it is written; `changed` follows every change an app shows.
 export type Events = {
   text(task: Task, text: string): void;
-  step(task: Task, step: Step): void;
   waiting(task: Task): void;
   changed(task: Task): void;
   undone?(entry: SavedTurn): void;
-  started(task: Task): void;
-  moved(task: Task): void;
   finished(task: Task): void;
 };
 
@@ -209,7 +206,8 @@ type Running = {
   presentations?: { text: string; version?: string }[];
 };
 
-// Where a task was asked: a terminal (no origin), an app, the schedule ("s-" and the job's key), or a Feishu message (its ID).
+// Where a task was asked: an app, the schedule ("s-" and the job's key), or a Feishu message (its ID). A task with no origin
+// was asked in the terminal Dou had until 2026-12-08.
 export const entrance = ({ origin }: Pick<Task, "origin">) =>
   !origin ? "terminal" : origin === "app" ? "app" : origin.startsWith("s-") ? "schedule" : "feishu";
 export const ended = (task: Pick<Task, "status">) => task.status !== "进行中" && task.status !== "排队中";
@@ -326,10 +324,6 @@ export class Agent {
     return true;
   }
 
-  get current() { return this.#foreground; }
-
-  get busy() { return Boolean(this.#foreground) || this.#tasks.some(task => task.status === "排队中"); }
-
   send(prompt: string, origin?: string, images: string[] = [], quote?: Quote, topic?: string, files: SavedFile[] = [],
     owner = false, at = Date.now()) {
     // The apps leave this stand-in out of the bubble and show the images and files themselves (docs/apps.md).
@@ -436,7 +430,6 @@ export class Agent {
     this.#foreground = task;
     this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
       ...task.files ? { files: task.files } : {} });
-    void this.#settled.then(() => this.#events.started(task));
     this.#launch(task);
   }
 
@@ -450,13 +443,8 @@ export class Agent {
     this.#trace.write({ task: task.id, kind: "background", reason });
     this.#events.changed(task);
     this.#foreground = undefined;
-    this.#events.moved(task);
     this.#next();
     return task;
-  }
-
-  interrupt(id: number) {
-    if (this.#foreground?.id === id) this.stop(id);
   }
 
   stop(id: number) {
@@ -965,7 +953,6 @@ export class Agent {
 
   #step(task: Task, step: Step) {
     task.steps.push(step);
-    this.#events.step(task, step);
     this.#events.changed(task);
   }
 

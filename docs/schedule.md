@@ -8,7 +8,7 @@ Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessio
 
 ## What Max will see
 
-- In Feishu or the terminal he says "每月 5 号提醒我换视频会员". Dou adds one line to the schedule note in `~/AI`, commits and pushes it like any other note change, and answers with the next time it will fire.
+- In Feishu or an app he says "每月 5 号提醒我换视频会员". Dou adds one line to the schedule note in `~/AI`, commits and pushes it like any other note change, and answers with the next time it will fire.
 - At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". The timetable records the occurrence once. Feishu can receive a second copy if its acknowledgement was lost and the retry comes more than an hour later.
 - If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
 - A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the Feishu conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.

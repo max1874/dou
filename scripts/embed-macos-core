@@ -123,7 +123,7 @@ for part in src packages/dou-sdk packages/claude-sdk packages/codex-sdk plugins/
 done
 
 # Resolve the interpreter against the moved bundle. A login shell may reorder PATH.
-for cli in dou dou-tool dou-plugin; do
+for cli in dou-tool dou-plugin; do
     cp "$repo/bin/$cli" "$core/bin/$cli.mjs"
     cat > "$core/bin/$cli" <<'EOF'
 #!/bin/sh

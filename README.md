@@ -9,11 +9,9 @@ It reads and writes your notes, and keeps talking while long work runs in the ba
 
 ---
 
-Dou is an agent that lives in your notes. Run it from your terminal, ask about anything your notes hold or tell it to write something down; it looks things up with its own tools, answers with the quoted source lines, and commits what it changes. Work that runs long moves to the background, and you keep talking.
+Dou is an agent that lives in your notes. Talk to it from its Mac, iPhone or Android app, or from Feishu; ask about anything your notes hold or tell it to write something down; it looks things up with its own tools, answers with the quoted source lines, and commits what it changes. Work that runs long moves to the background, and you keep talking.
 
 ```text
-$ cd ~/AI && dou
-
 You › What shortcut did I set for opening Raycast?
 Dou › 
   · grep Raycast
@@ -29,7 +27,7 @@ Added it to Decisions.md.
 Changed: Decisions.md · committed 4f2a9c1
 ```
 
-<sub>Illustrative session. Terminal labels are translated for this example.</sub>
+<sub>Illustrative conversation. Labels are translated for this example.</sub>
 
 ## Quick start
 
@@ -47,21 +45,21 @@ To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you 
 
 For new-mail reminders, tell Dou in a channel which connected mailbox to watch. Each new message's sender and subject then appear in that channel until you ask Dou to pause. [Channel mail reminders](docs/plugins.md#new-mail-in-a-channel)
 
-## In the terminal
+## In a conversation
 
-Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words. Ctrl+C stops what Dou is doing now. Ctrl+D disconnects the terminal and leaves the work running.
+Type a message and Dou answers in place, showing its tool steps. An immediate follow-up from the same entrance can join the first message while Dou has yet to act. Once work has begun, the next message waits until the first task finishes or moves to the background after 45 seconds. Ask what Dou is doing, or tell it to stop something, in plain words, or stop a task from its row in the app.
 
-On the primary Mac, the bundled terminal entrance is `/Applications/Dou.app/Contents/Resources/DouCore/bin/dou`. It uses the notes folder selected in the app. An existing installation can continue using its `dou` command. Close the terminal whenever you like. Reopening it shows task progress and the latest result. The primary app registers as a login item and restores interrupted tasks under their original numbers. If macOS requires approval, Dou's settings explain how to allow the login item.
+Close the app whenever you like: the work keeps running on the primary Mac, and reopening any app shows task progress and the latest result. The primary app registers as a login item and restores interrupted tasks under their original numbers. If macOS requires approval, Dou's settings explain how to allow the login item.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    Terminal["Terminal · dou"] -->|Local socket| Agent["Background App · agent"]
-    Agent -->|Stream replies and tool steps| Terminal
+    Apps["Apps · Mac, iPhone, Android, Feishu"] -->|HTTP, relay or Feishu| Agent["Background App · agent"]
+    Agent -->|Stream replies and tool steps| Apps
     Agent <-->|read, locate, grep, cite, write, edit| Workspace["Local files"]
     Agent -->|After 45 s| Background["Background tasks"]
-    Background -->|Post result| Terminal
+    Background -->|Post result| Apps
 ```
 
 One agent handles the conversation. It reads the workspace's instructions and index when available. It keeps recent turns in context and can look up older ones. Its tools read, search, quote and edit notes. The built-in harness also supports web search and controlled local commands. Ask about your notes and Dou cites the source. Say “write this down” and Dou edits the note your workspace routes it to. Instructions for other agents are protected from edits. In a git workspace each finished task that changed notes becomes one commit.

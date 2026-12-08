@@ -19,7 +19,7 @@ struct NotesLocation: Codable {
 }
 
 /// Serves the workspace until stopped, restarting a Core that exits with an error or when `restartNotification` is posted.
-/// Both Mac supervisors and the terminal take the same lock, so only one Core serves a workspace. `environment` is read for
+/// Both Mac supervisors take the same lock, so only one Core serves a workspace. `environment` is read for
 /// each start; without it the Core inherits this process's environment, which an external launcher filled.
 func supervise(state: String, node: String, script: String, workspace: String,
                environment: (() throws -> [String: String])? = nil, restartNotification: String? = nil) throws {

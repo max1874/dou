@@ -2,12 +2,12 @@
 
 Dou is a personal AI agent. One agent works in the conversation, thinking and calling tools the way a coding agent does; a piece of work that runs long moves to the background so the conversation is free again.
 
-There is one Dou per person, ever (Max, 2026-11-19, `AGENTS.md`). Max's primary Mac is the Mac mini. Its Dou.app runs the service, conversation, tasks and schedules and writes its clone of `~/AI`. The terminal connects over a local socket. The MacBook, iPhone and Android apps connect to the same service over the LAN or the encrypted relay. Feishu runs inside the service. The notes clone pulls before each task and pushes after each commit so edits Max makes elsewhere are available to Dou.
+There is one Dou per person, ever (Max, 2026-11-19, `AGENTS.md`). Max's primary Mac is the Mac mini. Its Dou.app runs the service, conversation, tasks and schedules and writes its clone of `~/AI`. The MacBook, iPhone and Android apps connect to the same service over the LAN or the encrypted relay. Feishu runs inside the service. The notes clone pulls before each task and pushes after each commit so edits Max makes elsewhere are available to Dou.
 
 ```mermaid
 flowchart LR
-    Terminal["Terminal · dou"] -->|Messages, Ctrl+C| Service["Background service"]
-    Service -->|Reply, tool steps, background results| Terminal
+    Apps["Mac, iPhone and Android apps"] -->|Messages, stop| Service["Background service"]
+    Service -->|Reply, tool steps, background results| Apps
     Feishu["Feishu private chat"] -->|Long connection| Service
     Service -->|One reply per message| Feishu
     Service --> Agent["Agent · conversation and queue"]
@@ -25,7 +25,7 @@ The primary Mac app remembers the notes folder the owner selected. If that folde
 
 | Boundary | Owns | Source |
 | --- | --- | --- |
-| Terminal and local connection | Input and display, connect or start, local socket framing | [`client.ts`](../src/client.ts), [`local.ts`](../src/local.ts) |
+| Core entry and workspace location | Start the service or prepare a notes folder; state path and the socket that marks a running Core | [`client.ts`](../src/client.ts), [`local.ts`](../src/local.ts) |
 | Background service | Builds the runtime, registers peer harnesses, hands what every entrance says to the agent, renders replies and results, sends each Feishu task's answer until Feishu has taken it, and checks on itself when nothing is running | [`service.ts`](../src/service.ts) |
 | App interface | HTTP and Server-Sent Events for the apps when `DOU_HTTP` is set, and the same routes through the relay: the conversation as items, messages, stop and background, the schedule, a cited note; a bearer token in `<state>/app.json` ([apps](apps.md)) | [`apps.ts`](../src/apps.ts) |
 | Relay | When `DOU_RELAY` is set, connects out to the relay, proves Dou's ID, and serves each phone there over an end-to-end encrypted channel with the same routes as HTTP; keeps its keys in `<state>/relay.json` and the pairing link in `app.json` ([relay](relay.md)). The relay server itself is [`relay/`](../relay), on the Lightsail machine. | [`relay.ts`](../src/relay.ts), [`relay/`](../relay) |
@@ -42,7 +42,7 @@ The primary Mac app remembers the notes folder the owner selected. If that folde
 
 Every message becomes a task with a number. The model gets the workspace's root `AGENTS.md` and `INDEX.md`, the conversation history, and the message followed by how a reply reads: a chat message for a phone, not a report; the answer first, sized to what was asked, at most one question; for something only given to record, only what Dou could not make out, or "好". Where something was recorded is said by the program, from the task's changes and commit, never by the model (2026-11-30: the model's "记进 …" was the one place a record could be claimed without being made). The reply rule rides with the message because in the system prompt it lost to the workspace's rules for coding agents' reports and to Dou's own earlier long replies.
 
-The model calls tools until it answers in plain text, with no step or time limit: only Max, through the `stop` tool or a stop button, ends a task early (Max, 2026-11-25: "先不要设置上限", "你要相信现在的 LLM 的能力", after a 24-step cap cut a Feishu setup off halfway). Its text and one line per tool step stream to the terminal. Nobody predicts how long a task will take: still running after 45 seconds, it moves to the background, where the same loop continues with the context it has built, and the conversation is free again. (Decided with Max on 2026-11-18, replacing a router that could only delegate; the threshold, first 30 seconds, is tuned from traces.) At most two tasks run in the background; when both slots are taken a task stays in the conversation and a new message waits until a slot frees.
+The model calls tools until it answers in plain text, with no step or time limit: only Max, through the `stop` tool or a stop button, ends a task early (Max, 2026-11-25: "先不要设置上限", "你要相信现在的 LLM 的能力", after a 24-step cap cut a Feishu setup off halfway). Its text and one line per tool step stream to the apps. Nobody predicts how long a task will take: still running after 45 seconds, it moves to the background, where the same loop continues with the context it has built, and the conversation is free again. (Decided with Max on 2026-11-18, replacing a router that could only delegate; the threshold, first 30 seconds, is tuned from traces.) At most two tasks run in the background; when both slots are taken a task stays in the conversation and a new message waits until a slot frees.
 
 When the model service cannot be reached at all (no network, DNS or proxy), a task is not failed: its request tries again every ten seconds at whatever step it is, and goes on when the connection opens, so a message said during an outage is answered after it. The wait is said once where the message was asked, shows under the task in the apps, and does not count toward the 45 seconds. A service that answers with an error is retried three times and then reported; a reply cut off midway fails. (Max, 2026-11-26: "重做", after the primary Mac had no DNS for 4.5 hours on 11-24.)
 
@@ -82,7 +82,7 @@ The trace records, per task: the full first request, each model reply with its d
 
 ## Where new work goes
 
-- **Another entrance:** use the service's `command` and task events, as Feishu does. A new adapter must not run its own agent, write task state, or infer task state from terminal output. Define conversation identity and where results go before adding it.
+- **Another entrance:** use the service's `command` and task events, as Feishu does. A new adapter must not run its own agent, write task state, or infer task state from another entrance's output. Define conversation identity and where results go before adding it.
 - **Another capability:** add it as a tool with explicit inputs and permissions, at the boundary that owns what it touches (the workspace for notes). An operation with side effects needs a replay rule and an authorization boundary before it may run after a restart; replaying a task that changed nothing is not a precedent for repeating writes. Workspace writes follow the rule above (intent saved first, never rerun, one commit per finished task), and their authorization is settled: the model judges when to show a change first, and git history is the undo. A capability that reaches outside the workspace (a command, a network call, a message) needs its own rule.
 - **Another source of knowledge:** put loading and source metadata at the workspace boundary. A rendered citation comes from the actual read: the agent supplies a quotation and the workspace finds its line, so the model never supplies a line number.
 - **Another model or host:** keep provider and launch details outside conversation and task policy. The repo accepts injected credentials; personal credential names and scripts stay outside it.

@@ -1,6 +1,5 @@
 import { lstat, unlink } from "node:fs/promises";
 import { createServer } from "node:net";
-import type { Socket } from "node:net";
 import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -17,8 +16,8 @@ import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
 import { digest, jobText, latest, next, scheduleNote, shown, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
-import { connect, receive, write } from "./local.ts";
-import type { Command, Event, Location } from "./local.ts";
+import { connect } from "./local.ts";
+import type { Location } from "./local.ts";
 import { Trace } from "./trace.ts";
 import { Feishu } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
@@ -31,17 +30,6 @@ import { mailPlugin } from "../plugins/mail/index.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
-
-function taskResult(task: Task) {
-  return `Dou #${task.id} · ${task.status}\n${[task.result, task.failure].filter(Boolean).join("\n")}` + cited(task.citations) + linked(task) + changed(task) +
-    (task.sources.length ? "\n实际读取：" + task.sources.join(" → ") : "");
-}
-
-// The end of a reply the user watched being written: its text is already on screen.
-function replyEnd(task: Task) {
-  const outcome = task.status === "已停止" ? "\n已中断。" : task.status === "未完成" ? "\n" + (task.failure ?? task.result) : "";
-  return outcome + cited(task.citations) + linked(task) + changed(task) + "\n";
-}
 
 // A Feishu answer is the whole reply in one message: nobody watched it being written.
 function answer(task: Task) {
@@ -106,20 +94,6 @@ const archivedItem = (entry: Said & { id: string }) => ({
   text: entry.reply, entrance: entry.entrance ?? null, topic: entry.topic ?? null, citations: entry.citations ?? [],
   ...entry.task && taskFields(entry.task),
 });
-
-function taskList(list: readonly Task[]) {
-  return list.map(task => {
-    let status: string = task.status;
-    if (task.status === "排队中") return `Dou #${task.id} · 排队中 · ${task.prompt}`;
-    if (task.status === "进行中") {
-      if (task.background) status += " · 后台";
-      if (task.attempts > 1) status += " · 重启后继续";
-      if (task.step) status += ` · 第 ${task.step} 步`;
-      if (task.sources.length) status += " · 已读 " + task.sources.at(-1);
-    }
-    return `Dou #${task.id} · ${status} · ${task.prompt}`;
-  }).join("\n");
-}
 
 // How long, as Max says it: "8 分钟", "13 小时", "3 天".
 function span(ms: number) {
@@ -189,14 +163,6 @@ export async function serve(location: Location) {
   });
   plugins.register(mailPlugin);
   await plugins.start();
-  const clients = new Set<Socket>();
-  // Whether the conversation's output stopped mid-line, so a command's reply starts on a line of its own.
-  let midLine = false;
-  const broadcast = (event: Event) => {
-    if (event.type === "text") midLine = !event.text.endsWith("\n");
-    for (const client of clients) write(client, event);
-  };
-  const idle = () => { if (!agent.busy) broadcast({ type: "idle" }); };
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
   const undoEvent = (entry: SavedTurn) => {
     const live = agent.list().find(t => t.id === entry.task.id);
@@ -205,17 +171,12 @@ export async function serve(location: Location) {
   };
   const agent: Agent = new Agent(workspace, harnesses, bridge, binDir, store, trace, images, memory, {
     text: (task, text) => {
-      if (!task.background) broadcast({ type: "text", text });
       // The very next item carries a complete literal presentation. A raw delta
       // would briefly show a different recipient before that item arrived.
       if (!task.presented && !isHiddenFromApps(task)) apps?.publish("text", { task: task.id, text });
     },
-    step: (task, { name, subject }) => {
-      if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${[name, subject].filter(Boolean).join(" ")}\n` });
-    },
     // Said once where the message was asked; the apps show it under the task for as long as it lasts.
     waiting: task => {
-      if (!task.background) broadcast({ type: "text", text: (midLine ? "\n" : "") + `  · ${task.waiting}\n` });
       if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
@@ -228,22 +189,10 @@ export async function serve(location: Location) {
       apps?.publish(event.type, event.data);
       if (entry.task.changes.includes(scheduleNote)) publishSchedule();
     },
-    started: task => {
-      broadcast({ type: "busy", id: task.id });
-      broadcast({ type: "text", text: "Dou › " });
-    },
-    moved: task => {
-      broadcast({ type: "text", text: `\nDou #${task.id} · 转到后台继续，做完告诉你。\n` });
-      idle();
-    },
     finished: task => {
-      if (task.background) broadcast({ type: "result", text: taskResult(task) });
-      else broadcast({ type: "text", text: replyEnd(task) });
       if (task.changes.includes(scheduleNote)) publishSchedule();
       if (task.origin === app) agent.deliver([task]);
       else if (task.origin) answerAll();
-      else if (clients.size) agent.deliver([task]);
-      idle();
       void check();
     },
   }, fail, plugins);
@@ -490,45 +439,9 @@ export async function serve(location: Location) {
   };
   let fatal: unknown;
   let closing = false;
-  const server = createServer(socket => {
-    clients.add(socket);
-    socket.on("error", () => {});
-    socket.on("close", () => clients.delete(socket));
-    // What happened while no terminal was connected: tasks under way, and every ended task the user has not seen.
-    const list = agent.list();
-    const current = agent.current;
-    const unseen = list.filter(task => !task.delivered && !task.origin && ended(task));
-    write(socket, { type: "snapshot", text: taskList(list.filter(task => !ended(task))) });
-    for (const task of unseen) write(socket, { type: "snapshot", text: taskResult(task) });
-    // A state file that cannot be saved stops the service; any other error is the client's to see.
-    const guard = (work: () => void) => {
-      try {
-        work();
-      } catch (error) {
-        if (error instanceof StateError) return fail(error);
-        write(socket, { type: "text", text: errorMessage(error) + "\n" });
-        if (!agent.busy) write(socket, { type: "idle" });
-      }
-    };
-    guard(() => agent.deliver(unseen));
-    if (current) {
-      write(socket, { type: "busy", id: current.id });
-      write(socket, { type: "text", text: `Dou #${current.id} › ${current.result}` });
-    } else if (!agent.busy) write(socket, { type: "idle" });
-    receive(socket, data => {
-      const input = data as Command | null;
-      if (!input || typeof input !== "object") return socket.destroy();
-      if ("interrupt" in input) {
-        if (!Number.isSafeInteger(input.interrupt)) return socket.destroy();
-        return guard(() => agent.interrupt(input.interrupt));
-      }
-      if (typeof input.line !== "string") return socket.destroy();
-      guard(() => command(input.line.trim(), text => {
-        write(socket, { type: "text", text: (agent.busy && midLine ? "\n" : "") + text + "\n" });
-        if (!agent.busy) write(socket, { type: "idle" });
-      }, true));
-    });
-  });
+  // Nothing talks over the socket since the terminal went (2026-12-08): listening on it is how a second Core for this
+  // workspace finds the first one running.
+  const server = createServer(socket => socket.destroy());
 
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
@@ -547,7 +460,6 @@ export async function serve(location: Location) {
   const shutdown = () => {
     if (closing) return;
     closing = true;
-    for (const client of clients) client.destroy();
     server.close();
     clearInterval(retry);
     feishu?.close();

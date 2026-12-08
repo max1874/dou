@@ -4,7 +4,7 @@ Status: macOS and iPhone apps built (Max, 2026-11-19: "手机 APP 也要一起�
 
 ## What they are
 
-Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own nothing: the conversation, tasks, schedule and notes stay in the service. The Apple apps are native Swift and share the `DouKit` package (`packages/apple-client`); the Android app is native Kotlin. All show the one conversation whichever entrance a message came from: the app, Feishu, the terminal, or a scheduled job.
+Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own nothing: the conversation, tasks, schedule and notes stay in the service. The Apple apps are native Swift and share the `DouKit` package (`packages/apple-client`); the Android app is native Kotlin. All show the one conversation whichever entrance a message came from: the app, Feishu, or a scheduled job.
 
 - **macOS app** (`clients/mac`): the primary runs its embedded service, the paired secondary opens that same conversation. Both have a rail, the conversation and an inspector for a job or a note. The primary keeps a menu-bar item when its window closes.
 - **iPhone app** (`clients/ios`): the same conversation in a phone layout; scheduled jobs as a list, each job and each note as a sheet.
@@ -13,7 +13,7 @@ Windows onto Max's one Dou, which runs on the Mac mini (`AGENTS.md`). They own n
 
 ## The service's app interface
 
-`src/apps.ts`. When `DOU_HTTP` is set (`host:port`), the service also listens for HTTP there; the terminal keeps its local socket. On the Mac mini it is `0.0.0.0:<port>` so the iPhone reaches it on the home network.
+`src/apps.ts`. When `DOU_HTTP` is set (`host:port`), the service also listens for HTTP there. On the Mac mini it is `0.0.0.0:<port>` so the iPhone reaches it on the home network.
 
 - **Auth**: every request carries `Authorization: Bearer <token>`. The service keeps the token in `<state>/app.json` (`{ address, token, pairing }`, mode 600; `<state>` is `~/.local/state/dou/<workspace id>`). The macOS app on the same machine reads that file; a phone is paired once with the `pairing` link and keeps it in the keychain or keystore. On the home network the token travels in clear over HTTP; through the relay it is inside the end-to-end encrypted channel ([relay](relay.md)).
 - `GET /v1/snapshot` → `{ feishu, model, items }`: whether the Feishu entrance is on, the model's name (`deepseek-flash`), and the conversation, oldest first: 40 recent tasks per topic, older tasks still running or awaiting delivery, and 40 recent notices.
@@ -33,7 +33,7 @@ An **item** is one entry of the conversation, with these fields always present: 
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
 - `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message, a warning about the schedule note or notes changed and not committed (entrance `schedule`), a job paused, resumed or deleted from an app (entrance `app`), or new mail in a channel.
-- `entrance` names the app, Feishu, terminal or scheduler; `entranceKnown: false` marks an old record with no known place, shown with its time alone.
+- `entrance` names the app, Feishu or the scheduler (`terminal` on records from before 2026-12-08); `entranceKnown: false` marks an old record with no known place, shown with its time alone.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.
 - `text` is the reply so far, or the reason it did not finish. When `verbatim` is a string, show and copy it literally: the exact text a tool supplied, such as an email's addresses, links and blank lines.
 - `citations` `{ path, line, quote }` holds the verified excerpts; when a line has several, `sourceExcerpts` carries the full ordered list and clients show it. Opening one marks the current line only if exactly one line holds the quotation; otherwise the reader shows the original quotation and why. Schedule entries link straight to their line.

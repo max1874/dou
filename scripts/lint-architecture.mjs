@@ -8,9 +8,7 @@ const groups = [
     label: "src",
     root: fileURLToPath(new URL("../src/", import.meta.url)),
     allowedImports: {
-      "client.ts": ["local.ts", "harness.ts", "../packages/dou-sdk/index.ts", "service.ts",
-        "node:child_process", "node:fs", "node:fs/promises", "node:os", "node:path",
-        "node:readline", "node:timers/promises", "node:url", "node:util"],
+      "client.ts": ["local.ts", "harness.ts", "service.ts", "node:fs/promises", "node:os", "node:path", "node:url", "node:util"],
       "local.ts": ["node:crypto", "node:fs/promises", "node:os", "node:path", "node:net"],
       "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "plugins.ts", "../plugins/mail/index.ts", "../packages/dou-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts",
         "node:fs/promises", "node:net", "node:events", "node:os", "node:path", "node:url"],

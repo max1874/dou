@@ -10,7 +10,7 @@ Instead, Dou splits cleanly into two layers:
 
 ```mermaid
 flowchart TB
-    Entrances["Entrances · macOS / iOS / Android / Feishu / Terminal / Relay"] --> Core
+    Entrances["Entrances · macOS / iOS / Android / Feishu / Relay"] --> Core
     Core["Dou Core\nOne conversation · Memory & recall · ~/AI git & undo\n30s -> Background · Queue · Schedule · Approval · Trace"]
     Core -->|"Harness protocol\n(run / abort / text / step / link / approval / result)"| DouSDK["packages/dou-sdk\nLightweight native loop · DeepSeek · future exec + Skills"]
     Core -->|"Same protocol"| ClaudeSDK["claude-sdk (planned)\nAnthropic Agent SDK"]

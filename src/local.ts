@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { createConnection } from "node:net";
 import type { Socket } from "node:net";
 
@@ -18,7 +18,6 @@ export async function location(directory: string, expectedState?: string) {
   const selected = expectedState ? directory : await realpath(directory);
   const state = expectedState ?? workspaceState(selected);
   const base = dirname(state);
-  const launcher = join(homedir(), ".config/dou", basename(state), "start-host");
   await mkdir(base, { recursive: true, mode: 0o700 });
   await mkdir(state, { recursive: true, mode: 0o700 });
   for (const path of [base, state]) {
@@ -38,44 +37,7 @@ export async function location(directory: string, expectedState?: string) {
   const workspace = await realpath(path).catch(() => {
     throw new Error(`找不到笔记文件夹 ${path}。请在主 Mac 的 Dou 里重新选择它现在的位置。`);
   });
-  return { workspace, original, state, socket, launcher };
-}
-
-export type Command = { line: string } | { interrupt: number };
-export type Output = { type: "snapshot" | "text" | "result"; text: string };
-// `busy` names the task now in the conversation; `text` continues its output; `result` is an ended task the user did not
-// watch; `idle` means the conversation is free.
-export type Event =
-  | Output
-  | { type: "busy"; id: number }
-  | { type: "idle" };
-
-export function write(socket: Socket, message: Command | Event) {
-  if (!socket.destroyed && socket.writable) {
-    if (socket.writableLength > 1 << 20) socket.destroy();
-    else socket.write(JSON.stringify(message) + "\n");
-  }
-}
-
-export function receive(socket: Socket, handle: (value: unknown) => void) {
-  socket.setEncoding("utf8");
-  let pending = "";
-  socket.on("data", (data: string) => {
-    pending += data;
-    let end: number;
-    while ((end = pending.indexOf("\n")) >= 0) {
-      if (end > 1 << 20) return void socket.destroy();
-      const line = pending.slice(0, end);
-      pending = pending.slice(end + 1);
-      try {
-        handle(JSON.parse(line));
-      } catch {
-        socket.destroy();
-        return;
-      }
-    }
-    if (pending.length > 1 << 20) socket.destroy();
-  });
+  return { workspace, original, state, socket };
 }
 
 export function connect(path: string): Promise<Socket> {

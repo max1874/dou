@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Dou Host.app, the background app that runs Dou's service, and the dou command. With --autostart WORKSPACE
+# Installs Dou Host.app, the background app that runs Dou's service, and the dou-plugin command. With --autostart WORKSPACE
 # (the Mac mini, where Max's one Dou runs), Dou serves that workspace from login on, taking its keys from the env file
 # next to its launcher, and is restarted now.
 set -eu
@@ -18,7 +18,7 @@ mkdir -p "$lib/packages"
 cp -R package.json package-lock.json bin src plugins "$lib/"
 cp -R packages/dou-sdk packages/claude-sdk packages/codex-sdk "$lib/packages/"
 npm ci --omit=dev --no-audit --no-fund --loglevel=error --prefix "$lib"
-ln -sf "$lib/bin/dou" "$bin/dou"
+rm -f "$bin/dou"
 ln -sf "$lib/bin/dou-plugin" "$bin/dou-plugin"
 
 [ "${1:-}" = --autostart ] || exit 0

@@ -60,7 +60,7 @@ final class PrimaryMac {
         NSError(domain: "Dou.PrimaryMac", code: code, userInfo: [NSLocalizedDescriptionKey: text])
     }
 
-    // Match src/local.ts exactly, so the terminal and the Mac use the same lock and archive.
+    // Match src/local.ts exactly, so the Core and the Mac use the same lock and archive.
     private static func workspaceID(_ folder: URL) -> String {
         SHA256.hash(data: Data(folder.path.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
     }
@@ -150,7 +150,7 @@ final class PrimaryMac {
         try save()
     }
 
-    // Returning an open descriptor keeps the same lock as the terminal and both supervisors.
+    // Returning an open descriptor keeps the same lock as both supervisors.
     private static func hostLock(in state: URL) throws -> Int32 {
         for dir in [state.deletingLastPathComponent(), state] {
             try files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -174,7 +174,7 @@ final class PrimaryMac {
         guard !files.fileExists(atPath: remote.path) else { throw message("这台 Mac 已选择连接已有的 Dou。") }
         let host = try hostLock(in: install.state)
         defer { close(host) }
-        // A folder can have been opened separately from a terminal before this Mac was set up.
+        // A folder can have been served under its own state before this Mac was set up.
         let otherState = install.state.deletingLastPathComponent().appending(path: workspaceID(folder))
         let otherHost = otherState.path != install.state.path && files.fileExists(atPath: otherState.path) ? try hostLock(in: otherState) : nil
         defer { if let otherHost { close(otherHost) } }
@@ -328,7 +328,7 @@ final class PrimaryMac {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/DouHost")
         guard [node, helper].allSatisfy({ Self.files.isExecutableFile(atPath: $0.path) }),
               Self.files.isReadableFile(atPath: script.path) else { throw Self.message("这份 Dou.app 缺少运行文件，请重新安装。") }
-        // If the terminal or the previous host already owns this workspace, leave its live work alone.
+        // If the previous host already owns this workspace, leave its live work alone.
         // The helper takes this same lock again before spawning Node, closing the race between starters.
         do { close(try Self.hostLock(in: install.state)) }
         catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) { return }
