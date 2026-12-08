@@ -75,7 +75,7 @@ Local CLIs, skills, and peer workers: you can run installed CLIs (such as lark-c
 // the message being answered, not in the system prompt: there it sat ahead of the workspace's rules for coding agents' reports
 // and twenty earlier long replies, and the same six real messages came back about twice as long (live runs that day).
 // The rule for something only given to record names what to leave out, because "advice only when silence would cost them" let
-// packing tips and opinions through in 11 of 16 such replies of the replay (scripts/replay.ts, 2026-11-26); 1 of 15 after.
+// packing tips and opinions through in 11 of 16 such replies of the benchmark (scripts/dou-benchmark.ts, 2026-11-26); 1 of 15 after.
 const replying = `（The program adds what follows to every message; the user did not write it.）
 How to reply: the user talks to you as to a person and reads you in a chat, mostly on a phone. A reply is a message, not a report, whatever the files above ask of agents that write reports.
 - Lead with the answer or the outcome and stop when it is said. Size the reply to what was asked: a short question, a photo to record or a go-ahead gets a few lines; write at length only when they ask for a list, a comparison or a full explanation.

@@ -6,9 +6,9 @@
 // Feishu, and commands that would act outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real
 // state and notes.
 //
-// Usage: node scripts/replay.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
+// Usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
 //
-// The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/replay/set.json on the primary Mac):
+// The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/benchmark/set.json on the primary Mac):
 //   { "notes": "<the notes repository, a folder of the home directory>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
 //     "images": "<directory of the images the messages carry>", "afterCommit": ["node", "scripts/md_map.ts", "--write"],
 //     "cases": [{ "id": "box-6", "kind": "record", "at": "2026-11-25T23:34:40+08:00", "say": [
@@ -30,20 +30,20 @@ import { parseArgs } from "node:util";
 
 type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number };
 type Case = { id: string; kind: string; at: string; say: Step[] };
-type Replay = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
+type Benchmark = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
 type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
   citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" } } });
-if (!positionals[0]) throw new Error("usage: node scripts/replay.ts <set.json> [--only id,id] [--code <checkout>]");
-const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Replay;
+if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--code <checkout>]");
+const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Benchmark;
 const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..");
 const only = options.only?.split(",");
 const cases = set.cases.filter(({ id }) => !only || only.includes(id));
 
 // Under /tmp, not the per-user temporary folder: the service's local socket must fit in a path of 103 bytes.
-const rig = mkdtempSync("/tmp/dou-replay.");
+const rig = mkdtempSync("/tmp/dou-benchmark.");
 // The service's home is a folder of links to the real home's entries, except that the notes' name leads to the copy. Dou's
 // rules and habits name the notes by their path (~/AI), and a command that read that path put today's notes into the answer
 // to a message of three days before.
@@ -70,7 +70,7 @@ const day = (time: number) => new Date(time + 8 * 3600_000).toISOString().slice(
 // The service is told it is the moment the message was said: with today's clock it answered a message of three days ago as
 // one repeated three days later ("你三天前就记过了").
 const clock = join(rig, "clock.mjs");
-writeFileSync(clock, `const offset = Number(process.env.REPLAY_CLOCK), Real = Date;
+writeFileSync(clock, `const offset = Number(process.env.BENCHMARK_CLOCK), Real = Date;
 globalThis.Date = class Date extends Real {
   constructor(...args) { if (args.length) super(...args); else super(Real.now() + offset); }
   static now() { return Real.now() + offset; }
@@ -117,7 +117,7 @@ async function launch(now: number) {
   const service = spawn(process.execPath, ["--import", clock, join(code, "src/client.ts"), "--serve", "--workspace", notes], {
     stdio: ["pipe", "ignore", "inherit"],
     env: { HOME: home, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base, DOU_HTTP: `127.0.0.1:${port}`, DOU_EXEC: "readonly",
-      REPLAY_CLOCK: String(now - Date.now()), ...model },
+      BENCHMARK_CLOCK: String(now - Date.now()), ...model },
   });
   for (let tries = 0; tries < 100; tries++) {
     await delay(200);
@@ -203,7 +203,7 @@ try {
             .filter(event => event.task === task && event.kind === "tool");
           // The one way left to read today's notes: naming the real folder in full.
           if (tools.some(event => JSON.stringify(event.arguments).includes(set.notes + "/"))) {
-            console.log(`!! task ${task} of ${each.id} read the real notes by their full path; its reply is not a replay`);
+            console.log(`!! task ${task} of ${each.id} read the real notes by their full path; its reply does not count`);
           }
           // A reply standing in for the record. What the task's tools did says whether a write failed or none was tried.
           if (!item.changes.length && /^(?:好[，,]?\s*)?(?:已经?)?记(?:进|下|好|到|在)/u.test(item.text.trim())) {
