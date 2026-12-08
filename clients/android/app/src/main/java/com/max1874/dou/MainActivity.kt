@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val conversation: Conversation by viewModels {
-        viewModelFactory { initializer { Conversation(AccountStore(applicationContext)) } }
+        viewModelFactory { initializer { Conversation(AccountStore(applicationContext), applicationContext.cacheDir) } }
     }
     private val screens: Screens by viewModels()
     /** Asked once per launch; after a refusal the status line says where to turn it on. */

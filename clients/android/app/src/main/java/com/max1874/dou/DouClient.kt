@@ -2,7 +2,9 @@ package com.max1874.dou
 
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.mapNotNull
@@ -124,10 +126,20 @@ class DouClient private constructor(private val transport: Transport) : Closeabl
         }
 
         /** Reaches Dou: straight to the home address when it answers within 2 s or there is no relay, otherwise through the relay. */
-        suspend fun connect(account: Account): DouClient {
+        suspend fun connect(account: Account): DouClient = coroutineScope {
             val home = account.address?.let { Direct(it, account.token) }
-            val relay = account.relay ?: return DouClient(home ?: throw DouError("没有 Dou 的地址。"))
-            return DouClient(if (home?.answers() == true) home else RelayChannel.open(relay, account.token))
+            val relay = account.relay ?: return@coroutineScope DouClient(home ?: throw DouError("没有 Dou 的地址。"))
+            if (home == null) return@coroutineScope DouClient(RelayChannel.open(relay, account.token))
+            // The relay is opened while home is asked, so away from home the 2 s it takes to give up on home are not added to
+            // the relay's own few seconds; at home the relay channel, opened or still opening, is closed again.
+            val away = async { RelayChannel.open(relay, account.token) }
+            if (home.answers()) {
+                away.cancel()
+                runCatching { away.await() }.getOrNull()?.close()
+                DouClient(home)
+            } else {
+                DouClient(away.await())
+            }
         }
     }
 }

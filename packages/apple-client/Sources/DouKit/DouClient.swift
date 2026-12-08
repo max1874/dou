@@ -77,8 +77,15 @@ public struct DouClient: Sendable {
             if let home { return home }
             throw DouError(message: "没有 Dou 的地址。")
         }
-        if let home, await home.answers(within: 2) { return home }
-        return try await RelayChannel.open(relay, token: account.token)
+        guard let home else { return try await RelayChannel.open(relay, token: account.token) }
+        // The relay is opened while home is asked, so away from home the 2 s it takes to give up on home are not added to the
+        // relay's own few seconds; at home the relay channel just opened is closed again.
+        let away = Task { try await RelayChannel.open(relay, token: account.token) }
+        if await home.answers(within: 2) {
+            Task { await (try? away.value)?.close() }
+            return home
+        }
+        return try await away.value
     }
 
     private static let decoder: JSONDecoder = {

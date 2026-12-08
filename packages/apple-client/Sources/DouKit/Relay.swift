@@ -153,7 +153,7 @@ actor RelayChannel: Transport {
         }
     }
 
-    private func close() { fail(CancellationError()) }
+    func close() { fail(CancellationError()) }
 
     private func fail(_ error: Error) {
         guard failure == nil else { return }

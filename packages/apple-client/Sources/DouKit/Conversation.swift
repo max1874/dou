@@ -56,16 +56,20 @@ public final class Conversation {
         loop?.cancel()
         client = nil
         connection = .connecting
+        shown = Shown.key(account)
+        if items.isEmpty, let last = Shown.load(shown) { show(last) }
         loop = Task { [weak self] in
             var wait = Duration.seconds(1)
             while !Task.isCancelled {
                 do {
                     // Each attempt chooses the way in again: home when it answers, the relay otherwise.
                     let (client, events) = try await DouClient.connect(account)
-                    let snapshot = try await client.snapshot()
-                    let schedule = try await client.schedule()
-                    let plugins = (try? await client.plugins()) ?? []
-                    let mail = try? await client.mailStatus()
+                    // Asked together: through the relay each request is a round trip of half a second or more.
+                    async let snapshotReply = client.snapshot()
+                    async let scheduleReply = client.schedule()
+                    async let pluginsReply = try? client.plugins()
+                    async let mailReply = try? client.mailStatus()
+                    let (snapshot, schedule, plugins, mail) = try await (snapshotReply, scheduleReply, pluginsReply ?? [], mailReply)
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
                     self.items = snapshot.items
@@ -78,6 +82,7 @@ public final class Conversation {
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
                     self.connection = .online
+                    self.remember()
                     wait = .seconds(1)
                     for try await event in events { self.apply(event) }
                     self.connection = .offline("连接断了。")
@@ -86,6 +91,7 @@ public final class Conversation {
                     if (error as? DouError)?.unpaired == true {
                         self.client = nil
                         self.connection = .unpaired
+                        Shown.forget(self.shown)
                         return
                     }
                     self.connection = .offline(error.localizedDescription)
@@ -100,6 +106,10 @@ public final class Conversation {
         loop?.cancel()
         loop = nil
         client = nil
+        // Called when the account is let go, so its words are not kept on this device.
+        saving?.cancel()
+        Shown.forget(shown)
+        shown = nil
         for task in imageTasks.values { task.cancel() }
         imageTasks.removeAll()
         connection = .connecting
@@ -137,6 +147,57 @@ public final class Conversation {
             self.schedule = schedule
         case .topics(let topics):
             self.topics = topics
+        }
+        // A reply streams as many pieces; what it came to is kept once it has been still for a moment.
+        saving?.cancel()
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.remember() }
+        }
+    }
+
+    /// The conversation as it was last shown, so the app opens on it while it connects rather than on a blank page.
+    private struct Shown: Codable, Sendable {
+        var items: [Item], topics: [Topic], schedule: Schedule?, feishu: Bool, model: String
+
+        /// One file per Dou, so pairing another one never opens on the first one's words.
+        static func key(_ account: Account) -> URL {
+            let name = account.relay?.id ?? account.address?.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "dou"
+            // The Mac app has no sandbox of its own, so its caches go in a folder named for it.
+            return URL.cachesDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Dou").appending(path: "conversation-\(name).json")
+        }
+
+        static func load(_ file: URL?) -> Shown? {
+            guard let file, let data = try? Data(contentsOf: file) else { return nil }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .millisecondsSince1970
+            return try? decoder.decode(Shown.self, from: data)
+        }
+
+        static func forget(_ file: URL?) {
+            if let file { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    private var shown: URL?
+    private var saving: Task<Void, Never>?
+
+    private func show(_ last: Shown) {
+        items = last.items
+        topics = last.topics
+        schedule = last.schedule
+        feishu = last.feishu
+        model = last.model
+    }
+
+    private func remember() {
+        guard let shown, connection == .online else { return }
+        let last = Shown(items: items, topics: topics, schedule: schedule, feishu: feishu, model: model)
+        Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            try? FileManager.default.createDirectory(at: shown.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? encoder.encode(last).write(to: shown, options: .atomic)
         }
     }
 

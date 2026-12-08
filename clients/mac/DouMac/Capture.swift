@@ -26,6 +26,7 @@ import SwiftUI
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
 /// - `DOU_CAPTURE_SECTION=schedule|search|settings` goes to that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
+/// - `DOU_CAPTURE_OFFLINE=1` takes the window as soon as it shows a conversation, connected or not: what it opens on from its cache.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
 /// - `DOU_CAPTURE_PLAY=inspector|idle` plays that change once the window is ready: it opens and closes the inspector,
@@ -84,7 +85,9 @@ private struct CaptureModifier: ViewModifier {
         let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 860, height: 760)
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
-            if model.account != nil {
+            if environment["DOU_CAPTURE_OFFLINE"] != nil {
+                await until { !model.conversation.items.isEmpty }
+            } else if model.account != nil {
                 await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }

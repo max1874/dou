@@ -155,7 +155,8 @@ public struct ConversationList<Composer: View>: View {
         settle?.cancel()
         settle = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
-            if !Task.isCancelled, following, !atEnd { position.scrollTo(edge: .bottom) }
+            // Even within `atEnd`'s slack: a thread shown before the composer's height was known stops that much short.
+            if !Task.isCancelled, following { position.scrollTo(edge: .bottom) }
         }
     }
 

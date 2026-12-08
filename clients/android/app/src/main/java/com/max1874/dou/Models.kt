@@ -73,6 +73,23 @@ data class Item(
     /** Only a finished reply can be copied: a stopped or unfinished one is not the answer. */
     val copyable get() = status == Status.DONE && text.isNotEmpty()
 
+    /** The item as the service sends it, which [from] reads back. */
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("task", task ?: JSONObject.NULL).put("kind", kind.name.lowercase())
+        .put("entrance", entrance.name.lowercase()).put("topic", topic ?: JSONObject.NULL).put("at", at).put("prompt", prompt)
+        .put("status", status.label).put("text", text).put("verbatim", verbatim)
+        .put("steps", JSONArray(steps.map { JSONObject().put("name", it.name).put("subject", it.subject) }))
+        .put("citations", JSONArray(citations.map {
+            JSONObject().put("path", it.path).put("line", it.line).put("quote", it.quote).put("source", it.source ?: "")
+        }))
+        .put("links", JSONArray(links.map { JSONObject().put("url", it.url).put("title", it.title) }))
+        .put("quote", quote?.let { JSONObject().put("from", if (it.fromDou) "dou" else "self").put("text", it.text).put("images", it.images) })
+        .put("changes", JSONArray(changes)).put("commit", commit).put("background", background).put("events", JSONArray(events))
+        .put("undoable", undoable).put("retryable", retryable).put("failure", failure ?: JSONObject.NULL)
+        .put("took", took ?: JSONObject.NULL).put("images", JSONArray(images))
+        .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("size", it.size) }))
+        .put("words", sentWords)
+
     companion object {
         fun from(json: JSONObject) = Item(
             id = json.getString("id"),
@@ -126,6 +143,8 @@ data class WebLink(val url: String, val title: String) {
 }
 
 data class Topic(val id: String, val name: String) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+
     companion object {
         fun from(json: JSONObject) = Topic(json.getString("id"), json.getString("name"))
     }
@@ -190,6 +209,15 @@ data class Schedule(
         /** A test run asked for from an app. */
         val test: Boolean,
     )
+
+    /** The jobs as the service sends them, which [from] reads back. */
+    fun toJson(): JSONObject = JSONObject().put("sends", sends).put("errors", JSONArray(errors)).put("jobs", JSONArray(jobs.map {
+        JSONObject().put("key", it.key).put("line", it.line).put("when", it.time).put("action", it.action)
+            .put("name", it.name ?: JSONObject.NULL).put("text", it.text).put("paused", it.paused)
+            .put("shown", JSONObject().put("when", it.shown.time).put("text", it.shown.text))
+            .put("next", it.next ?: JSONObject.NULL).put("fired", it.fired ?: JSONObject.NULL)
+            .put("runs", JSONArray(it.runs.map { run -> JSONObject().put("at", run.at).put("due", run.due).put("test", run.test) }))
+    }))
 
     companion object {
         fun from(json: JSONObject) = Schedule(

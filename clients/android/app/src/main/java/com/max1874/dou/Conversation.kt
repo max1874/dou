@@ -7,18 +7,24 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /**
  * Dou's one conversation as the app shows it: the snapshot, kept current by the event stream, reconnecting when it drops.
  * State changes only on the main thread, where viewModelScope runs.
  */
-class Conversation(private val accounts: AccountStore) : ViewModel() {
+class Conversation(private val accounts: AccountStore, private val cache: File) : ViewModel() {
     sealed interface Connection {
         data object Connecting : Connection
         data object Online : Connection
@@ -83,6 +89,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
     }
 
     fun forget() {
+        account?.let { shown(it).delete() }
         accounts.forget()
         pause()
         account = null
@@ -104,6 +111,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
         if (loop != null) return
         connection = Connection.Connecting
         loop = viewModelScope.launch {
+            if (items.isEmpty()) load(shown(account))
             var wait = 1_000L
             while (true) {
                 try {
@@ -112,8 +120,11 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                         coroutineScope {
                             // The stream opens before the snapshot is read, so nothing that happens in between is lost.
                             val events = client.events().produceIn(this)
-                            val snapshot = client.snapshot()
-                            schedule = client.schedule()
+                            // Asked together: through the relay each request is a round trip of half a second or more.
+                            val snapshotReply = async { client.snapshot() }
+                            val scheduleReply = async { client.schedule() }
+                            val snapshot = snapshotReply.await()
+                            schedule = scheduleReply.await()
                             items.clear()
                             items.addAll(snapshot.items)
                             topics = snapshot.topics
@@ -122,6 +133,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                             feishu = snapshot.feishu
                             this@Conversation.client = client
                             connection = Connection.Online
+                            remember()
                             wait = 1_000L
                             for (event in events) apply(event)
                         }
@@ -134,6 +146,7 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
                     connection = Connection.Offline(error.reason(), unpaired)
                     // A refused pairing stays refused: stop, and let the status line lead to pairing again.
                     if (unpaired) {
+                        shown(account).delete()
                         client = null
                         loop = null
                         return@launch
@@ -170,6 +183,41 @@ class Conversation(private val accounts: AccountStore) : ViewModel() {
             is Event.Jobs -> schedule = event.schedule
             is Event.Topics -> topics = event.topics
             is Event.Removed -> items.removeAll { it.id == event.id }
+        }
+        // A reply streams as many pieces; what it came to is kept once it has been still for a moment.
+        saving?.cancel()
+        saving = viewModelScope.launch {
+            delay(2_000)
+            remember()
+        }
+    }
+
+    private var saving: Job? = null
+
+    /** The conversation as it was last shown, one file per Dou, so the app opens on it while it connects. */
+    private fun shown(account: Account) = File(cache, "conversation-" + (account.relay?.id ?: account.address.hashCode().toString()) + ".json")
+
+    private suspend fun load(file: File) {
+        val json = withContext(Dispatchers.IO) { runCatching { JSONObject(file.readText()) }.getOrNull() } ?: return
+        runCatching {
+            val last = Snapshot.from(json)
+            val jobs = json.optJSONObject("schedule")?.let(Schedule::from)
+            if (items.isNotEmpty() || connection == Connection.Online) return
+            items.addAll(last.items)
+            topics = last.topics
+            feishu = last.feishu
+            schedule = jobs
+        }
+    }
+
+    private fun remember() {
+        val account = account ?: return
+        if (connection != Connection.Online) return
+        val json = JSONObject().put("feishu", feishu).put("model", "").put("topics", JSONArray(topics.map { it.toJson() }))
+            .put("items", JSONArray(items.map { it.toJson() })).put("schedule", schedule?.toJson())
+        val file = shown(account)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(cache, file.name + ".part").apply { writeText(json.toString()) }.renameTo(file) }
         }
     }
 
