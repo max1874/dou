@@ -21,19 +21,20 @@ On 2026-11-18 Max decided that the hard split does not fit Dou. The split pays o
 | One resident agent; work outlives the session that started it | [`agent.ts`](../src/agent.ts): one `Agent` per workspace in a background service. Closing the apps leaves tasks running; a long task moves to the background and the conversation goes on. |
 | Whether to move work away is decided structurally, not by the model | The program moves a task once it runs past a threshold, or when a new message arrives; the model is never asked to predict. |
 | The context window as a cache: put in what is likely to be needed, leave the rest outside with a way to fetch it | Every task carries the workspace's `AGENTS.md` and root `INDEX.md` and recent history; other notes are fetched with tools, and `read` pages long files by line range (`start_line`/`end_line`, including negative tail offsets). |
-| A temporary provider or network failure is retried; any other failure is final | [`packages/dou-sdk/model.ts`](../packages/dou-sdk/model.ts) resends a request that got HTTP 408, 429, 5xx or no connection, before any reply has reached the caller. |
-| Separate Dou's resident attention/memory core from pluggable execution harnesses (2026-11-21) | [`src/harness.ts`](../src/harness.ts) defines a peer `Harness` contract; Dou's own loop lives in [`packages/dou-sdk/`](../packages/dou-sdk) as an equal peer to future `claude-sdk` and `codex-sdk` ([harness](harness.md)). |
+| A temporary provider or network failure is retried; any other failure is final | [`packages/dou-sdk/model.ts`](../packages/dou-sdk/model.ts) resends a request that got HTTP 408, 429 or 5xx, and waits for a connection that cannot open, before any reply has reached the caller. |
+| Separate Dou's resident attention/memory core from pluggable execution harnesses (2026-11-21) | [`src/harness.ts`](../src/harness.ts) defines a peer `Harness` contract; Dou's own loop lives in [`packages/dou-sdk/`](../packages/dou-sdk) as an equal peer to `claude-sdk` and `codex-sdk` ([harness](harness.md)). |
 | The model submits something the program can check, and the program renders it | `cite`: the model gives a quotation and the workspace finds its line. The prototype uses the same idea for its accept decisions. |
 | Every task keeps its ID across a restart | An unfinished task that changed nothing restarts from its message under the same number; waiting messages keep their place. |
 | Store the intended effect before doing it, and never repeat it blindly after a restart (the prototype's effect queue, `src/app/effects.ts`) | A write or edit is recorded in the task before the file changes. A task with such a record is not rerun after a restart; Dou reports it unfinished with the notes it touched and commits them marked unfinished. Simpler than the prototype's keyed queue because the only effect is a file in a git repository, where the diff shows what happened. |
+| A chat entrance drops repeated deliveries, keeps a receipt per outbound result, and refuses rather than lets the model split an over-long message | [`feishu.ts`](../src/feishu.ts): each inbound message has a fixed ID and a repeat becomes no second task; each answer is resent under a key derived from its message until Feishu takes it; the program cuts an over-long reply; a configuration Feishu rejects at start turns the entrance off. |
+| A background task that needs a person ends through a structured result with one concrete question, not prose | `dou-tool ask` (2026-12-08): only a task that has changed nothing may ask; it waits holding no model call or slot, across restarts, and Max's answer in its thread starts it over with the question and answer. Mail drafts are confirmed from any entrance (2026-11-30, [plugins](plugins.md)). |
 
 ## Waiting for a capability
 
 These are the prototype's mechanisms to consider as each capability arrives.
 
 - **Anything Dou does without being asked.** Start in a mode that only records what it would have done, and switch it on after Max has read the record. The prototype calls this `observe` and makes it the default. For new mail Max chose an explicit subscription: name the mailbox inside a channel, show new senders and subjects as notices in that channel's conversation (which Feishu also receives), and pause when asked. The primary Mac's mail plugin owns the subscription and the provider position.
-- **The Feishu entrance.** Give each inbound message a fixed ID and drop repeats, so a redelivered message cannot start a second task. Keep a receipt per outbound result with pending, sent and gone states, and send with the receipt's ID as Feishu's idempotency key. Have the program refuse an over-long chat message instead of letting the model split it. Check the bot identity at startup and disable the entrance on bad configuration instead of running half-configured.
-- **A background task that needs Max.** End it through a structured result with a state and at most one concrete question, instead of inferring "waiting for a person" from prose. On 2026-11-30 Max approved the first case, a mail draft that can be confirmed or cancelled from a different entrance. The mail plugin retains the proposal while conversation continues. Other kinds of external action still need their own authorization and recovery rules. [Mail](plugins.md)
+- **Outward actions other than mail.** Each needs its own authorization and recovery rule, as mail drafts have.
 - **Tone on a chat channel.** Confirm a request once and name what will be done, stay quiet while working, and before sending anything ask what Max can now do with it. This is prompt text in the prototype, and reads well.
 
 ## Left out
@@ -47,7 +48,7 @@ These are the prototype's mechanisms to consider as each capability arrives.
 | A router that only dispatches, and a worker's result passing through it before Max sees it | Decided against on 2026-11-18 (above). Dou's program renders the answer and its quoted lines itself, which keeps them exact. |
 | A shell for workers, limited by command shims and prompt text | The prototype's own documents say this is not a security boundary. Dou's agent gets named tools with path checks. |
 | Recovery by telling the model not to repeat finished actions | Dou requires a replay rule the program enforces. |
-| SQLite, a management panel, an HTTP API, versioned prompt overrides | Operations for a team. Dou's state is a few turns and twenty tasks in one file, and its prompts are code. |
+| SQLite, a management panel, an operations API, versioned prompt overrides | Operations for a team. Dou's state is one file of recent tasks plus a memory file per day, its HTTP interface serves only its own apps, and its prompts are code. |
 
 ## What neither source answers
 

@@ -11,8 +11,6 @@ export { Model } from "./model.ts";
 export { discoverSkills, formatSkillsPrompt, loadSkillFile, parseFrontmatter, skillToolDefinition } from "./skills.ts";
 export { errorMessage, Failure, tool } from "./types.ts";
 export type {
-  ApprovalDecision,
-  ApprovalRequest,
   ExecClassification,
   ExecMode,
   ExecResult,
@@ -41,8 +39,6 @@ export type DouSdkOptions = {
   skillDirs?: readonly string[];
   /** Lowercase basenames protected from `write`/`edit` (e.g. `["agents.md", "claude.md"]`). */
   protectedFiles?: readonly string[];
-  /** When true, mutating `exec` commands refuse unless an `onApproval` callback explicitly approves them. */
-  requireApprovalForWrites?: boolean;
 };
 
 /**
@@ -56,14 +52,12 @@ export class DouSdk {
   readonly #execMode: ExecMode;
   readonly #skillDirs: readonly string[];
   readonly #protectedFiles: readonly string[];
-  readonly #requireApprovalForWrites: boolean;
 
   constructor(options: DouSdkOptions = {}) {
     this.#model = new Model(options.baseUrl, options.model, options.apiKey);
     this.#execMode = options.execMode ?? parseExecMode(process.env.DOU_EXEC);
     this.#skillDirs = options.skillDirs ?? [];
     this.#protectedFiles = options.protectedFiles ?? [];
-    this.#requireApprovalForWrites = options.requireApprovalForWrites ?? false;
   }
 
   get name(): string {
@@ -90,7 +84,6 @@ export class DouSdk {
       skills,
       skillDirs: this.#skillDirs,
       protectedFiles: this.#protectedFiles,
-      requireApprovalForWrites: this.#requireApprovalForWrites,
     });
   }
 }

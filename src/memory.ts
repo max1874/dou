@@ -178,12 +178,9 @@ export class Memory {
   #imageNames?: Set<string>;
   // Source cards recovered once (2026-12-01) for answers kept before tasks recorded their own, by the row they belong to.
   readonly #cards: Record<string, { citations: NonNullable<Said["citations"]> }> = {};
-  // Whether this state kept nothing yet, so what it already holds can be written down once.
-  readonly empty: boolean;
 
   constructor(state: string) {
     this.#directory = join(state, "memory");
-    this.empty = !existsSync(this.#directory);
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
     const cards = join(this.#directory, "legacy-source-cards.json");
     if (existsSync(cards)) {

@@ -2,7 +2,11 @@
 
 On 2026-11-20, after comparing Dou with Linger ([competitors](competitors.md)), Max asked how Dou could become a product. On 2026-11-23 and 2026-11-24, Max settled the product shape, domain, and server split (recorded in `AGENTS.md`).
 
-## Settled shape (Max, 2026-11-23 / 2026-11-24)
+## Direction since 2026-12-04: Dou runs in the cloud
+
+Max chose C of three options (Max, 2026-12-04: "C：Dou 跑在云上，Mac 都只是窗口。然后我们自己用 Macmini == 云"): no Mac app runs the Core or picks a role; every Mac, like every phone, is a window onto a Dou that runs elsewhere, and for Max the Mac mini is that cloud. This supersedes the two Mac roles below, which are still what the app does. Open before building, to discuss with Max: where a user's notes live, how a new user gets a cloud Dou, and where channel plugins (Feishu, mail) run. It also reopens the deferred hosting question further down.
+
+## Settled shape (Max, 2026-11-23 / 2026-11-24), as built
 
 **All-in-one local-first desktop app (`Dou.app`), open source and self-hosted first; E2E relay for away-from-home access.**
 
@@ -17,7 +21,7 @@ On 2026-11-20, after comparing Dou with Linger ([competitors](competitors.md)), 
   - Domain: `yourdou.com` (Spaceship registrar, Cloudflare DNS).
   - Site & privacy policy: Cloudflare Pages (`yourdou` project → `https://yourdou.com/`, `/zh/`, `/privacy/`, `/zh/privacy/`).
   - E2E relay: `wss://relay.yourdou.com` on existing AWS Lightsail Singapore (`/opt/dou-relay` behind Caddy TLS).
-  - Distribution (planned): DMG/updates on GitHub Releases or Cloudflare R2.
+  - Distribution: notarized DMG and Sparkle zip on GitHub Releases, with `appcast.xml` at the repository root (`scripts/release-mac`, [apps](apps.md#building-and-deploying)); the iPhone app on TestFlight.
 
 ## Main risk: day one
 
@@ -44,7 +48,7 @@ In order of how much they block:
 1. **First installation by another person.** The Mac app bundles its supervisor, Core, Node and Git. A primary picks a notes folder and supplies its API key during setup (saving a new one in Settings restarts the Core); a secondary pairs with that primary. On an isolated installation with a substitute model, the primary's terminal quoted a line from the selected folder, a paired client corrected it, and the terminal quoted the correction. Signing for public distribution, a new person's actual account and an unattended system login still need observation.
 2. **External OAuth & plugin setup.** Built-in Gmail OAuth (`dou-mail` GCP project) was already marked In production when inspected on November 25. At that reading Max had authorized four accounts, and new users still saw Google’s unverified-app screen. Both Gmail scopes are restricted, so one-click sign-in for other people needs Google verification plus a CASA Tier 2 assessment by a paid lab, renewed yearly. On 2026-11-27 Data Access (scopes, usage justification, demo video `https://youtu.be/z8zKstLG-oc`) was saved, but the verification request was left unsubmitted because submitting commits to CASA. A survey of 27 open-source mail clients and agents found no CASA exemption for local apps: Thunderbird Android/K-9, Mailspring, FairEmail and MailMate all had to do it, and shared unverified clients were revoked (gmvault, Mailpile). The free routes all have the user bring credentials: their own OAuth client (Roundcube, Nextcloud Mail, n8n and Home Assistant self-host, gogcli, OpenClaw, Gmail MCP servers), ideally created in Google's **Personal mode** (only the creating account can authorize; no verification, user cap, 7-day expiry or warning screen; a new-project-only, permanent choice; Workspace admins may still need to allow Gmail), or an app password over IMAP/SMTP (Delta Chat, aerc; needs 2-Step Verification, unavailable under Advanced Protection and on many Workspace accounts). Max chose the bring-your-own-client route on 2026-11-29 ("那我们也走这条吧"); the primary Mac now guides a user through creating their personal project, enabling Gmail and importing the Desktop client JSON into the existing mail plugin. The next field observation is a new person completing Google's consent and reading their own first message. [First connection](plugins.md#connect-your-own-gmail-account) Cindy ships its own client and prepares Google's review; Linger hands sign-in to Composio ([competitors](competitors.md#connect-a-personal-gmail-account)). Feishu remains an optional local channel plugin.
 3. **Max-specific defaults.** Beijing time, lunar dates, and Chinese-only prompts/copy.
-4. **Distribution & client parity.** Signed/notarized macOS DMG (GitHub Releases or Cloudflare R2), plus bringing iOS (`DouPhone`, TestFlight build 5 is on `5101f51`) and Android (`clients/android`) up to parity with `DouMac` (Topics, `HistoryView` / infinite scroll-up, `NO_ALERT` filtering, restrained `coss.com/ui` + typography).
+4. **Distribution & client parity.** The notarized macOS release and Sparkle updates exist (`scripts/release-mac`); no public download is linked yet. Android has never been accepted on a device.
 
 *(Already resolved: zero-config workspaces without pre-existing `AGENTS.md`/`INDEX.md` landed in `06a1f0d`; App Store Connect Paid Applications agreement is signed and TestFlight build `0.1.0 (5)` is live; `yourdou.com` and `wss://relay.yourdou.com` are live.)*
 

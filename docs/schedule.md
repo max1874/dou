@@ -62,7 +62,7 @@ The clock records an occurrence together with the task or outgoing reminder that
 
 1. The 16 plain reminders become `发` lines. Each Hermes job is paused in the same step its line lands (pausing Hermes's jobs needs Max's yes; nothing on Hermes is deleted).
 2. For a week, the apps and the trace show each job's firings; a miss is compared against what Hermes would have sent.
-3. The five jobs that need data from the web (weather, GitHub Trending, F1 tickets, gold price, doorbell battery) wait for the tools discussion (agenda item 3): Dou cannot reach the web yet.
+3. The five jobs that need data from the web (weather, GitHub Trending, F1 tickets, gold price, doorbell battery) waited for the tools discussion (agenda item 3); Dou has since gained web search and controlled local commands, so they can be `做` jobs.
 4. The four home-appliance jobs go to Home Assistant automations or `home-bot`, not to Dou.
 5. Once nothing on Hermes is on, its container stops (Max's yes) and its data is archived for 90 days.
 

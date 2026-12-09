@@ -47,17 +47,6 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type ApprovalRequest = {
-  tool: string;
-  summary: string;
-  detail?: string;
-};
-
-export type ApprovalDecision = {
-  allow: boolean;
-  reason?: string;
-};
-
 export type SideEffect = {
   tool: string;
   summary: string;
@@ -124,7 +113,6 @@ export type SdkCallbacks = {
   /** Called with a file's new content before it is saved; throwing refuses the write. */
   beforeFileWrite?: (path: string, content: string) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
-  onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };
 
 export type SdkResult = {

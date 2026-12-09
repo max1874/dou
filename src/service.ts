@@ -457,8 +457,8 @@ export async function serve(location: Location) {
   // commands (AGENTS.md): every line is said to Dou.
   function command(line: string, reply: (text: string) => void, owner: boolean, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [], at?: number) {
     const task = agent.send(line, origin, pictures, quote, undefined, files, owner, at);
-    // A message normally waits only for what Dou is saying now; with both background slots taken the wait can be long.
-    if (task.status === "排队中" && agent.crowded) reply("（手上两件事还在做，这条等其中一件做完就接着说）");
+    // A message starts at once beside what is running; only with every background slot taken does it wait, maybe long.
+    if (task.status === "排队中" && agent.crowded) reply("（手上的事都还在做，这条等其中一件做完就接着说）");
   }
 
   let stop!: () => void;

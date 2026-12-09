@@ -1,5 +1,7 @@
 # Three open questions after the 2026-11-26 pass: a proposal, nothing built
 
+What became of it: question 1's option (b) was built on 2026-12-09, as per-note write locks, when messages began to run in parallel again (`AGENTS.md`, "How the agent works").
+
 Max asked for a written proposal with one recommendation each (2026-11-26). The numbers are from Dou's own trace on the primary Mac, 2026-11-19 to 11-26: 140 tasks, 721 requests to the model, 22.8 M prompt tokens of which 19.8 M came from the provider's cache, 0.29 M completion tokens. Prices are DeepSeek's published ones, read on 2026-11-26 (per million tokens, off-peak / peak; peak is 09:00–12:00 and 14:00–18:00 Beijing time on weekdays):
 
 | Model | Input from cache | Input not from cache | Output |

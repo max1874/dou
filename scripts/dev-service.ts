@@ -54,14 +54,14 @@ const task = (id: number, ago: number, origin: string | undefined, prompt: strin
   steps: [], sources: ["AGENTS.md", "INDEX.md"], citations: [], changes: [], commit: "", events: [], took: 4200, step: 1, attempts: 1, ...more,
 });
 const tasks = [
-  task(1, 26 * hour, undefined, "我打开 Raycast 的快捷键是什么？", "连按两下 ⌘。", {
+  task(1, 26 * hour, "app", "我打开 Raycast 的快捷键是什么？", "连按两下 ⌘。", {
     steps: [{ name: "grep", subject: "Raycast" }, { name: "read", subject: "Guides/Mac快捷键.md" }],
     citations: [{ path: "Guides/Mac快捷键.md", line: 5, quote: "打开 Raycast：连按两下 ⌘" }] }),
   task(2, 5 * hour, "om_seed", "记一下：截图统一用 CleanShot X", "记到 Decisions.md 里了。", {
     steps: [{ name: "read", subject: "Decisions.md" }, { name: "edit", subject: "Decisions.md" }],
     changes: ["Decisions.md"], commit: "已提交 4f2a9c1" }),
   task(3, 2 * hour, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我",
-    "我现在还查不了天气：Dou 只能读你的笔记，连不上网。等工具那一步做完，这个任务就能真的查了。"),
+    "明天北京晴，-3 到 6 度，北风二三级，早上出门多穿一件。"),
   task(6, 30 * 60_000, "app", "每月 5 号提醒我换视频会员", "加好了，下次是 12 月 5 日 08:00，发到飞书。", {
     steps: [{ name: "read", subject: "定时任务.md" }, { name: "edit", subject: "定时任务.md" }], changes: ["定时任务.md"],
     commit: "已提交 a1b2c3d", events: ["已加定时任务 · 每月 5 日 08:00 · 该换视频会员了"], took: 13700 }),

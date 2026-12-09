@@ -65,7 +65,7 @@ val Step.displaySubject: String
         return if (text.length > 44) text.take(43) + "…" else text
     }
 
-/** The step as a short line, in the words the terminal uses for Dou's tools. */
+/** The step as a short line, in the words every app uses for Dou's tools. */
 val Step.label get() = displaySubject.let { if (it.isEmpty()) verb else "$verb $it" }
 
 private val noteTools = setOf("read", "locate", "find", "grep", "cite", "write", "edit")

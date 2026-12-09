@@ -1,5 +1,5 @@
 #!/bin/bash
-# Xcode packages the same service the terminal uses. Only the build needs the network, and only the first one: what it
+# Xcode packages the Core service from this repository. Only the build needs the network, and only the first one: what it
 # fetches (Node, Git, the locked dependencies) is pinned by checksum or lockfile and kept in one cache for every build
 # folder and worktree on this Mac. Kept beside each build instead, every fresh build folder fetched 200 MB again, and on
 # 2026-12-02 a Release build failed on a dropped connection and then sat for twenty minutes on a slow one.

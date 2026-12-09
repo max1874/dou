@@ -13,7 +13,6 @@ export type LoopConfig = {
   skills?: readonly SkillMeta[];
   skillDirs?: readonly string[];
   protectedFiles?: readonly string[];
-  requireApprovalForWrites?: boolean;
 };
 
 function sanitizeForTrace(messages: readonly Message[]) {
@@ -39,8 +38,8 @@ function boundToolOutput(output: string): string {
   return `${output.slice(0, head)}\n…（工具输出过长，已省略 ${output.length - maxToolOutputChars} 字）…\n${output.slice(-tail)}`;
 }
 
-// `dou-tool` subcommands (including `cd <dir> && dou-tool ...` or chained `dou-tool ... && dou-tool ...`) are quiet
-// (`cite`/`schedule`) or emit their own semantic steps (`recall`/`stop`/`delegate`) from Dou Core.
+// `dou-tool` subcommands (including `cd <dir> && dou-tool ...` or chained `dou-tool ... && dou-tool ...`) get no generic
+// exec step: Dou Core shows each its own step, or none.
 export function isDouBridgeCommand(command: string): boolean {
   const segments = splitShellSegments(command.trim());
   let hasBridge = false;
@@ -138,22 +137,6 @@ export async function runLoop(
       if (config.execMode === "readonly") {
         return {
           output: "Command refused: exec is running in readonly mode and this command may have side effects.",
-          failed: true,
-          ms: Math.round(performance.now() - started),
-        };
-      }
-      if (callbacks.onApproval) {
-        const decision = await callbacks.onApproval({ tool: "exec", summary: purpose, detail: command });
-        if (!decision.allow) {
-          return {
-            output: `Command declined by user${decision.reason ? ": " + decision.reason : ""}`,
-            failed: true,
-            ms: Math.round(performance.now() - started),
-          };
-        }
-      } else if (config.requireApprovalForWrites) {
-        return {
-          output: "Command requires user approval before running a mutating command, and no approval channel is attached.",
           failed: true,
           ms: Math.round(performance.now() - started),
         };

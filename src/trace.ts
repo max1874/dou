@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const keepDays = 14;
@@ -11,7 +11,7 @@ const day = (time: number) => {
 };
 
 // Every model call and tool call of every task, in full, one JSON line each, a file per day under the workspace's private
-// state. It is what /trace shows and what tuning reads; it is kept for two weeks and never sent anywhere. A trace that
+// state. It is what tuning and the benchmark read; it is kept for two weeks and never sent anywhere. A trace that
 // cannot be written must not stop the agent: the first failure goes to the host log and tracing stops.
 export class Trace {
   readonly #directory: string;
@@ -49,25 +49,5 @@ export class Trace {
     } catch (error) {
       this.#fail(error);
     }
-  }
-
-  // Newest day first, parsing only this task's lines, back to the day its first attempt started.
-  read(task: number): Entry[] {
-    const mark = `"task":${task},`;
-    const found: Entry[] = [];
-    for (const name of this.#files().reverse()) {
-      const entries = readFileSync(join(this.#directory, name), "utf8").split("\n").flatMap(line => {
-        if (!line.includes(mark)) return [];
-        try {
-          const entry = JSON.parse(line) as Entry;
-          return entry.task === task ? [entry] : [];
-        } catch {
-          return [];
-        }
-      });
-      found.unshift(...entries);
-      if (entries.some(entry => entry.kind === "start" && entry.attempt === 1)) break;
-    }
-    return found;
   }
 }

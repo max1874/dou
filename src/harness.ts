@@ -1,6 +1,6 @@
 // Pure, symmetric execution harness protocol (docs/harness.md).
-// Every SDK (`packages/dou-sdk`, future `claude-sdk`, `codex-sdk`) implements the exact same `Harness` interface:
-// Dou Core never passes in-process JS tool callbacks; Dou-specific capabilities (`cite`, `recall`, `stop`, `schedule`)
+// Every SDK (`packages/dou-sdk`, `claude-sdk`, `codex-sdk`) implements the exact same `Harness` interface:
+// Dou Core never passes in-process JS tool callbacks; Dou-specific capabilities (`cite`, `recall`, `ask`, `keep`, …)
 // are reached uniformly by every SDK via `bin/dou-tool` over the task's private local bridge socket.
 
 // A user message with images is a list of parts; providers take images as data: URLs.
@@ -15,18 +15,6 @@ export type Step = { name: string; subject: string };
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-// Structured human-in-the-loop approval request for external side-effect tools (docs/harness.md).
-export type ApprovalRequest = {
-  tool: string;
-  summary: string;
-  detail?: string;
-};
-
-export type ApprovalDecision = {
-  allow: boolean;
-  reason?: string;
-};
 
 export type SideEffect = {
   tool: string;
@@ -89,7 +77,6 @@ export type HarnessCallbacks = {
   /** Called with a file's new content before it is saved; throwing refuses the write. */
   beforeFileWrite?: (path: string, content: string) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
-  onApproval?: (request: ApprovalRequest) => Promise<ApprovalDecision>;
 };
 
 export type HarnessResult = {

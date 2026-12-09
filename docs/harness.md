@@ -4,74 +4,69 @@ Recorded 2026-11-21 (Max: "把我们自己这套变成 `dou-sdk`，这样就优�
 
 ## Why split Dou Core from execution harnesses
 
-Wrapping external CLIs (`lark-cli`, `gh`, `asc`, mail, calendar) one by one as hand-written TypeScript tools does not scale, and hardcoding Dou's own DeepSeek loop inside `src/agent.ts` makes future external harnesses (`claude-sdk`, `codex-sdk`) second-class bolt-ons.
-
-Instead, Dou splits cleanly into two layers:
+Wrapping external CLIs (`lark-cli`, `gh`, `asc`, mail, calendar) one by one as hand-written TypeScript tools does not scale, and hardcoding Dou's own DeepSeek loop inside `src/agent.ts` would make other harnesses second-class bolt-ons. So Dou has two layers:
 
 ```mermaid
 flowchart TB
-    Entrances["Entrances · macOS / iOS / Android / Feishu / Relay"] --> Core
-    Core["Dou Core\nOne conversation · Memory & recall · ~/AI git & undo\n30s -> Background · Queue · Schedule · Approval · Trace"]
-    Core -->|"Harness protocol\n(run / abort / text / step / link / approval / result)"| DouSDK["packages/dou-sdk\nLightweight native loop · DeepSeek · future exec + Skills"]
-    Core -->|"Same protocol"| ClaudeSDK["claude-sdk (planned)\nAnthropic Agent SDK"]
-    Core -->|"Same protocol"| CodexSDK["codex-sdk (planned)\nOpenAI Codex SDK"]
+    Entrances["Entrances · Mac / iPhone / Android apps (LAN or relay) · Feishu"] --> Core
+    Core["Dou Core\nOne conversation · Memory & recall · ~/AI git & undo\n45 s → background · per-note write locks · Schedule · Trace"]
+    Core -->|"Harness protocol (run, streaming callbacks)"| DouSDK["packages/dou-sdk\nDou's own loop · DeepSeek · fs tools · skills · exec"]
+    Core -->|"Same protocol"| ClaudeSDK["packages/claude-sdk\nthe claude CLI, stream-json"]
+    Core -->|"Same protocol"| CodexSDK["packages/codex-sdk\nthe codex CLI, exec --json"]
 ```
 
-### What stays in Dou Core forever
-No matter which harness executes a turn or background worker, these invariants never move into an SDK:
+### What stays in Dou Core
 
-1. **One person, one Dou**: one unified conversation across every entrance, with `memory/` and `~/AI` as the sole durable memory.
-2. **Memory sovereignty**: third-party SDKs may keep ephemeral caches, but Dou owns canonical history and injects context into every turn. Switching harnesses never splits Max's context or creates a second Dou.
-3. **Lifecycle and attention**: 30s auto-backgrounding, turning immediately to a new message, background slots, crash recovery, and scheduled jobs (`定时任务.md`) live in Dou Core.
-4. **Verified citations and git commits**: `cite` line verification, `recall`, `stop` (background task control), and one-task-one-commit with undo stay owned by Dou Core and are exposed downwards to any harness (in-process for `dou-sdk`, local MCP for external SDKs).
+Whichever harness runs a turn, these never move into an SDK:
+
+1. **One person, one Dou**: one conversation across every entrance, with `memory/` and `~/AI` as the only durable memory. An SDK may keep ephemeral caches; Dou owns canonical history and injects context into every turn, so switching harnesses never splits Max's context.
+2. **Lifecycle and attention**: moving a task to the background after 45 s or when a new message arrives, background slots, per-note write locks, crash recovery and scheduled jobs (`定时任务.md`).
+3. **Verified citations and git commits**: `cite` line verification, `recall`, `stop`, `ask`, and one commit per task with undo, offered to every harness through the same bridge.
 
 ## Connection to DeepSeek Super-agent
 
-This completes the second half deferred in [`super-agent.md`](super-agent.md) on 2026-11-18:
+This is the half [`super-agent.md`](super-agent.md) deferred on 2026-11-18: the resident Dou stays close to `~/AI`, its memory and Max's attention, and runs everyday requests on the default harness without a router; long, CLI-heavy or coding work can go to an isolated worker on another harness (`dou-tool delegate`), streaming its steps into the task while Dou stays the single voice.
 
-- **Resident Dou** stays close to `~/AI`, full memory, and Max's attention. Short everyday requests run directly on the default harness (`dou-sdk`) without router drift.
-- **Peer harnesses as isolated workers**: long, multi-step, CLI-heavy, or coding workloads can run in isolated background workers powered by `dou-sdk`, `claude-sdk`, or `codex-sdk`, streaming unified `step` events back to all clients while Dou remains the single voice talking to Max.
-- **Structured safety boundaries (settled 2026-11-21):**
-  - **No generic per-command approval popups:** Max rejected generic write-command popups ("99% 的审批都会被默认 yes" — approval fatigue / security theater).
-  - **Three structural layers instead:** (1) hard-blocked destructive & credential-exfiltration patterns in `exec.ts` plus stripped child env; (2) reversible & everyday actions run silently with transparent timeline steps, one-task git commit + undo for `~/AI`, and pre-execution `onSideEffect` accounting so crashed tasks never blindly replay; (3) for future productized users, irreversible outward actions (sending messages/emails to others, deleting remote data) are controlled by **one-time capability switches and draft-first defaults** (not repetitive per-command popups). `onApproval` stays reserved only for rare explicit gates if ever needed.
-  - **`observe` mode**: future proactive/event-driven triggers start record-only before turning on autonomous actions.
+Safety boundaries, settled 2026-11-21:
 
-## The symmetric Harness contract (`src/harness.ts` + `src/bridge.ts` + `bin/dou-tool`)
+- **No per-command approval popups.** Max rejected them ("99% 的审批都会被默认 yes"). An approval callback in the contract was never wired to anything and was removed on 2026-12-09.
+- **Three structural layers instead:** (1) hard-blocked destructive and credential-reading commands in `exec.ts`, and a child environment stripped of secrets; (2) reversible, everyday actions run without asking and show as steps, with one commit per task and undo for `~/AI`, and `onSideEffect` recorded before a command runs so a crashed task is never replayed blindly; (3) for outward actions that cannot be undone (messages and email to other people, deleting remote data), draft-first defaults and one-time capability switches, as the mail plugin does ([plugins](plugins.md)).
+- **`observe` mode**: proactive, event-driven triggers start by only recording what they would do ([super-agent](super-agent.md)).
 
-`src/agent.ts` depends **only** on `src/harness.ts` (and `src/bridge.ts`), and is statically prevented by `scripts/lint-architecture.mjs` from importing any concrete SDK (`packages/dou-sdk`, `claude-sdk`, `codex-sdk`).
+## The symmetric Harness contract (`src/harness.ts`, `src/bridge.ts`, `bin/dou-tool`)
 
-**Zero in-process privilege (2026-11-21):** Dou Core never passes JS tool callbacks into a harness. Instead, every SDK owns its own general-purpose file/search/shell/skill tools and talks back to Dou Core's product capabilities (`cite`, `recall`, `stop`, `schedule`) through the **exact same CLI + private Unix socket bridge**:
+`src/agent.ts` depends only on `src/harness.ts` and `src/bridge.ts`; `scripts/lint-architecture.mjs` stops it importing any concrete SDK, and stops the SDK packages importing `src/`.
 
-- `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints an ephemeral per-task token injected via `request.env` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`, `PATH`).
-- `bin/dou-tool` (`cite`, `recall`, `stop`, `schedule`) works identically inside `dou-sdk`, `claude-sdk`, and `codex-sdk` — zero MCP, zero hooks, zero asymmetry.
-- Post-turn workspace reconciliation (`workspace.reconcile()`) runs in Dou Core after **any** SDK finishes: the built-in SDK reports named writes and lets the workspace observe which files became dirty during a shell command. An external harness without those notifications uses the turn-wide Git comparison. The workspace reverts any unauthorized edit to `AGENTS.md` / `CLAUDE.md` or unreadable `定时任务.md`, computes schedule events, and commits changed notes as one revertible commit.
+The Core never passes JS tool callbacks into a harness. Every SDK owns its own file, search, shell and skill tools, and reaches the Core's capabilities through one CLI over a private Unix socket. No MCP and no hooks are involved:
 
-A `Harness` implements:
+- `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints a per-task token, injected through `request.env` with the socket path and `PATH` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`).
+- `bin/dou-tool` works the same inside every SDK: `cite`, `recall`, `digest`, `stop`, `ask`, `answer`, `schedule`, `keep`, `delegate`, and `dou-tool <plugin> <action>` for plugin actions. The Core handles them all in `agent.ts`.
+- After any SDK finishes a turn, the Core reconciles the workspace (`workspace.reconcile()`): `dou-sdk` reports its named writes and brackets each shell command so the workspace sees which files it changed; a harness without that falls back to a turn-wide Git comparison. The workspace reverts an edit to `AGENTS.md` / `CLAUDE.md` or an unreadable `定时任务.md`, computes schedule events, and commits the changed notes as one revertible commit.
 
-- `readonly id: string` — stable identifier (`"dou-sdk"`, `"claude-sdk"`, `"codex-sdk"`).
-- `readonly name: string` — runtime/model label shown to clients (e.g. `"deepseek-flash"`).
-- `readonly capabilities?: { exec: boolean; skills: boolean }`
-- `run(signal, request, callbacks) -> Promise<HarnessResult>` — runs one turn to completion:
-  - **Input (`HarnessRequest`)**: `system`, `history` (canonical turns with text/images), `prompt` (text/images), `cwd`, `env` (task-scoped bridge env).
-  - **Callbacks (`HarnessCallbacks`)**: `onStart`, `onStepStart`, `onText`, `onStep`, `onLink`, `onModel`, `onTool`, `onSideEffect`, and reserved `onApproval`.
-  - **Output (`HarnessResult`)**: `{ text, links }` (or throws on failure/abort/timeout).
+A `Harness` has:
 
-`HarnessRegistry` in `src/harness.ts` holds all registered peer harnesses and a default harness ID, wired at startup in `src/service.ts`.
+- `id` (`"dou-sdk"`, `"claude-sdk"`, `"codex-sdk"`) and `name`, the model label shown to clients (e.g. `"deepseek-flash"`).
+- `capabilities?: { exec, skills, reportsWorkspaceWrites? }`; the Core reads only `reportsWorkspaceWrites`.
+- `run(signal, request, callbacks) → Promise<{ text, links }>`, which runs one turn to completion or throws.
+  - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`.
+  - `callbacks`: `onStart`, `onStepStart`, `onText`, `onStep`, `onWaiting`, `onLink`, `onModel`, `onTool`, `beforeCommand`, `beforeFileWrite` (the per-note write lock) and `onSideEffect`.
+
+`HarnessRegistry` holds the harnesses. `src/service.ts` registers all three at start, `dou-sdk` first; `DOU_HARNESS` (`dou-sdk` by default) chooses which one runs the conversation, and any of them can be named in `dou-tool delegate --harness <id>`. The Mac app passes no `DOU_HARNESS`, so only a launcher env file can set it.
+
+Known gaps: `claude-sdk` and `codex-sdk` ignore `beforeFileWrite`, so a delegated Claude or Codex worker that edits a note does not take that note's write lock; and they start the `claude` and `codex` CLIs without disabling the user's own MCP servers, which those CLIs may load (inferred from the arguments, not observed).
 
 ## `packages/dou-sdk`
 
-`packages/dou-sdk` (`@dou/sdk`) is a self-contained, general-purpose TypeScript Agent SDK with **zero imports from `src/`**:
+`packages/dou-sdk` (`@dou/sdk`) is a self-contained, general-purpose TypeScript Agent SDK with no imports from `src/`:
 
-- `types.ts` — SDK-owned types (`Tool`, `Message`, `SkillMeta`, `ExecMode`, `ExecResult`, `SideEffect`, `ApprovalRequest`, `HarnessCapabilities`), structurally compatible with `src/harness.ts`.
-- `model.ts` — OpenAI-compatible SSE client, retries on 408/429/5xx, waits for a connection that cannot open (`onWaiting`), DeepSeek thinking + built-in web search extraction (`searchStep`, `links`).
-- `fs.ts` — general-purpose workspace file tools (`read`, `locate`, `grep`, `write`, `edit`) scoped strictly inside `request.cwd` with symlink/traversal checks, read-before-edit safety, and optional `protectedFiles`.
-- `skills.ts` — `SKILL.md` frontmatter discovery (`discoverSkills`), prompt index formatting (`formatSkillsPrompt`), and path-checked `skill` loader (`loadSkillFile`) supporting symlinks and nested reference files.
-- `exec.ts` — controlled CLI/shell execution (`runExec`) with detached process-group termination on timeout/abort, bounded head+tail stdout/stderr capture, credential-stripped child environments merged with explicit task-scoped `extraEnv` (`sanitizedEnv`), command classification (`classifyCommand`: `readonly` / `mutating` / `blocked`), and hard-blocked destructive/secret-path rules.
-- `loop.ts` — generic multi-step tool loop (`runLoop`) running `fs` + `skill` + `exec` tools, enforcing `execMode` / `onApproval` / `onSideEffect` before execution, and bounding oversized tool outputs.
-- `index.ts` — `DouSdk` class implementing the `Harness` contract, plus `createDouSdk()` factory.
+- `types.ts`: the SDK's own types, structurally compatible with `src/harness.ts`.
+- `model.ts`: an OpenAI-compatible streaming client; retries 408, 429 and 5xx, waits for a connection that cannot open (`onWaiting`), and extracts DeepSeek's thinking and built-in web search (`searchStep`, `links`).
+- `fs.ts`: workspace file tools (`read`, `locate`, `grep`, `write`, `edit`) confined to `request.cwd` with symlink and traversal checks, read-before-edit, and `protectedFiles`.
+- `skills.ts`: `SKILL.md` discovery and a path-checked `skill` loader.
+- `exec.ts`: controlled shell execution: process-group termination on timeout or abort, bounded head and tail output, a secret-stripped environment plus the task's own variables, and command classification (`readonly` / `mutating` / `blocked`). `DOU_EXEC` (`off` / `readonly` / `auto`) sets the policy; the benchmark runs `readonly`.
+- `loop.ts`: the multi-step tool loop (`runLoop`), which records `onSideEffect` before a mutating command and bounds oversized tool output.
+- `index.ts`: `DouSdk`, implementing the `Harness` contract, and `createDouSdk()`.
 
-## Rollout phases
+## History
 
-1. **Phase 1 (shipped)**: Extract `src/harness.ts` + `packages/dou-sdk/`, move `Agent` onto the `Harness` contract, enforce zero SDK leakage in `scripts/lint-architecture.mjs`, and verify with V15.
-2. **Phase 2 (shipped)**: Complete `@dou/sdk` with `SKILL.md` discovery/loading (`skills.ts`), controlled `exec` (`exec.ts`: process-group cleanup, env secret stripping, hard-blocked destructive/secret rules, `readonly`/`auto` modes, `onApproval` hook, and pre-execution `onSideEffect` accounting so crashed tasks with external side effects are never replayed), wired into Dou Core and client step wording, verified with V16.
-3. **Phase 3 (shipped)**: Registered peer `packages/claude-sdk/` (`@dou/claude-sdk`) and `packages/codex-sdk/` (`@dou/codex-sdk`) as equal harnesses alongside `packages/dou-sdk/`, added `DOU_HARNESS` main-engine selection and `dou-tool delegate` isolated worker dispatch, added Day-1 zero-config workspace onboarding (`Workspace.open()` works on empty folders and Obsidian vaults without `AGENTS.md`/`INDEX.md`), added `dou-tool digest` for daily memory consolidation into `~/AI`, and enriched trace logging with `kind: "bridge"` and end-of-turn citation/link/effect counts (verified with V17).
+Built in three steps on 2026-11-21: the contract and `dou-sdk` with `Agent` moved onto it (V15); skills and controlled `exec` (V16); `claude-sdk`, `codex-sdk`, `DOU_HARNESS`, `dou-tool delegate` and `digest`, and workspaces without `AGENTS.md` / `INDEX.md` (V17). See [Verification](verification.md).

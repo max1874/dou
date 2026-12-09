@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
-import type { Harness, HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
+import type { HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.ts";
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import { asked, changeReceipt, changeRevision, dayOf, displayCommit, inputParts, timedInputs, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
 import type { PluginHost, PluginReply } from "./plugins.ts";
@@ -159,7 +159,7 @@ export type Task = {
   background: boolean;
   // Whether an ended task's outcome has reached the user; one that has not is shown on the next connection, or sent again.
   delivered: boolean;
-  // The Feishu message the task answers; a task without one was asked in a terminal.
+  // Where it was asked (see `entrance`): "app", a scheduled job ("s-…"), or the Feishu message it answers.
   origin?: string;
   // Further Feishu messages said before Dou had done anything, which this task answers too.
   joined?: string[];
@@ -215,8 +215,8 @@ type Running = {
   presentations?: { text: string; version?: string }[];
 };
 
-// Where a task was asked: an app, the schedule ("s-" and the job's key), or a Feishu message (its ID). A task with no origin
-// was asked in the terminal Dou had until 2026-12-08.
+// Where a task was asked: an app, the schedule ("s-" and the job's key), or a Feishu message (its ID). Only records from
+// before 2026-12-08 lack an origin: they were asked in the terminal Dou had until then.
 export const entrance = ({ origin }: Pick<Task, "origin">) =>
   !origin ? "terminal" : origin === "app" ? "app" : origin.startsWith("s-") ? "schedule" : "feishu";
 export const ended = (task: Pick<Task, "status">) => task.status !== "进行中" && task.status !== "排队中";
@@ -272,7 +272,7 @@ export class Agent {
 
   constructor(
     workspace: Workspace,
-    harness: Harness | HarnessRegistry,
+    harnesses: HarnessRegistry,
     bridge: Bridge,
     binDir: string,
     store: Store,
@@ -284,7 +284,7 @@ export class Agent {
     plugins?: PluginHost,
   ) {
     this.#workspace = workspace;
-    this.#harnesses = harness instanceof HarnessRegistry ? harness : new HarnessRegistry(harness);
+    this.#harnesses = harnesses;
     this.#bridge = bridge;
     this.#binDir = binDir;
     this.#store = store;
@@ -499,7 +499,7 @@ export class Agent {
     this.#trace.write({ task: id, kind: "answer" });
     this.#store.save();
     this.#events.changed(task);
-    // With both background slots taken, it goes on when one frees.
+    // With every background slot taken, it goes on when one frees.
     if (!this.crowded) this.#launch(task, true);
     return true;
   }
@@ -980,8 +980,8 @@ export class Agent {
           if (delta) this.#events.text(task, delta);
         },
         onStep: step => this.#step(task, step),
-        // Waiting for the network is not working: the task stays where it is, so what Max says meanwhile still joins it or
-        // waits its turn, and the time to the background starts over when the model answers.
+        // Waiting for the network is not working: the time to the background stops and starts over when the model answers.
+        // A new message still moves the task to the background, as it would a working one.
         onWaiting: reason => {
           task.waiting = reason;
           run.clock(!reason);
