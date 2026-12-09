@@ -36,7 +36,10 @@ struct DouMacApp: App {
             .motion(.presence, value: model.account == nil)
             .capture(.main)
             .environment(model)
-            .onAppear { delegate.model = model }
+            .onAppear {
+                delegate.model = model
+                Updater.shared.start(with: model)
+            }
         }
         .defaultSize(width: 860, height: 760)
         .commands {
@@ -45,6 +48,8 @@ struct DouMacApp: App {
                 SettingsButton(model: model)
             }
             CommandGroup(after: .appInfo) {
+                Button("检查更新…") { Updater.shared.checkForUpdates() }
+                Divider()
                 if model.account != nil { PairButton() }
                 if !model.isLocalAccount && model.account != nil {
                     DisconnectButton(disconnect: model.disconnectRemote)
@@ -104,6 +109,7 @@ private struct PrimaryMenu: View {
     var body: some View {
         Button("打开 Dou") { openWindow(id: "main") }
         PairButton()
+        Button("检查更新…") { Updater.shared.checkForUpdates() }
         Divider()
         Button("退出 Dou") { NSApp.terminate(nil) }
     }

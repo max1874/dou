@@ -38,7 +38,8 @@ private struct Standing: View {
     private var words: String {
         let state = switch item.status {
         case _ where item.asking != nil: "在等你回答"
-        case .running, .queued: "在做"
+        case .running: item.events.last ?? item.steps.last?.line ?? "在做"
+        case .queued: "排队中"
         case .done: "做完了"
         case .stopped: "已停止"
         case .unfinished: "没做完"
@@ -97,6 +98,7 @@ public struct ThreadView: View {
     let id: Int
     @State private var draft = ""
     @State private var attachments: [Attachment] = []
+    @State private var stopping = false
 
     public init(_ id: Int) { self.id = id }
 
@@ -152,7 +154,22 @@ public struct ThreadView: View {
                             if !item.isActive {
                                 Speaker(dou: true, at: item.ended) { Answer(item: item) }
                             } else if item.asking == nil {
-                                Speaker(dou: true, at: nil) { Standing(item: item) }
+                                Speaker(dou: true, at: nil) {
+                                    HStack(spacing: 12) {
+                                        Standing(item: item)
+                                        Spacer(minLength: 0)
+                                        Button(stopping ? "正在停止" : "停止") {
+                                            stopping = true
+                                            Task {
+                                                await actions.stop(item)
+                                                stopping = false
+                                            }
+                                        }
+                                        .buttonStyle(Quiet())
+                                        .disabled(stopping)
+                                    }
+                                    .text(.footnote)
+                                }
                             }
                         }
                     }

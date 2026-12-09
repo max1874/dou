@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Cuts a notarized macOS release of Dou, signs the Sparkle zip with SPARKLE_DOU,
+# publishes the DMG and zip to GitHub Releases, and updates appcast.xml on main.
+#
+# Usage:
+#   scripts/release-mac [--from <asc step> | --from publish] [--notes <file>] [--dry-run]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+die() { echo "error: $*" >&2; exit 1; }
+
+retry() {
+  local n
+  for n in 1 2 3 4 5; do
+    "$@" && return 0
+    [ "$n" = 5 ] && die "failed five times: $*"
+    echo "    retrying ($n): $1 $2 ${3:-}" >&2
+    sleep 10
+  done
+}
+
+FROM="" ; DRY_RUN="" ; NOTES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from) [ $# -ge 2 ] || die "--from needs a step"; FROM="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --notes) [ $# -ge 2 ] || die "--notes needs a file"; NOTES="$2"; shift 2 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+
+PROJ="clients/mac/DouMac.xcodeproj/project.pbxproj"
+VERSION="$(sed -n 's/.*MARKETING_VERSION = \([0-9.]*\);.*/\1/p' "$PROJ" | head -1)"
+BUILD="$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9]*\);.*/\1/p' "$PROJ" | head -1)"
+[ -n "$VERSION" ] && [ -n "$BUILD" ] || die "could not read MARKETING_VERSION / CURRENT_PROJECT_VERSION"
+TAG="v$VERSION"
+DMG="build/Dou-$VERSION.dmg"
+ZIP="build/Dou-$VERSION.zip"
+URL="https://github.com/max1874/dou/releases/download/$TAG/Dou-$VERSION.zip"
+SPM="build/spm"
+KEY="$HOME/.local/bin/open-agent-keys"
+
+require_main() {
+  [ "$(git branch --show-current)" = "main" ] || die "releases are cut from main"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "working tree is dirty"
+  git fetch --quiet origin main
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main is not in sync with origin"
+}
+
+require_unpublished() {
+  local published
+  published="$(grep -o '<sparkle:version>[0-9]*</sparkle:version>' appcast.xml | grep -o '[0-9]\{1,\}' | sort -n | tail -1 || true)"
+  if [ -n "$published" ] && [ "$BUILD" -le "$published" ]; then
+    die "CFBundleVersion $BUILD is not above the published $published; Sparkle would never offer it"
+  fi
+}
+
+require_main
+command -v asc >/dev/null || die "asc not on PATH (apple-developer repo)"
+command -v gh >/dev/null || die "gh not on PATH"
+[ -x "$KEY" ] || die "open-agent-keys not found at $KEY"
+require_unpublished
+
+echo "==> resolving Sparkle package tools"
+xcodebuild -resolvePackageDependencies -project clients/mac/DouMac.xcodeproj -scheme DouMac -clonedSourcePackagesDirPath "$SPM" >/dev/null
+SIGN_UPDATE="$(find "$SPM/artifacts" -maxdepth 6 -type f -name sign_update -path '*/bin/sign_update' -not -path '*old_dsa*' 2>/dev/null | head -1)"
+[ -x "$SIGN_UPDATE" ] || die "sign_update not found under $SPM/artifacts"
+
+echo "==> releasing Dou $VERSION (build $BUILD)"
+if [ -n "$DRY_RUN" ]; then
+  env -u ASC_P8 asc notarize dou-mac --plan
+  exit 0
+fi
+
+if [ "$FROM" = publish ]; then
+  [ -f "$ZIP" ] && [ -f "$DMG" ] || die "--from publish needs $ZIP and $DMG from an earlier run"
+  [ "$(/usr/bin/plutil -extract CFBundleVersion raw build/Dou.app/Contents/Info.plist)" = "$BUILD" ] \
+    || die "build/Dou.app is not build $BUILD"
+else
+  if [ -n "$FROM" ]; then env -u ASC_P8 asc notarize dou-mac --from "$FROM"; else env -u ASC_P8 asc notarize dou-mac; fi
+  echo "==> zipping notarized Dou.app for Sparkle"
+  rm -f "$ZIP"
+  ditto -c -k --keepParent build/Dou.app "$ZIP"
+  (cd build && shasum -a 256 "Dou-$VERSION.zip" > "Dou-$VERSION.zip.sha256")
+fi
+
+xcrun stapler validate build/Dou.app
+SIGNED="$("$KEY" run K=SPARKLE_DOU -- printenv K | "$SIGN_UPDATE" -f - "$ZIP")"
+SIGNATURE="$(printf '%s' "$SIGNED" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p')"
+LENGTH="$(printf '%s' "$SIGNED" | sed -n 's/.*length="\([^"]*\)".*/\1/p')"
+[ -n "$SIGNATURE" ] && [ -n "$LENGTH" ] || die "could not read sign_update output"
+[ "$(stat -f %z "$ZIP")" = "$LENGTH" ] || die "zip size differs from signed length"
+
+BODY="Dou $VERSION (build $BUILD)"
+[ -n "$NOTES" ] && BODY="$(cat "$NOTES")"$'\n\n'"$BODY"
+
+gh release view "$TAG" >/dev/null 2>&1 \
+  || retry gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Dou $VERSION" --notes "$BODY"
+for asset in "$DMG" "$DMG.sha256" "$ZIP" "$ZIP.sha256"; do
+  retry gh release upload "$TAG" "$asset" --clobber
+done
+
+GOT=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  GOT="$(curl -sIL --max-time 30 "$URL" | awk 'tolower($1)=="content-length:" {n=$2} END {gsub(/\r/,"",n); print n}')"
+  [ "$GOT" = "$LENGTH" ] && break
+  sleep 3
+done
+[ "$GOT" = "$LENGTH" ] || die "$URL serves length '$GOT', not $LENGTH; appcast.xml untouched"
+
+PUBDATE="$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")"
+node -e '
+const fs = require("node:fs");
+const [version, build, pubDate, body, url, length, signature] = process.argv.slice(1);
+const item = `\t\t<item>
+\t\t\t<title>${version}</title>
+\t\t\t<pubDate>${pubDate}</pubDate>
+\t\t\t<sparkle:version>${build}</sparkle:version>
+\t\t\t<sparkle:shortVersionString>${version}</sparkle:shortVersionString>
+\t\t\t<sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+\t\t\t<description><![CDATA[${body}]]></description>
+\t\t\t<enclosure url="${url}" length="${length}" type="application/octet-stream" sparkle:edSignature="${signature}"/>
+\t\t</item>`;
+const path = "appcast.xml";
+const text = fs.readFileSync(path, "utf8");
+const marker = "<!-- items -->";
+if (!text.includes(marker)) throw new Error("appcast.xml missing <!-- items --> marker");
+fs.writeFileSync(path, text.replace(marker, `${marker}\n${item}`));
+' "$VERSION" "$BUILD" "$PUBDATE" "$BODY" "$URL" "$LENGTH" "$SIGNATURE"
+
+git add appcast.xml
+git commit -q -m "appcast: Dou $VERSION"
+retry git push --quiet origin main
+echo "==> published Dou $VERSION (build $BUILD) and updated appcast.xml"

@@ -157,7 +157,7 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
     if (step === 0) return { calls: [call("exec", { command: `dou-tool answer ${waiting[1]}`, purpose: "转给那件事" })] };
     return { text: ["好，我接着对。"] };
   }
-  if (user.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
+  if (said.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };
     if (step === 1) return { calls: [call("edit", { path: "定时任务.md", old_text: "- （停）每天 23:00", new_text: "- 每周三 23:00 · 发：浇花\n- （停）每天 23:00" })] };

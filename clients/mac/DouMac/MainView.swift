@@ -92,6 +92,7 @@ struct MainView: View {
         actions.open = { [model] in model.open($0) }
         actions.viewPhoto = { [model] in model.viewing = $0 }
         actions.retry = { [model] in await model.retry($0) }
+        actions.stop = { [model] in await model.stop($0) }
         actions.answer = { [model] in await model.answer($0, $1) }
         actions.undo = { [model] in await model.undo($0) }
         actions.act = { [model] in await model.act(on: $0, $1) }

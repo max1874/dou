@@ -88,6 +88,7 @@ struct MainView: View {
         actions.open = { path.append(.opened($0)) }
         actions.viewPhoto = { viewing = $0 }
         actions.retry = { item in await attempt { try await conversation.retry(item) } }
+        actions.stop = { item in await attempt { try await conversation.stop(item) } }
         actions.answer = { item, text in await attempt { try await conversation.answer(item, text) } }
         actions.undo = { item in await attempt { try await conversation.undo(item) } }
         actions.act = { job, action in

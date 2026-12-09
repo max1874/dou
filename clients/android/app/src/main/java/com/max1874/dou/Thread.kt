@@ -26,6 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +70,8 @@ private fun Standing(item: Item) {
     val state = when {
         item.asking != null -> "在等你回答"
         else -> when (item.status) {
-            Item.Status.RUNNING, Item.Status.QUEUED -> "在做"
+            Item.Status.RUNNING -> item.events.lastOrNull() ?: item.steps.lastOrNull()?.label ?: "在做"
+            Item.Status.QUEUED -> "排队中"
             Item.Status.DONE -> "做完了"
             Item.Status.STOPPED -> "已停止"
             Item.Status.UNFINISHED -> "没做完"
@@ -80,7 +85,7 @@ private fun Standing(item: Item) {
         }
         Text(
             if (item.thread.isEmpty()) state else "${item.thread.size} 条回复 · $state",
-            style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1,
+            style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -115,7 +120,9 @@ fun Later(item: Item, entry: ThreadEntry?, quoted: Boolean) {
 @Composable
 fun ThreadScreen(task: Int) {
     val screens = LocalScreens.current
-    val item = LocalConversation.current.items.firstOrNull { it.task == task }
+    val conversation = LocalConversation.current
+    val item = conversation.items.firstOrNull { it.task == task }
+    var stopping by remember(task) { mutableStateOf(false) }
     Scaffold(
         topBar = { BackBar("话题", screens::back) },
         bottomBar = { if (item?.asking != null) Composer(Modifier.navigationBarsPadding().imePadding(), answering = item) },
@@ -143,7 +150,23 @@ fun ThreadScreen(task: Int) {
                         is Part.Said -> Speaker(part.entry.fromDou, part.entry.at) { ReplyText(part.entry.text) }
                         Part.End -> when {
                             !item.isActive -> Speaker(true, item.ended) { Answer(item) }
-                            item.asking == null -> Speaker(true, null) { Standing(item) }
+                            item.asking == null -> Speaker(true, null) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.weight(1f)) { Standing(item) }
+                                    Text(
+                                        if (stopping) "正在停止" else "停止",
+                                        Modifier.clickable(enabled = !stopping, role = Role.Button) {
+                                            stopping = true
+                                            screens.attempt(failed = { stopping = false }) {
+                                                conversation.stop(item)
+                                                stopping = false
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

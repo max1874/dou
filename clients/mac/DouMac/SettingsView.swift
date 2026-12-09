@@ -232,6 +232,16 @@ private struct ConnectGmail: View {
     }
 }
 
+private struct Updates: View {
+    var body: some View {
+        Part("更新") {
+            Row("当前版本", detail: Updater.versionText) {
+                Button("检查更新…") { Updater.shared.checkForUpdates() }
+            }
+        }
+    }
+}
+
 /// 设置 as a page of the window: who Dou is and whether he is there, then what can be changed, in the page's own controls.
 struct SettingsPage: View {
     @Environment(Model.self) private var model
@@ -250,6 +260,7 @@ struct SettingsPage: View {
             Display()
             if model.isLocalAccount { ThisMac() } else if model.account != nil { Remote() }
             Plugins()
+            Updates()
         }
         .buttonStyle(SmallCapsuleButtonStyle())
     }

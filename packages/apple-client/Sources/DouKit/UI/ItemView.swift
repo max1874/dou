@@ -6,6 +6,7 @@ public struct ConversationActions: Sendable {
     public var viewPhoto: @MainActor @Sendable (ConversationPhoto) -> Void = { _ in }
     /// False when it could not be sent again.
     public var retry: @MainActor @Sendable (Item) async -> Bool = { _ in false }
+    public var stop: @MainActor @Sendable (Item) async -> Void = { _ in }
     public var undo: @MainActor @Sendable (Item) async -> Void = { _ in }
     /// Max's answer to what a background task asked; false when it was not taken.
     public var answer: @MainActor @Sendable (Item, String) async -> Bool = { _, _ in false }

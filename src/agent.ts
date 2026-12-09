@@ -15,7 +15,8 @@ import type { Citation, Workspace } from "./workspace.ts";
 
 export type { Quote, Step };
 
-const maxBackground = 2;
+const maxBackground = 5;
+const feishuBurstAfter = 10_000;
 const maxRecent = 40;
 const maxPromptBytes = 12 << 10;
 const maxImages = 9;
@@ -356,18 +357,19 @@ export class Agent {
     if (cleanTopic && !this.#store.value.topics.some(t => t.id === cleanTopic)) {
       throw new Error("这个频道已经删掉了");
     }
-    // One mind, in order. What Max adds before Dou has done anything is part of the same message (Feishu delivers a photo and
-    // its caption, or two photos, as separate messages): Dou starts over with all of it and answers once. After Dou has acted,
-    // a new message waits until that ends or runs long enough to move to the background, and is answered knowing how it went.
-    // Two tasks at once on the same notes recorded one photo twice and kept their changes out of git (2026-11-23 to 11-26).
+    // Super-agent concurrency: a new message from Max runs in parallel by moving the current foreground task to the background.
+    // Only Feishu's platform-split attachment bursts (a bare photo/file and its caption or sibling within 10 s, before Dou has
+    // acted) join into one task, because Feishu delivers a photo and its caption as separate messages.
     const current = this.#foreground;
     const mine = entrance({ origin }) !== "schedule";
     // A bare yes or no from Max answers a proposal only when it is the last thing said where he answers. Anything else goes
     // to the model, which shows the draft again for a fresh answer.
     const version = owner && !quote && !images.length && !files.length ? this.#proposal(cleanTopic, entrance({ origin }) === "feishu") : undefined;
     const pluginReply = version ? this.#plugins?.matchReply(prompt, version) : undefined;
-    if (current && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations && mine &&
-        entrance(current) === entrance({ origin }) && (current.topic ?? "") === (cleanTopic ?? "") &&
+    const feishuBurst = entrance({ origin }) === "feishu" && current !== undefined && entrance(current) === "feishu" &&
+      at - current.at <= feishuBurstAfter && (current.words === "" || words === "");
+    if (feishuBurst && !pluginReply && !current.pluginReply && !this.#running.get(current.id)?.presentations &&
+        (current.topic ?? "") === (cleanTopic ?? "") &&
         current.status === "进行中" && untouched(current) && this.#running.has(current.id) &&
         (current.images?.length ?? 0) + images.length <= maxImages &&
         Buffer.byteLength(current.prompt) + Buffer.byteLength(prompt) < maxPromptBytes) {
@@ -384,8 +386,8 @@ export class Agent {
     this.#trimRecent(cleanTopic);
     this.#store.save();
     this.#events.changed(task);
-    // Dou's own scheduled work never holds up what Max says.
-    if (current && mine && entrance(current) === "schedule") this.background("turn");
+    // Keep the conversation free: a new message from Max moves the running task to the background so both run in parallel.
+    if (current && mine) this.background("turn");
     this.#next();
     return task;
   }
@@ -431,7 +433,7 @@ export class Agent {
     return task;
   }
 
-  // Whether both background slots are taken: the task in the conversation cannot leave it, and a new message waits for one of them.
+  // Whether all background slots are taken: the task in the conversation cannot leave it, and a new message waits for one of them.
   get crowded() {
     return this.#tasks.filter(other => other.background && this.#running.has(other.id)).length >= maxBackground;
   }
@@ -713,14 +715,14 @@ export class Agent {
     this.#next();
   }
 
-  // A background slot came free: the task in the conversation takes it if it has run long, or is scheduled work Max waits behind.
+  // A background slot came free: the task in the conversation takes it if it has run long, or if Max has a message waiting behind it.
   #freed() {
     const waiting = this.#tasks.find(task => answered(task) && !this.#running.has(task.id));
     if (waiting && !this.crowded) this.#launch(waiting, true);
     const front = this.#foreground;
     if (!front) return;
     if (this.#overdue === front) this.background("auto");
-    else if (entrance(front) === "schedule" && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
+    else if (this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
   }
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
