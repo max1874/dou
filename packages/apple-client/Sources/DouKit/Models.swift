@@ -117,7 +117,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 
     /// The question Dou is waiting on Max to answer, if he is.
     public var asking: ThreadEntry? {
-        guard status == .running, let last = thread.last, last.from == .dou else { return nil }
+        guard status == .running, let last = thread.last, last.from == .dou, last.said != true else { return nil }
         return last
     }
 
@@ -169,7 +169,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// One thing said about a background task: Dou asking, Max answering, in its thread or in the conversation.
+/// One thing said about a background task: Dou asking or telling, Max answering, in its thread or in the conversation.
 public struct ThreadEntry: Codable, Hashable, Sendable {
     public enum Speaker: String, Codable, Sendable { case dou, max }
 
@@ -178,6 +178,8 @@ public struct ThreadEntry: Codable, Hashable, Sendable {
     public var text: String
     /// How many of the task's steps came before it.
     public var after: Int
+    /// Dou told Max something, such as a link to sign in with, and went on working: nothing waits for an answer.
+    public var said: Bool?
 }
 
 public struct Step: Codable, Hashable, Sendable {

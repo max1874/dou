@@ -180,12 +180,13 @@ export async function serve(location: Location) {
       if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
-    // A question reaches Max on Feishu wherever the task was asked, until the apps can notify him themselves.
-    asked: (task, question) => {
+    // What a background task asks or says reaches Max on Feishu wherever the task was asked, until the apps can notify him
+    // themselves.
+    asked: (task, { text, said }) => {
       // Dou is not typing while it waits.
-      if (entrance(task) === "feishu") feishu?.done(task.origin!);
+      if (!said && entrance(task) === "feishu") feishu?.done(task.origin!);
       if (feishuOff) return;
-      store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${question}` });
+      store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${text}` });
       store.save();
       flush();
     },

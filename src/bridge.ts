@@ -6,7 +6,7 @@ import type { Server } from "node:net";
 import { join } from "node:path";
 import { errorMessage } from "./harness.ts";
 
-const actions = ["cite", "recall", "stop", "ask", "answer", "schedule", "digest", "delegate", "keep", "plugin"] as const;
+const actions = ["cite", "recall", "stop", "ask", "say", "answer", "schedule", "digest", "delegate", "keep", "plugin"] as const;
 export type BridgeAction = typeof actions[number];
 
 export type BridgeHandler = (action: BridgeAction, args: Record<string, unknown>) => Promise<unknown> | unknown;

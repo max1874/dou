@@ -3,7 +3,8 @@
 // Usage: node scripts/dev-service.ts <port> <directory> [host]   (0.0.0.0 lets a phone on the home network reach it)
 // Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
 // answered with a citation; one containing 记 edits a note; one containing 提醒 adds a scheduled job; one containing 慢 runs
-// 45 s, so it moves to the background.
+// 45 s, so it moves to the background; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as
+// `lark-cli auth login --device-code` does.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -150,6 +151,12 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
       return { text: ["我问你一下。"] };
     }
     return { text: ["对上了：", "另一笔是你美区 Apple ID 的 Apple Music，", "11 月没有重复扣款。"], pause: 300 };
+  }
+  // One containing 登录 says the link and waits for the sign-in in the same task, as a Feishu sign-in does.
+  if (said.includes("登录")) {
+    if (step === 0) return { calls: [call("exec", { command: "dou-tool say \"点这个链接授权飞书，我在这等着：https://accounts.feishu.cn/oauth/v1/device/verify?user_code=TEST-0001\"", purpose: "把链接发给你" })] };
+    if (step === 1) return { calls: [call("exec", { command: "sleep 90", purpose: "等你在飞书里授权", timeout_ms: 120_000 })] };
+    return { text: ["登上了，", "-87.4 记好了。"], pause: 150 };
   }
   // A message that answers what a background task asks is passed on to it.
   const waiting = /"id":(\d+),[^}]*"asking":/u.exec(user);
