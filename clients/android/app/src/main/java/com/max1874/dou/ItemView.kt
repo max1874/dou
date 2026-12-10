@@ -1,10 +1,16 @@
 package com.max1874.dou
 
+import android.animation.ValueAnimator
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,11 +57,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -70,6 +78,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
 
 /**
  * One exchange: what Max said in a bubble on the right; what Dou answered as text to read on the left, and under it the
@@ -305,15 +315,40 @@ private fun Reply(item: Item) {
 /** What Dou is doing, said while he does it: the step he is on, or what he waits for. */
 @Composable
 private fun Working(item: Item) {
+    // Nothing while he only thinks or writes: the dots say that (Max, 2026-12-10, of 「在想…」: "有点土").
     val status = when {
         item.background -> "在后台做，做完告诉你"
-        item.events.isNotEmpty() -> item.events.last()
-        else -> item.steps.lastOrNull()?.label ?: if (item.text.isEmpty()) "在想…" else "在写…"
+        else -> item.events.lastOrNull() ?: item.steps.lastOrNull()?.label
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(7.dp).breathing().background(secondary, CircleShape))
-        Crossfade(status, animationSpec = Motion.SWAP.spec(), label = "status") {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Typing()
+        // A space keeps the line's height while there are no words.
+        Crossfade(status ?: " ", animationSpec = Motion.SWAP.spec(), label = "status") {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Dou about to speak, as someone typing: three dots in the reading ink rising and brightening in turn, sized by the text. */
+@Composable
+private fun Typing() {
+    val dot = 5.dp * LocalDensity.current.fontScale
+    val lift = if (ValueAnimator.areAnimatorsEnabled()) dot * 0.4f else 0.dp
+    val turn by rememberInfiniteTransition(label = "typing")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "turn")
+    val ink = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.padding(top = lift).semantics { contentDescription = "Dou 在想" },
+        horizontalArrangement = Arrangement.spacedBy(dot * 0.8f),
+    ) {
+        repeat(3) { index ->
+            Box(
+                Modifier.size(dot).graphicsLayer {
+                    val rise = (1 - cos((turn - index * 0.18f) * 2 * PI.toFloat())) / 2
+                    alpha = 0.3f + 0.7f * rise
+                    translationY = -lift.toPx() * rise
+                }.background(ink, CircleShape),
+            )
         }
     }
 }

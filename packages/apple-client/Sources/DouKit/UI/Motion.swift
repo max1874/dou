@@ -49,7 +49,7 @@ public extension View {
         animation(motion.animation, value: value)
     }
 
-    /// The one loop: a dot breathing while Dou works.
+    /// A dot breathing while a background task works; the conversation's own loop is the typing dots.
     func breathing() -> some View { modifier(Breathing()) }
 }
 

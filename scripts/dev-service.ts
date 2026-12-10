@@ -157,6 +157,8 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
     if (step === 0) return { calls: [call("exec", { command: `dou-tool answer ${waiting[1]}`, purpose: "转给那件事" })] };
     return { text: ["好，我接着对。"] };
   }
+  // One containing 想想 thinks for 40 s before it says anything.
+  if (said.includes("想想")) return { text: [...Array.from({ length: 40 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
   if (said.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };

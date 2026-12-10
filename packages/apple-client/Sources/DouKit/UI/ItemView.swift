@@ -297,19 +297,44 @@ struct Answer: View {
 private struct Working: View {
     let item: Item
 
-    private var status: String {
+    /// Nothing while he only thinks or writes: the dots say that (Max, 2026-12-10, of 「在想…」: "有点土").
+    private var status: String? {
         if item.background { return "在后台做，做完告诉你" }
-        if let waiting = item.events.last { return waiting }
-        return item.steps.last?.line ?? (item.text.isEmpty ? "在想…" : "在写…")
+        return item.events.last ?? item.steps.last?.line
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(.secondary).frame(width: 7, height: 7).breathing()
-            Text(status).lineLimit(1).contentTransition(.opacity).motion(.swap, value: status)
+        HStack(spacing: 10) {
+            Typing()
+            // A space keeps the line's height while there are no words.
+            Text(status ?? " ").lineLimit(1).contentTransition(.opacity).motion(.swap, value: status)
         }
         .text(.body)
         .foregroundStyle(.secondary)
+    }
+}
+
+/// Dou about to speak, as someone typing: three dots in the reading ink rising and brightening in turn, sized by the text.
+private struct Typing: View {
+    @Environment(\.textScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 5
+
+    var body: some View {
+        let dot = dot * scale, gap = dot * 0.8, lift = reduced ? 0 : dot * 0.4
+        TimelineView(.animation) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate / 1.2
+            HStack(spacing: gap) {
+                ForEach(0..<3, id: \.self) { index in
+                    let rise = (1 - cos((turn - Double(index) * 0.18) * 2 * .pi)) / 2
+                    Circle().fill(.primary).frame(width: dot, height: dot)
+                        .opacity(0.3 + 0.7 * rise)
+                        .offset(y: -lift * rise)
+                }
+            }
+            .padding(.top, lift)
+        }
+        .accessibilityLabel("Dou 在想")
     }
 }
 
