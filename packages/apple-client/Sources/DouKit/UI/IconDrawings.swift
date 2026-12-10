@@ -1,7 +1,7 @@
 // Generated from design/icons by scripts/tokens.ts. Do not edit.
 extension Icon {
     public enum Kind: Sendable, CaseIterable {
-        case back, box, check, clear, clock, close, copy, doc, done, error, forward, globe, more, offline, paste, pencil, photo, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
+        case back, box, check, clear, clock, close, copy, doc, done, error, forward, globe, more, offline, paste, pencil, photo, plus, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
     }
 
     static let drawings: [Kind: Drawing] = [
@@ -22,6 +22,7 @@ extension Icon {
         .paste: Drawing(body: "M 6.25 1.25 L 9.75 1.25 C 10.302 1.25 10.75 1.698 10.75 2.25 L 10.75 3.25 C 10.75 3.802 10.302 4.25 9.75 4.25 L 6.25 4.25 C 5.698 4.25 5.25 3.802 5.25 3.25 L 5.25 2.25 C 5.25 1.698 5.698 1.25 6.25 1.25 Z", cut: "", line: "M 5.25 2.75 L 4.5 2.75 C 3.333 2.75 2.75 3.333 2.75 4.5 L 2.75 12.5 C 2.75 13.667 3.333 14.25 4.5 14.25 L 11.5 14.25 C 12.667 14.25 13.25 13.667 13.25 12.5 L 13.25 4.5 C 13.25 3.333 12.667 2.75 11.5 2.75 L 10.75 2.75"),
         .pencil: Drawing(body: "M 10.5 2.25 L 13.75 5.5 L 5.5 13.75 L 1.75 14.25 L 2.25 10.5 Z", cut: "", line: "M 8.75 4 L 12 7.25"),
         .photo: Drawing(body: "M 3.75 2.75 L 12.25 2.75 C 13.355 2.75 14.25 3.645 14.25 4.75 L 14.25 11.25 C 14.25 12.355 13.355 13.25 12.25 13.25 L 3.75 13.25 C 2.645 13.25 1.75 12.355 1.75 11.25 L 1.75 4.75 C 1.75 3.645 2.645 2.75 3.75 2.75 Z", cut: "M 11.75 6.25 C 11.75 6.94 11.19 7.5 10.5 7.5 C 9.81 7.5 9.25 6.94 9.25 6.25 C 9.25 5.56 9.81 5 10.5 5 C 11.19 5 11.75 5.56 11.75 6.25 Z M 1.75 11.5 L 5.5 7.75 L 10.75 13 M 9 11.25 L 10.75 9.5 L 14.25 13", line: ""),
+        .plus: Drawing(body: "", cut: "", line: "M 8 2.75 L 8 13.25 M 2.75 8 L 13.25 8"),
         .qr: Drawing(body: "", cut: "", line: "M 2.75 1.75 L 5.25 1.75 C 5.802 1.75 6.25 2.198 6.25 2.75 L 6.25 5.25 C 6.25 5.802 5.802 6.25 5.25 6.25 L 2.75 6.25 C 2.198 6.25 1.75 5.802 1.75 5.25 L 1.75 2.75 C 1.75 2.198 2.198 1.75 2.75 1.75 Z M 10.75 1.75 L 13.25 1.75 C 13.802 1.75 14.25 2.198 14.25 2.75 L 14.25 5.25 C 14.25 5.802 13.802 6.25 13.25 6.25 L 10.75 6.25 C 10.198 6.25 9.75 5.802 9.75 5.25 L 9.75 2.75 C 9.75 2.198 10.198 1.75 10.75 1.75 Z M 2.75 9.75 L 5.25 9.75 C 5.802 9.75 6.25 10.198 6.25 10.75 L 6.25 13.25 C 6.25 13.802 5.802 14.25 5.25 14.25 L 2.75 14.25 C 2.198 14.25 1.75 13.802 1.75 13.25 L 1.75 10.75 C 1.75 10.198 2.198 9.75 2.75 9.75 Z M 10 10 L 10 10.01 M 14 10 L 14 10.01 M 12 12 L 12 12.01 M 10 14 L 10 14.01 M 14 14 L 14 14.01"),
         .scan: Drawing(body: "", cut: "", line: "M 1.75 5 L 1.75 3.25 C 1.75 2.25 2.25 1.75 3.25 1.75 L 5 1.75 M 11 1.75 L 12.75 1.75 C 13.75 1.75 14.25 2.25 14.25 3.25 L 14.25 5 M 14.25 11 L 14.25 12.75 C 14.25 13.75 13.75 14.25 12.75 14.25 L 11 14.25 M 5 14.25 L 3.25 14.25 C 2.25 14.25 1.75 13.75 1.75 12.75 L 1.75 11 M 4.5 8 L 11.5 8"),
         .search: Drawing(body: "", cut: "", line: "M 12.25 7 C 12.25 9.899 9.899 12.25 7 12.25 C 4.101 12.25 1.75 9.899 1.75 7 C 1.75 4.101 4.101 1.75 7 1.75 C 9.899 1.75 12.25 4.101 12.25 7 Z M 10.9 10.9 L 14.5 14.5"),

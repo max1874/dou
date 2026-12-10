@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
 
 /**
- * Something pasted, dropped or inserted by the keyboard into the composer, sent with the words as its bytes: Dou runs on
+ * Something pasted, inserted by the keyboard or added with the + into the composer, sent with the words as its bytes: Dou runs on
  * the primary Mac, where a phone's content address names nothing (2026-11-30: a pasted image arrived as its path). A
  * picture carries its [preview]; anything else is a file Dou reads.
  */
@@ -25,7 +25,7 @@ class Attachment(val name: String, val data: ByteArray, val preview: ImageBitmap
             (if (picture) runCatching { picture(resolver, uri, name) }.getOrNull() else null)
                 ?: Attachment(name, resolver.openInputStream(uri)!!.use { it.readBytes() }, null)
         } catch (error: Exception) {
-            throw DouError("没能读出粘贴的内容。")
+            throw DouError("没能读出这份内容。")
         }
 
         /**

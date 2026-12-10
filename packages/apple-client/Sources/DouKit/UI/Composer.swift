@@ -1,21 +1,26 @@
+import PhotosUI
 import SwiftUI
 
 /// Where Max talks to Dou: one field floating over the foot of the conversation, growing with what he types, holding what
-/// he pasted or dropped above the words. Its button sends; with nothing to send while Dou works on something here, the
-/// same button stops that, and with a draft the stop stays beside it, so stopping never costs what is typed.
+/// he pasted, dropped or added with its + above the words. Its button sends; with nothing to send while Dou works on
+/// something here, the same button stops that, and with a draft the stop stays beside it, so stopping never costs what is
+/// typed.
 public struct Composer: View {
     @Environment(Conversation.self) private var conversation
     @Binding var draft: String
     @Binding var attachments: [Attachment]
+    /// False where only words are taken (answering a thread's question): no +, and nothing pasted becomes an attachment.
+    private let attaches: Bool
     /// False when it could not be sent, so the words and attachments come back.
     let send: (String, [Attachment]) async -> Bool
     let stop: (Item) async -> Void
     @State private var stopping = false
 
-    public init(draft: Binding<String>, attachments: Binding<[Attachment]>,
+    public init(draft: Binding<String>, attachments: Binding<[Attachment]>?,
                 send: @escaping (String, [Attachment]) async -> Bool, stop: @escaping (Item) async -> Void) {
         _draft = draft
-        _attachments = attachments
+        _attachments = attachments ?? .constant([])
+        attaches = attachments != nil
         self.send = send
         self.stop = stop
     }
@@ -24,31 +29,33 @@ public struct Composer: View {
 
     public var body: some View {
         let current = conversation.current
-        HStack(alignment: .bottom, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                if !attachments.isEmpty { Pending(attachments: $attachments).padding(.top, 6) }
+        // What goes with the words spans the field above them; the + stays at the foot beside the words, as the send does.
+        VStack(alignment: .leading, spacing: 8) {
+            if !attachments.isEmpty { Pending(attachments: $attachments).padding(.top, 6).padding(.leading, 8) }
+            HStack(alignment: .bottom, spacing: 8) {
+                if attaches { AttachMenu { attachments += $0 } }
                 // No placeholder: an empty field beside Dou needs no words saying what it is for.
                 MessageField(text: $draft, onSubmit: submit) { attachments += $0 }
                     .padding(.vertical, 5)
-            }
-            .frame(minHeight: 30)
-            if let current {
-                RoundButton(icon: .stop, label: "停止", prominent: !canSend) {
-                    stopping = true
-                    Task {
-                        await stop(current)
-                        stopping = false
+                    .frame(minHeight: 30)
+                if let current {
+                    RoundButton(icon: .stop, label: "停止", prominent: !canSend) {
+                        stopping = true
+                        Task {
+                            await stop(current)
+                            stopping = false
+                        }
                     }
+                    .disabled(stopping)
+                    .keyboardShortcut(".", modifiers: .command)
+                    .help("停止 Dou 正在做的事（⌘.）")
                 }
-                .disabled(stopping)
-                .keyboardShortcut(".", modifiers: .command)
-                .help("停止 Dou 正在做的事（⌘.）")
-            }
-            if current == nil || canSend {
-                RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+                if current == nil || canSend {
+                    RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+                }
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, attaches ? 8 : 16)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
         .background(Tokens.field, in: .rect(cornerRadius: Tokens.fieldRadius))
@@ -77,29 +84,93 @@ public struct Composer: View {
     }
 }
 
+/// The round buttons' side, the + included, so the field's two ends match.
+#if os(macOS)
+private let buttonSide: CGFloat = 30
+#else
+private let buttonSide: CGFloat = 36
+#endif
+
 private struct RoundButton: View {
     let icon: Icon.Kind
     let label: String
     let prominent: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
-    #if os(macOS)
-    private static let side: CGFloat = 30
-    #else
-    private static let side: CGFloat = 36
-    #endif
 
     var body: some View {
         Button(action: action) {
             Icon(icon, size: icon == .stop ? 12 : 15, filled: true)
                 .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-                .frame(width: Self.side, height: Self.side)
+                .frame(width: buttonSide, height: buttonSide)
                 .background(prominent ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
                 .opacity(enabled || !prominent ? 1 : 0.5)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// The + before the words, as ChatGPT's phone app has it: a photo taken now (on the iPhone), pictures from the library, or
+/// files. What it brings joins the attachments as a paste would, so it is sent the same way.
+private struct AttachMenu: View {
+    let attach: ([Attachment]) -> Void
+    @State private var opening: Source?
+    @State private var photos: [PhotosPickerItem] = []
+
+    private enum Source { case camera, photos, files }
+
+    var body: some View {
+        Menu {
+            #if os(iOS)
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("拍照") { opening = .camera } }
+            Button("照片") { opening = .photos }
+            Button("文件") { opening = .files }
+            #else
+            Button("照片…") { opening = .photos }
+            Button("文件…") { opening = .files }
+            #endif
+        } label: {
+            Icon(.plus, size: 18)
+                .foregroundStyle(.secondary)
+                .frame(width: buttonSide, height: buttonSide)
+                .contentShape(.circle)
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("添加照片或文件")
+        .photosPicker(isPresented: showing(.photos), selection: $photos, matching: .images)
+        .fileImporter(isPresented: showing(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard let urls = try? result.get() else { return }
+            attach(urls.compactMap { url in
+                let granted = url.startAccessingSecurityScopedResource()
+                defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                return (try? Data(contentsOf: url)).map { Attachment(name: url.lastPathComponent, data: $0) }
+            })
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: showing(.camera)) {
+            Camera { attach([Attachment(name: "照片.jpg", data: $0)]) } close: { opening = nil }.ignoresSafeArea()
+        }
+        #endif
+        .onChange(of: photos) {
+            guard !photos.isEmpty else { return }
+            let picked = photos
+            photos = []
+            Task {
+                var loaded: [Attachment] = []
+                for item in picked {
+                    if let data = try? await item.loadTransferable(type: Data.self) { loaded.append(Attachment(name: "图片", data: data)) }
+                }
+                attach(loaded)
+            }
+        }
+    }
+
+    private func showing(_ source: Source) -> Binding<Bool> {
+        Binding { opening == source } set: { if !$0, opening == source { opening = nil } }
     }
 }
 
@@ -297,6 +368,35 @@ final class PastingTextView: UITextView {
         let providers = UIPasteboard.general.itemProviders.filter { $0.attachmentType != nil }
         guard !providers.isEmpty else { return super.paste(sender) }
         Task { onAttach(await Attachment.load(providers)) }
+    }
+}
+
+/// The system camera, full screen; a photo taken comes back as its bytes.
+private struct Camera: UIViewControllerRepresentable {
+    let take: (Data) -> Void
+    let close: () -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) { context.coordinator.parent = self }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        var parent: Camera
+        init(_ parent: Camera) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let data = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.9) { parent.take(data) }
+            parent.close()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.close() }
     }
 }
 

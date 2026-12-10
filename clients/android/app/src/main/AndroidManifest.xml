@@ -32,5 +32,13 @@
                 <data android:scheme="dou" android:host="pair" />
             </intent-filter>
         </activity>
+        <!-- Hands the camera app a file to write the photo taken from the composer's + into. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

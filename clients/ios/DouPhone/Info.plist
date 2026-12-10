@@ -19,7 +19,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Dou 用相机扫 Mac mini 上的连接码。</string>
+	<string>Dou 用相机扫 Mac mini 上的连接码，也用它拍照发给 Dou。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Dou 在家里的网络上连接 Mac mini 上的 Dou。</string>
 	<!-- Dou's service speaks plain HTTP on the home network, reached by IP address. Since iOS 17 ATS blocks IP addresses

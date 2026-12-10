@@ -97,7 +97,6 @@ public struct ThreadView: View {
     @Environment(\.conversationActions) private var actions
     let id: Int
     @State private var draft = ""
-    @State private var attachments: [Attachment] = []
     @State private var stopping = false
 
     public init(_ id: Int) { self.id = id }
@@ -182,7 +181,7 @@ public struct ThreadView: View {
             .defaultScrollAnchor(.top)
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if item.asking != nil {
-                    Composer(draft: $draft, attachments: $attachments, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
+                    Composer(draft: $draft, attachments: nil, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
                 }
             }
         }
