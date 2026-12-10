@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: light dark;
-  /* The apps' colours (DESIGN.md, "划线"): a white page, warm greys, ink, and one mark, the highlighter. */
+  /* The apps' colours: a white page, warm greys, ink, and one mark, the highlighter. */
   --background: #ffffff;
   --foreground: #1c1b1a;
   --card: #faf9f7;
@@ -62,7 +62,7 @@ a {
   color: inherit;
   text-decoration-color: var(--input);
   text-underline-offset: 3px;
-  /* Press: 120 ms, the same as the apps (DESIGN.md, "Motion"). */
+  /* Press: 120 ms, the same as the apps. */
   transition: color 0.12s ease-out, text-decoration-color 0.12s ease-out, background-color 0.12s ease-out,
     border-color 0.12s ease-out, opacity 0.12s ease-out, transform 0.12s ease-out;
 }

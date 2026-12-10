@@ -44,7 +44,9 @@ An **item** is one entry of the conversation, with these fields always present: 
 
 ## Look
 
-The look and the decisions behind it are in [DESIGN.md](../DESIGN.md). The colours, sizes and durations that are Dou's own live in `design/tokens.json`, and its icons in `design/icons`; `node scripts/tokens.ts` writes them out for Swift and Kotlin (icons for Swift so far). The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
+The colours, sizes and durations that are Dou's own live in `design/tokens.json`, and its icons in `design/icons`; `node scripts/tokens.ts` writes them out for Swift and Kotlin (icons for Swift so far). The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
+
+Looking at a change (`AGENTS.md`, "UI"): on the Mac, a Debug build with `DOU_CAPTURE=1` against `node scripts/dev-service.ts <port> <dir>` (`Capture.swift` lists the switches); on the iPhone, the `Dou` simulator with `DOU_ADDRESS`, `DOU_TOKEN` and `DOU_SHOW` (`MainView.swift`). A primary Mac's pages come from a made-up `DOU_CONFIG_DIR` and `DOU_STATE_DIR` (recovery) or `DOU_CAPTURE_AS=primary|secondary` (Settings); the simulator shows the scanner with black for the camera (`DOU_SHOW=scan`).
 
 ## Away from home
 

@@ -285,7 +285,7 @@ private fun Reply(item: Item) {
                 val conversation = LocalConversation.current
                 var retried by rememberSaveable(item.id) { mutableStateOf(false) }
                 // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
-                // the reason in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
+                // the reason in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words.
                 if (item.failure != null && item.text.isNotEmpty()) ReplyText(item.text, item.verbatim)
                 Row(
                     Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))

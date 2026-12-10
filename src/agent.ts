@@ -114,7 +114,7 @@ function told(task: Task) {
 }
 
 // What Max reads when a task stops unfinished: one sentence of what happened and what became of the reply, as Orca and
-// Cindy write it (DESIGN.md). An SDK says what happened in his words; an error in no words of his is not shown.
+// Cindy write it. An SDK says what happened in his words; an error in no words of his is not shown.
 function failureSaid(error: unknown, wrote: boolean) {
   const outcome = wrote ? "回复没写完" : "这次没有回复";
   if (error instanceof Error && "what" in error && typeof error.what === "string") {

@@ -267,7 +267,7 @@ struct Answer: View {
             Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
             // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
-            // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words (DESIGN.md).
+            // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words.
             if item.failure != nil, !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             HStack(spacing: 12) {
                 Label { Text(item.failure ?? item.text) } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }

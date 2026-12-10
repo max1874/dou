@@ -15,4 +15,3 @@ Which document owns what. A fact lives in one place; the others link to it. Why 
 | [Productization](productization.md) | How Dou could become a product: what Max settled, what is open, what blocks a second user. |
 | [Competitors](competitors.md) | Products close to Dou, compared request by request. |
 | [Proposals](proposals/) | Dated proposals written for a decision; each says what became of it. |
-| [DESIGN.md](../DESIGN.md) | How the apps look and every verdict Max gave on it. |

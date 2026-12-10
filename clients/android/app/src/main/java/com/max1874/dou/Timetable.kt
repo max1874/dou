@@ -2,7 +2,7 @@ package com.max1874.dou
 
 import java.time.LocalDate
 
-/** How often a job comes, which is how the timetable groups them (`DESIGN.md`, "划线"). */
+/** How often a job comes, which is how the timetable groups them. */
 enum class Cadence(val title: String) { DAILY("每天"), WEEKLY("每周"), MONTHLY("每月"), YEARLY("每年"), DATED("到日子") }
 
 /**

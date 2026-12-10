@@ -1,7 +1,7 @@
 import Foundation
 
 public extension Schedule {
-    /// How often a job comes, which is how the timetable groups them (`DESIGN.md`, "划线").
+    /// How often a job comes, which is how the timetable groups them.
     enum Cadence: Int, CaseIterable, Sendable {
         case daily, weekly, monthly, yearly, dated
 
