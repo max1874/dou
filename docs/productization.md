@@ -64,4 +64,4 @@ Each comes with a recommendation.
 
 1. **Purpose.** Reputation and open-source standing first, not revenue. Charge for the relay once it and the phone apps are steady.
 2. **First users.** Chinese-speaking developers and knowledge workers who keep Markdown notes and use Claude Code or Codex, the people most like Max.
-3. **Order.** Finish Max's own Dou first (iPhone TestFlight, Android acceptance, deploying the v2 apps), then the second-user step.
+3. **Order.** Finish Max's own Dou first (iPhone TestFlight, deploying the v2 apps; Android paused since 2026-12-10), then the second-user step.
