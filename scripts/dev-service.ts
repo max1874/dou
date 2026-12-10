@@ -3,7 +3,7 @@
 // Usage: node scripts/dev-service.ts <port> <directory> [host]   (0.0.0.0 lets a phone on the home network reach it)
 // Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
 // answered with a citation; one containing 记 edits a note; one containing 提醒 adds a scheduled job; one containing 慢 runs
-// 45 s, so it moves to the background; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as
+// 45 s, still in the conversation until another message arrives; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as
 // `lark-cli auth login --device-code` does.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -164,8 +164,8 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
     if (step === 0) return { calls: [call("exec", { command: `dou-tool answer ${waiting[1]}`, purpose: "转给那件事" })] };
     return { text: ["好，我接着对。"] };
   }
-  // One containing 想想 thinks for 40 s before it says anything.
-  if (said.includes("想想")) return { text: [...Array.from({ length: 40 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
+  // One containing 想想 looks something up, then thinks for 90 s before it says anything: long, but still in the conversation.
+  if (said.includes("想想")) return step === 0 ? { calls: [call("grep", { phrase: "东京" })] } : { text: [...Array.from({ length: 90 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
   if (said.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };

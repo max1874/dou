@@ -9,7 +9,7 @@ Wrapping external CLIs (`lark-cli`, `gh`, `asc`, mail, calendar) one by one as h
 ```mermaid
 flowchart TB
     Entrances["Entrances · Mac / iPhone / Android apps (LAN or relay) · Feishu"] --> Core
-    Core["Dou Core\nOne conversation · Memory & recall · ~/AI git & undo\n45 s → background · per-note write locks · Schedule · Trace"]
+    Core["Dou Core\nOne conversation · Memory & recall · ~/AI git & undo\nnew message → background · per-note write locks · Schedule · Trace"]
     Core -->|"Harness protocol (run, streaming callbacks)"| DouSDK["packages/dou-sdk\nDou's own loop · DeepSeek · fs tools · skills · exec"]
     Core -->|"Same protocol"| ClaudeSDK["packages/claude-sdk\nthe claude CLI, stream-json"]
     Core -->|"Same protocol"| CodexSDK["packages/codex-sdk\nthe codex CLI, exec --json"]
@@ -20,7 +20,7 @@ flowchart TB
 Whichever harness runs a turn, these never move into an SDK:
 
 1. **One person, one Dou**: one conversation across every entrance, with `memory/` and `~/AI` as the only durable memory. An SDK may keep ephemeral caches; Dou owns canonical history and injects context into every turn, so switching harnesses never splits Max's context.
-2. **Lifecycle and attention**: moving a task to the background after 45 s or when a new message arrives, background slots, per-note write locks, crash recovery and scheduled jobs (`定时任务.md`).
+2. **Lifecycle and attention**: moving a task to the background when a new message arrives, background slots, per-note write locks, crash recovery and scheduled jobs (`定时任务.md`).
 3. **Verified citations and git commits**: `cite` line verification, `recall`, `stop`, `ask`, and one commit per task with undo, offered to every harness through the same bridge.
 
 ## Connection to DeepSeek Super-agent

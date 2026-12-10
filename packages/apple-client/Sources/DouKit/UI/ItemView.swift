@@ -259,7 +259,9 @@ struct Answer: View {
             Text("排着队，前面的做完就做").text(.body).foregroundStyle(.secondary)
         case .running:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
-            Working(item: item)
+            // No step and no words: the dots say Dou is on it, and the steps are a hover or a thread away (Max, 2026-12-10,
+            // of 「在想…」: "有点土", then of 「运行 看写入参数」: "啥啊").
+            Typing().foregroundStyle(.secondary).padding(.vertical, 6)
         case .done:
             ReplyText(item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim)
         case .stopped:
@@ -293,32 +295,13 @@ struct Answer: View {
     }
 }
 
-/// What Dou is doing, said while he does it: the step he is on, or what he waits for.
-private struct Working: View {
-    let item: Item
-
-    /// Nothing while he only thinks or writes: the dots say that (Max, 2026-12-10, of 「在想…」: "有点土").
-    private var status: String? {
-        if item.background { return "在后台做，做完告诉你" }
-        return item.events.last ?? item.steps.last?.line
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Typing()
-            // A space keeps the line's height while there are no words.
-            Text(status ?? " ").lineLimit(1).contentTransition(.opacity).motion(.swap, value: status)
-        }
-        .text(.body)
-        .foregroundStyle(.secondary)
-    }
-}
-
-/// Dou about to speak, as someone typing: three dots in the reading ink rising and brightening in turn, sized by the text.
-private struct Typing: View {
+/// Dou at work, as someone typing: three dots rising and brightening in turn, sized by the text, in the ink around them.
+struct Typing: View {
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @ScaledMetric(relativeTo: .body) private var dot: CGFloat = 5
+    @ScaledMetric private var dot: CGFloat
+
+    init(dot: CGFloat = 5, relativeTo style: Font.TextStyle = .body) { _dot = ScaledMetric(wrappedValue: dot, relativeTo: style) }
 
     var body: some View {
         let dot = dot * scale, gap = dot * 0.8, lift = reduced ? 0 : dot * 0.4
@@ -327,14 +310,14 @@ private struct Typing: View {
             HStack(spacing: gap) {
                 ForEach(0..<3, id: \.self) { index in
                     let rise = (1 - cos((turn - Double(index) * 0.18) * 2 * .pi)) / 2
-                    Circle().fill(.primary).frame(width: dot, height: dot)
+                    Circle().frame(width: dot, height: dot)
                         .opacity(0.3 + 0.7 * rise)
                         .offset(y: -lift * rise)
                 }
             }
             .padding(.top, lift)
         }
-        .accessibilityLabel("Dou 在想")
+        .accessibilityLabel("Dou 在做")
     }
 }
 

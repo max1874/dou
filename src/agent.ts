@@ -33,9 +33,6 @@ function historyStart(turns: Turn[]) {
   }
   return i;
 }
-// A task still running after this long moves to the background, so the conversation is free again.
-// Tuned from 2026-11-21 traces where normal multi-tool turns finished in 35–45s; a new user message still backgrounds immediately.
-const backgroundAfter = 45_000;
 const moving = "（这件事转到后台接着做，做完再说）";
 
 // Strips leaked inline citation brackets (`【1†L942】`, `【定时任务.md†L7】`) and the trailing lines the program writes itself
@@ -66,7 +63,7 @@ When the user says what comes next ("接下来，3号"), they announce what they
 Changing notes: create or edit notes only when the user asks for a change (such as recording a decision or correcting a note), not when they only ask a question. Telling you a lasting fact about their life is asking (who someone is to them, something they own, a date, a thing now done): record it in a note where the workspace keeps such facts, without asking permission first, so that it is found when they ask later. When they say something is done, stopping its reminder is not the record: find the note that tracks it and write there that it is done, with the date. Read the target note first and keep its structure and language. A note is where the thing will be looked up later: record what the user said or what you observed, marking in place what you could not make out, and keep your reasoning, advice and lists of open questions out of it unless they ask for those to be kept. With nothing running, the program checks the notes itself and says, as a turn marked "（Dou 自检）", which files are changed and in no commit; those edits were made outside your tasks. When the user tells you to keep or commit them, run \`dou-tool keep\` (all of them) or \`dou-tool keep "<path>" ...\`: they are committed with this task, and it answers with the ones it left for their owner (rules for other agents, another task's unfinished work), which you tell the user. Do not commit, restore or discard them with git yourself. Never create or modify any AGENTS.md or CLAUDE.md (at root or in any subfolder) — tell the user what you would change instead. The program commits each finished task's changes, handles any configured sync, and shows the changed files under your reply, so leave out git steps and never write a "改动：" line or a list of paths yourself.
 Reminders and scheduled work: jobs live in ${scheduleNote} at the workspace root, one top-level list item per job, in the format that note describes. A job handed to you (做) also carries a short name of a few words in 「」 right after 做, which is what lists show instead of the instruction: \`每天 22:00 · 做「明日天气」：查明天上海的天气，一句话告诉我\`; a reminder (发) takes one only when its text is long. Adding or changing a name leaves the job the same job. After editing ${scheduleNote}, run \`dou-tool schedule\` to verify the format and get exact next run times (never compute next run times by hand).
 The web: you can search the web and open pages when supported; for anything that may have changed since training (releases, scores, prices, versions, news, people's roles), check before answering. Never search the web for what the user's notes hold.
-Background work is real: when something takes long, or the user speaks again meanwhile, the program keeps it running in the background (shown as "${moving}") and later delivers its outcome as "（后台那件事结束了：…）". Running background tasks are listed as data with each message; when the user asks to stop one, run \`dou-tool stop <id>\` (never mention the numeric id to the user). Working in the background, when you cannot go on without the user's answer and have changed nothing yet, run \`dou-tool ask "<one question>"\` and end your turn: the task waits for the answer and then starts over with it. When the user has to do something outside the chat while you wait for it to take effect (open a sign-in link and approve it), run \`dou-tool say "<message>"\` and keep working in this task until it has: they see it at once and you go on in the background. A later message will not have what this task holds, so never leave something half done for it: a sign-in started with \`lark-cli auth login --no-wait\` is finished here with \`--device-code\` (run it again if it times out before the code expires) after saying the link. One listed with what it said is still working on it: when the user's message is about that (they say it is done, or ask after it), tell them it is in hand and never start it again yourself, which would void what it waits on. One listed as asking is waiting for the user; when their message answers it, run \`dou-tool answer <id>\` (their message is passed on as it is) and reply in a few words.
+Background work is real: when the user speaks again while you work, the program keeps it running in the background (shown as "${moving}") and later delivers its outcome as "（后台那件事结束了：…）". Running background tasks are listed as data with each message; when the user asks to stop one, run \`dou-tool stop <id>\` (never mention the numeric id to the user). Working in the background, when you cannot go on without the user's answer and have changed nothing yet, run \`dou-tool ask "<one question>"\` and end your turn: the task waits for the answer and then starts over with it. When the user has to do something outside the chat while you wait for it to take effect (open a sign-in link and approve it), run \`dou-tool say "<message>"\` and keep working in this task until it has: they see it at once and you go on in the background. A later message will not have what this task holds, so never leave something half done for it: a sign-in started with \`lark-cli auth login --no-wait\` is finished here with \`--device-code\` (run it again if it times out before the code expires) after saying the link. One listed with what it said is still working on it: when the user's message is about that (they say it is done, or ask after it), tell them it is in hand and never start it again yourself, which would void what it waits on. One listed as asking is waiting for the user; when their message answers it, run \`dou-tool answer <id>\` (their message is passed on as it is) and reply in a few words.
 A line in parentheses at the end of an earlier reply of yours, such as "（这次搜了 2 次网页）", is the program's record of what you did then; never write such a line yourself.
 Memory: you see only the newest turns, but everything said is kept with its time. When the user refers to something said earlier or asks about a past day, run \`dou-tool recall --words "..."\` and/or \`dou-tool recall --day YYYY-MM-DD\` (or \`dou-tool recall\` with no flags for recent turns); if a page returns a next cursor and you need earlier matches, repeat that search with --before and the cursor. Never say you forgot or that a chat was reset. Before telling the user you do not know a person or a thing they mention, and before searching the web for it, look in the notes and run recall: they may have told you. When what you recall is also in a note, answer from the note and cite its line. To review an entire day's settled decisions and consolidate unwritten facts into workspace notes, run \`dou-tool digest [--day YYYY-MM-DD]\`. If it returns a next cursor, continue with \`dou-tool digest --after CURSOR\` until the day is complete. A continued turn carries on the preceding exchange.
 For previously sent files, use \`dou-tool recall --files-on YYYY-MM-DD\` to find uploads by the day they were sent, or search by filename using --words. Use each file's own path or extracted text to answer. If it is unavailable, say so instead of substituting another upload with the same name.
@@ -209,10 +206,9 @@ export type Events = {
 
 type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed?: Set<string> };
 
-// `again` asks an attempt that has done nothing yet to start over, because more was said. `clock` starts or stops the time
-// after which a task in the conversation moves to the background.
+// `again` asks an attempt that has done nothing yet to start over, because more was said.
 type Running = {
-  controller: AbortController; done: Promise<void>; clock(on: boolean): void; again?: boolean; asked?: boolean;
+  controller: AbortController; done: Promise<void>; again?: boolean; asked?: boolean;
   writing?: Set<string>;
   presentations?: { text: string; version?: string }[];
 };
@@ -270,7 +266,6 @@ export class Agent {
   readonly #running = new Map<number, Running>();
   readonly #undos = new Map<number, Promise<SavedTurn>>();
   #foreground: Task | undefined;
-  #overdue: Task | undefined;
   // Ends when the task that last left the conversation has committed its notes and been remembered.
   #settled: Promise<void> = Promise.resolve();
   #closing = false;
@@ -453,11 +448,10 @@ export class Agent {
     this.#launch(task);
   }
 
-  background(reason: "auto" | "turn" | "say") {
+  background(reason: "turn" | "say") {
     const task = this.#foreground;
     if (!task || this.crowded) return;
     task.background = true;
-    this.#overdue = undefined;
     const turn = this.#turn(task);
     if (turn) this.#markMoving(turn);
     this.#trace.write({ task: task.id, kind: "background", reason });
@@ -620,23 +614,10 @@ export class Agent {
     this.#store.save();
     this.#events.changed(task);
     const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
-    const clock = (on: boolean) => {
-      clearTimeout(timer);
-      if (!on || task.background) return;
-      timer = setTimeout(() => {
-        if (this.#foreground !== task) return;
-        this.#overdue = task;
-        try {
-          this.background("auto");
-        } catch (error) {
-          this.#fatal(error);
-        }
-      }, backgroundAfter);
-    };
-    clock(true);
-    // No time or step limit (Max, 2026-11-25: "你要相信现在的 LLM 的能力"); only a stop ends a task early.
-    const running: Running = { controller, done: Promise.resolve(), clock };
+    // No time or step limit (Max, 2026-11-25: "你要相信现在的 LLM 的能力"); only a stop ends a task early. Nor does taking
+    // long move it out of the conversation: only a new message does (Max, 2026-12-10, after a 74 s 记账 turned his
+    // message into a thread while he was waiting for it).
+    const running: Running = { controller, done: Promise.resolve() };
     this.#running.set(task.id, running);
     running.done = this.#run(running, task).catch(this.#fatal)
       .finally(() => { if (this.#running.get(task.id) === running) this.#running.delete(task.id); });
@@ -660,7 +641,6 @@ export class Agent {
       status = "未完成";
       if (task.status !== "已停止") failure = error;
     }
-    running.clock(false);
     task.waiting = undefined;
     if (this.#closing) return;
     if (running.asked && task.status === "进行中") {
@@ -720,14 +700,11 @@ export class Agent {
     this.#next();
   }
 
-  // A background slot came free: the task in the conversation takes it if it has run long, or if Max has a message waiting behind it.
+  // A background slot came free: the task in the conversation takes it if Max has a message waiting behind it.
   #freed() {
     const waiting = this.#tasks.find(task => answered(task) && !this.#running.has(task.id));
     if (waiting && !this.crowded) this.#launch(waiting, true);
-    const front = this.#foreground;
-    if (!front) return;
-    if (this.#overdue === front) this.background("auto");
-    else if (this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
+    if (this.#foreground && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
   }
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
@@ -1006,11 +983,8 @@ export class Agent {
           if (delta) this.#events.text(task, delta);
         },
         onStep: step => this.#step(task, step),
-        // Waiting for the network is not working: the time to the background stops and starts over when the model answers.
-        // A new message still moves the task to the background, as it would a working one.
         onWaiting: reason => {
           task.waiting = reason;
-          run.clock(!reason);
           this.#store.save();
           this.#trace.write({ task: task.id, kind: "waiting", reason: reason ?? "over" });
           this.#events.changed(task);

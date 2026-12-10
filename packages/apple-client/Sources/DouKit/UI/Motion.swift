@@ -48,29 +48,12 @@ public extension View {
     func motion(_ motion: Motion, value: some Equatable) -> some View {
         animation(motion.animation, value: value)
     }
-
-    /// A dot breathing while a background task works; the conversation's own loop is the typing dots.
-    func breathing() -> some View { modifier(Breathing()) }
 }
 
 public extension AnyTransition {
     /// What a fold reveals: it fades in a little under its header.
     @MainActor static var reveal: AnyTransition {
         Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: -4))
-    }
-}
-
-private struct Breathing: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var dim = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(reduced ? 0.75 : dim ? 0.3 : 0.9)
-            .onAppear {
-                guard !reduced else { return }
-                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
-            }
     }
 }
 

@@ -31,14 +31,14 @@ struct ThreadCard: View {
     }
 }
 
-/// How a background task stands: a filled dot while it waits for Max, a breathing one while it works.
+/// How a background task stands: a filled dot while it waits for Max, the typing dots while it works.
 private struct Standing: View {
     let item: Item
 
     private var words: String {
         let state = switch item.status {
         case _ where item.asking != nil: "在等你回答"
-        case .running: item.events.last ?? item.steps.last?.line ?? "在做"
+        case .running: "在做"
         case .queued: "排队中"
         case .done: "做完了"
         case .stopped: "已停止"
@@ -52,7 +52,7 @@ private struct Standing: View {
             if item.asking != nil {
                 Circle().fill(Color.primary).frame(width: 7, height: 7)
             } else if item.isActive {
-                Circle().fill(.secondary).frame(width: 7, height: 7).breathing()
+                Typing(dot: 4, relativeTo: .footnote)
             }
             Text(words).lineLimit(1).contentTransition(.opacity).motion(.swap, value: words)
         }
