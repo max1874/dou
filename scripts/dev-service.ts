@@ -80,8 +80,10 @@ const tasks = [
       { url: "https://www.aa.com.tr/en/life/gta-vi", title: "GTA VI ties Metacritic record" }] }),
 ];
 // DOU_DEV_THREAD=1: two tasks that went to the background and asked Max something, one answered in the conversation and done,
-// one waiting on him.
+// one waiting on him; and one that went there and finished with nothing said in its thread.
 if (process.env.DOU_DEV_THREAD) tasks.push(
+  task(13, 25 * 60_000, "app", "在 nas 上", "开好了，净化器现在是睡眠模式。", {
+    background: true, took: 61_000, steps: [{ name: "exec", subject: "连 NAS 看容器" }, { name: "exec", subject: "把净化器切到睡眠模式并读回" }] }),
   task(11, 50 * 60_000, "app", "整理一下今年的保险，列个续费时间表", "三份保单，按续费日排：\n\n| 续费日 | 保单 | 金额 |\n| --- | --- | --- |\n" +
     "| 3 月 12 日 | 重疾险 · 平安 | 6,820 元 |\n| 7 月 1 日 | 医疗险 · 众安 | 368 元 |\n| 9 月 26 日 | 车险 · 人保 | 4,150 元 |\n\n" +
     "一年合计 11,338 元。三个日子都加进了定时任务，各提前一周提醒你。", {
@@ -112,7 +114,7 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: 13, tasks, schedule, outbox: [],
+  version: 1, workspace: real, afterID: 0, nextID: 14, tasks, schedule, outbox: [],
   history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
   notices: process.env.DOU_DEV_EMPTY ? [] : [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],

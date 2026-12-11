@@ -129,9 +129,7 @@ private struct Prompt: View {
                     ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
                 }
             }
-            if item.threaded {
-                ThreadCard(item: item)
-            } else if !item.words.isEmpty {
+            if !item.words.isEmpty {
                 Text(item.words)
                     .text(.body)
                     .lineSpacing(4)
@@ -140,6 +138,7 @@ private struct Prompt: View {
                     .padding(.vertical, 9)
                     .background(Tokens.bubble, in: .rect(cornerRadius: Tokens.bubbleRadius))
             }
+            if item.threaded { ThreadLine(item: item) }
         }
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)

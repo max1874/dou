@@ -1,33 +1,27 @@
 import SwiftUI
 
-/// The bubble of Max's message whose task went to the background, drawn as Lark draws a message with 话题回复: his words,
-/// and under a rule how the thread stands, which opens it. What the task says later is said in the conversation where and
-/// when it happens (`Later`), so the card does not repeat it.
-struct ThreadCard: View {
+/// Under the bubble of Max's message whose task went to the background, as Messages puts 「1 条回复」 under one: how the
+/// thread stands, which opens it. The bubble stays his words as sent (Max, 2026-12-11, of a full-width box with a rule and
+/// 「做完了 ›」 in it: "写的很难看"). Once the task is over with nothing said in it, its answer in the conversation says it all,
+/// so the line goes. What the task says later is said in the conversation where and when it happens (`Later`).
+struct ThreadLine: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
 
     var body: some View {
-        Button { item.task.map { actions.open(.thread($0)) } } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                if !item.words.isEmpty {
-                    Text(item.words).text(.body).lineSpacing(4).foregroundStyle(.primary)
-                    Rectangle().fill(.separator).frame(height: 1)
-                }
-                HStack(spacing: 7) {
+        if item.isActive || !item.thread.isEmpty {
+            Button { item.task.map { actions.open(.thread($0)) } } label: {
+                HStack(spacing: 6) {
                     Standing(item: item)
-                    Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                    Icon(.forward, size: 9).foregroundStyle(.tertiary)
                 }
                 .text(.footnote)
+                .padding(.horizontal, 6)
+                .contentShape(.rect)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Tokens.bubble, in: .rect(cornerRadius: Tokens.bubbleRadius))
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .accessibilityHint("打开话题")
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("打开话题")
     }
 }
 
