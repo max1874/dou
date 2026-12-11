@@ -35,7 +35,7 @@ The apps are windows and own nothing: the agent owns chat history, the queue and
 
 ## Working here
 
-Commit and push directly to `main` by default, then deploy it to the Mac mini without asking, once Dou there has nothing running or waiting (Max, 2026-11-20: "每次都直接 push main 然后直接部署"). Use a pull request only when Max asks for one. Open follow-ups and the deploy log live in `~/.agents/todos/dou.md`.
+Commit and push directly to `main` by default, then deploy the latest `main` to the Mac mini without asking, once Dou there has nothing running or waiting (Max, 2026-11-20: "每次都直接 push main 然后直接部署"; again 2026-12-11, after a fix sat undeployed while a handoff note asked for his yes: "每次都默认部署最新版吧"), and install the same build on the MacBook. Use a pull request only when Max asks for one. Open follow-ups and the deploy log live in `~/.agents/todos/dou.md`.
 
 Discuss a change of shape or a new capability with Max before building it (2026-11-18: "你还没和我讨论过现在的系统架构，就开始自己实现了"). Before adding a capability read [Architecture](docs/architecture.md) and [What Dou takes from the Super-agent design](docs/super-agent.md), choose its owning boundary and define an observable acceptance scenario. Follow [Verification](docs/verification.md) for evidence, and turn each reproduced failure into a structural fix and a static or runtime guard.
 
