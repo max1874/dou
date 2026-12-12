@@ -42,10 +42,7 @@ public struct ItemView: View {
         case (.notice, .schedule):
             let scheduled = Scheduled(item, jobs: jobs)
             Said(caption: scheduled.caption) {
-                ReplyText(scheduled.text).contextMenu {
-                    Button("回复") { conversation.replying = Replying(from: .dou, text: scheduled.text) }
-                    Button("复制") { Pasteboard.copy(scheduled.text) }
-                }
+                ReplyText(scheduled.text).messageMenu(Replying(from: .dou, text: scheduled.text))
             }
         case (.notice, _):
             Text(item.text)
@@ -119,7 +116,6 @@ private struct Compact: LabelStyle {
 }
 
 private struct Prompt: View {
-    @Environment(Conversation.self) private var conversation
     let item: Item
 
     var body: some View {
@@ -144,12 +140,9 @@ private struct Prompt: View {
             }
             if item.threaded { ThreadLine(item: item) }
         }
+        .messageMenu(Replying(from: .user, text: item.words, images: item.ownImages))
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .contextMenu {
-            Button("回复") { conversation.replying = Replying(from: .user, text: item.words, images: item.ownImages) }
-            if !item.words.isEmpty { Button("复制") { Pasteboard.copy(item.words) } }
-        }
     }
 }
 
@@ -234,7 +227,6 @@ private struct Thumbnail: View {
 }
 
 struct Answer: View {
-    @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.
@@ -260,12 +252,7 @@ struct Answer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
-        .contextMenu {
-            if !item.text.isEmpty {
-                Button("回复") { conversation.replying = Replying(from: .dou, text: item.text) }
-                Button("复制") { Pasteboard.copy(item.text) }
-            }
-        }
+        .messageMenu(Replying(from: .dou, text: item.text))
         .motion(.swap, value: item.status)
     }
 

@@ -19,6 +19,8 @@ import SwiftUI
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
 ///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys.
 ///   `field=<x>,<y>` clicks a native text field, then `text=<fixture text>` types without using the system pasteboard.
+///   `menu=<x>,<y>,<item>` right-clicks through the app's own dispatch, prints `menu <titles>` of what opens, closes it as it
+///   opens and chooses that item.
 ///   It prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
 ///   click on a traffic light never returns, because the button waits for the real pointer to come up.
 /// - `DOU_CAPTURE_PASTE=<path>;…` pastes those files into the composer from a private pasteboard, as ⌘V or a drop would,
@@ -141,6 +143,36 @@ private struct CaptureModifier: ViewModifier {
                     window.sendEvent(event)
                 }
                 try? await Task.sleep(for: .milliseconds(400))
+                continue
+            }
+            if point.hasPrefix("menu=") {
+                let parts = point.dropFirst(5).split(separator: ",")
+                guard parts.count == 3, let x = Double(parts[0]), let y = Double(parts[1]) else { continue }
+                let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
+                    nonisolated(unsafe) let opened = note.object as? NSMenu
+                    MainActor.assumeIsolated {
+                        guard let menu = opened else { return }
+                        print("menu " + menu.items.map(\.title).joined(separator: "|"))
+                        let index = menu.items.firstIndex(where: { $0.title == parts[2] })
+                        // The menu takes a cancel only once its own loop runs.
+                        RunLoop.main.perform(inModes: [.common, .eventTracking]) {
+                            MainActor.assumeIsolated {
+                                opened?.cancelTrackingWithoutAnimation()
+                                if let index { opened?.performActionForItem(at: index) }
+                            }
+                        }
+                    }
+                }
+                for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: x, y: window.frame.height - y), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: 1, pressure: type == .rightMouseDown ? 1 : 0
+                    ) { NSApp.postEvent(event, atStart: false) }
+                }
+                try? await Task.sleep(for: .milliseconds(800))
+                NotificationCenter.default.removeObserver(observer)
+                fflush(stdout)
                 continue
             }
             let field = point.hasPrefix("field=")
