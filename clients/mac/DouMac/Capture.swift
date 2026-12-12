@@ -102,8 +102,7 @@ private struct CaptureModifier: ViewModifier {
             if let task = environment["DOU_CAPTURE_THREAD"].flatMap(Int.init) { model.open(.thread(task)) }
             if let reply = environment["DOU_CAPTURE_REPLY"]?.split(separator: "/"),
                let item = model.conversation.items.first(where: { $0.id == reply[0] }) {
-                model.conversation.replying = reply.count > 1
-                    ? Replying(from: .dou, text: item.text) : Replying(from: .user, text: item.words, images: item.ownImages)
+                model.conversation.replying = reply.count > 1 ? item.answered : item.asked
             }
             if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
                 model.open(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))

@@ -2,14 +2,20 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from
 import { join } from "node:path";
 import { when } from "./schedule.ts";
 
-export type Quote = { from: "dou" | "user"; text: string; images: number };
+// The message a reply quotes: who said it, its words, when, and how many pictures it had (they lead the task's images). For
+// an answer of Dou's quoted from an app, `to` is what Max had said that it answered, and the pictures are that message's.
+export type Quote = { from: "dou" | "user"; text: string; images: number; at?: number; to?: string };
 export type AddedInput = { at: number; offset: number };
 
 export function asked({ prompt, quote }: { prompt: string; quote?: Quote }) {
   if (!quote) return prompt;
-  const parent = quote.from === "dou" ? "你（Dou）" : "我";
-  const images = quote.images ? `，带 ${quote.images} 张图` : "";
-  return `（这条回复的是${parent}之前发的${images}${quote.text ? `：「${quote.text}」` : ""}）\n${prompt}`;
+  const { from, text, images, at, to } = quote;
+  const time = at ? `在 ${when(at, 0)} ` : "之前";
+  const pictures = images ? `，带 ${images} 张图` : "";
+  const said = to !== undefined
+    ? `你（Dou）${time}回的${text ? `「${text}」` : "话"}，回的是我发的${pictures}${to ? `：「${to}」` : ""}`
+    : `${from === "dou" ? "你（Dou）" : "我"}${time}发的${pictures}${text ? `：「${text}」` : ""}`;
+  return `（这条回复的是${said}）\n${prompt}`;
 }
 
 // Offsets belong to the task's raw prompt. Its first quote is prepended only for the transcript.

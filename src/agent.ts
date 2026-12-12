@@ -411,7 +411,7 @@ export class Agent {
       // The apps have one reply line, the task's own. A later quote stays beside the words that referred to it.
       const quote = message.quote;
       const extra = quote
-        ? `回复${quote.from === "dou" ? " Dou" : "自己"}：${quote.images ? `[${quote.images} 张图] ` : ""}${quote.text}`.trimEnd() : "";
+        ? `回复${quote.from === "dou" ? " Dou" : "自己"}：${quote.images && quote.to === undefined ? `[${quote.images} 张图] ` : ""}${quote.text}`.trimEnd() : "";
       task.words = [task.words ?? task.prompt, extra, message.words ?? message.prompt].filter(Boolean).join("\n");
     }
     (task.additions ??= []).push({ at, offset: task.prompt.length + 1 });
@@ -1120,7 +1120,8 @@ export class Agent {
     const parts: Part[] = [{ type: "text", text }];
     for (const [index, slot] of slots.entries()) {
       if (labelled) {
-        const label = [`原消息第 ${index + 1} 张图`, index < quoted && `引用的${quote!.from === "dou" ? "Dou" : "用户"}消息里的`, slot.note ?? "如下"];
+        const source = quote?.to !== undefined ? "引用的 Dou 回答所回的用户消息里的" : `引用的${quote?.from === "dou" ? "Dou" : "用户"}消息里的`;
+        const label = [`原消息第 ${index + 1} 张图`, index < quoted && source, slot.note ?? "如下"];
         parts.push({ type: "text", text: `（${label.filter(Boolean).join("，")}）` });
       }
       if (slot.url) parts.push({ type: "image_url", image_url: { url: slot.url } });

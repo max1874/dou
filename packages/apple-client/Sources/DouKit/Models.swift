@@ -247,24 +247,51 @@ public struct Quote: Codable, Hashable, Sendable {
     public var from: Sender
     public var text: String
     public var images: Int
+    /// For an answer of Dou's, what Max had said that it answered; `images` are then that message's pictures.
+    public var to: String?
     /// One line above the message, the way Feishu shows a reply: "回复 Dou：…".
     public var line: String {
-        "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 ? "[\(images) 张图] " : "") + Markdown.inlinePlain(text)
+        "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 && to == nil ? "[\(images) 张图] " : "") + Markdown.inlinePlain(text)
     }
 }
 
-/// A message Max is answering from the composer, sent with his words as Feishu sends a reply: what it said and the names of
-/// its pictures, which Dou already keeps.
+/// A message Max is answering from the composer, sent with his words as Feishu sends a reply: what it said, when, and the
+/// names of its pictures, which Dou already keeps. An answer of Dou's goes with the message it answered, its words in `to`
+/// and its pictures in `images`: a bare 好 said nothing of which 好 it was (2026-12-12, a reply to the 好 for a booked live
+/// stream was read as one about a reminder set a moment before).
 public struct Replying: Encodable, Hashable, Sendable {
     public var from: Quote.Sender
     public var text: String
     public var images: [String]
+    public var at: Date
+    public var to: String?
 
-    public init(from: Quote.Sender, text: String, images: [String] = []) {
-        (self.from, self.text, self.images) = (from, text, images)
+    public init(from: Quote.Sender, text: String, images: [String] = [], at: Date, to: String? = nil) {
+        (self.from, self.text, self.images, self.at, self.to) = (from, text, images, at, to)
     }
 
-    public var quote: Quote { Quote(from: from, text: text, images: images.count) }
+    public var quote: Quote { Quote(from: from, text: text, images: images.count, to: to) }
+
+    enum CodingKeys: String, CodingKey { case from, text, images, at, to }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(from, forKey: .from)
+        try c.encode(text, forKey: .text)
+        try c.encode(images, forKey: .images)
+        try c.encode(Int64(at.timeIntervalSince1970 * 1000), forKey: .at)
+        try c.encodeIfPresent(to, forKey: .to)
+    }
+}
+
+public extension Item {
+    /// Max's message, to answer.
+    var asked: Replying { Replying(from: .user, text: words, images: ownImages, at: at) }
+    /// Dou's answer, with what Max had said, unless a job asked.
+    var answered: Replying {
+        let job = entrance == .schedule
+        return Replying(from: .dou, text: text, images: job ? [] : ownImages, at: endedAt ?? at, to: job ? nil : words)
+    }
 }
 
 public struct WebLink: Codable, Hashable, Identifiable, Sendable {

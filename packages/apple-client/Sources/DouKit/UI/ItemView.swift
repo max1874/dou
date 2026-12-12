@@ -42,7 +42,7 @@ public struct ItemView: View {
         case (.notice, .schedule):
             let scheduled = Scheduled(item, jobs: jobs)
             Said(caption: scheduled.caption) {
-                ReplyText(scheduled.text).messageMenu(Replying(from: .dou, text: scheduled.text))
+                ReplyText(scheduled.text).messageMenu(Replying(from: .dou, text: scheduled.text, at: item.at))
             }
         case (.notice, _):
             Text(item.text)
@@ -140,7 +140,7 @@ private struct Prompt: View {
             }
             if item.threaded { ThreadLine(item: item) }
         }
-        .messageMenu(Replying(from: .user, text: item.words, images: item.ownImages))
+        .messageMenu(item.asked)
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -252,7 +252,7 @@ struct Answer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
-        .messageMenu(Replying(from: .dou, text: item.text))
+        .messageMenu(item.answered)
         .motion(.swap, value: item.status)
     }
 

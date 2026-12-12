@@ -540,8 +540,9 @@ export async function serve(location: Location) {
         if (quoted?.images.some(name => !images.has(name))) throw new Error("引用的图已经不在了");
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        const quote = quoted && { from: quoted.from, images: quoted.images.length,
-          text: quoted.text.length > maxQuote ? quoted.text.slice(0, maxQuote) + "…" : quoted.text };
+        const clip = (text: string) => text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
+        const quote = quoted && { from: quoted.from, images: quoted.images.length, text: clip(quoted.text),
+          ...quoted.at ? { at: quoted.at } : {}, ...quoted.to !== undefined ? { to: clip(quoted.to) } : {} };
         return { task: agent.send(text.trim(), app, [...quoted?.images ?? [], ...saved], quote, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),

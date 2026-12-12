@@ -35,7 +35,7 @@ export type Routes = {
   };
 };
 
-export type AppQuote = { from: "dou" | "user"; text: string; images: string[] };
+export type AppQuote = { from: "dou" | "user"; text: string; images: string[]; at?: number; to?: string };
 
 // One event of the stream, to whoever listens: an HTTP stream, or a phone through the relay.
 export type Listener = (type: string, data: unknown) => void;
@@ -130,8 +130,9 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
       !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string") ||
       (quote !== undefined && !((quote?.from === "dou" || quote?.from === "user") && typeof quote.text === "string" &&
-        Array.isArray(quote.images) && quote.images.every((name: unknown) => typeof name === "string" && imageName.test(name))))) {
-      throw new Error("send { text, images?, files?: [{ name, data }], topic?, quote?: { from, text, images } }");
+        Array.isArray(quote.images) && quote.images.every((name: unknown) => typeof name === "string" && imageName.test(name)) &&
+        (quote.at === undefined || Number.isSafeInteger(quote.at) && quote.at > 0) && (quote.to === undefined || typeof quote.to === "string")))) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic?, quote?: { from, text, images, at?, to? } }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")),
       files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic, quote);

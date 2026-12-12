@@ -11,7 +11,7 @@ const rateLimited = 99991400;
 // `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
 // `owner` is set when the first listed user, Max, said it.
 export type Attachment = { name: string; data: Buffer; source: { message: string; at?: number; quoted?: true } };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number }; unread?: string; said?: number; offline?: boolean; owner?: boolean };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number; at?: number }; unread?: string; said?: number; offline?: boolean; owner?: boolean };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -143,7 +143,9 @@ export class Feishu {
         const { text, keys, files } = parts(item.msg_type, item.body.content);
         const from = item.sender?.sender_type === "app" ? "dou" as const : "user" as const;
         const summary = text || (files.length ? files.map(f => `[文件] ${f.name}`).join("、") : "");
-        return { quote: { from, text: summary.length > maxQuote ? summary.slice(0, maxQuote) + "…" : summary, images: keys.length }, keys, files, id, at: Number(item.create_time) };
+        const at = Number(item.create_time);
+        return { quote: { from, text: summary.length > maxQuote ? summary.slice(0, maxQuote) + "…" : summary, images: keys.length,
+          ...at > 0 ? { at } : {} }, keys, files, id, at };
       };
       const within = <T>(work: Promise<T>, signal: AbortSignal) => Promise.race([work, new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("附件下载超时了，再发一次试试")), { once: true }))]);
