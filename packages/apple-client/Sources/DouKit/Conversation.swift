@@ -36,6 +36,8 @@ public final class Conversation {
     public private(set) var feishu = false
     /// The model Dou talks to, e.g. "deepseek-flash".
     public private(set) var model = ""
+    /// The message the composer is answering, chosen with 回复 on it.
+    public var replying: Replying?
     public private(set) var connection = Connection.connecting
     public private(set) var client: DouClient?
     private var loop: Task<Void, Never>?
@@ -110,6 +112,7 @@ public final class Conversation {
         saving?.cancel()
         Shown.forget(shown)
         shown = nil
+        replying = nil
         for task in imageTasks.values { task.cancel() }
         imageTasks.removeAll()
         connection = .connecting
@@ -203,9 +206,13 @@ public final class Conversation {
 
     /// Sends a message with what was pasted or dropped beside it; returns a command's reply, or nil when it became a task.
     @discardableResult
+    /// Sent with the reply being written, and let go once it has gone; a failed send keeps it with the words.
     public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        return try await client.send(text, attachments: attachments, topic: topic).reply
+        let quote = replying
+        let reply = try await client.send(text, attachments: attachments, topic: topic, quote: quote).reply
+        if replying == quote { replying = nil }
+        return reply
     }
 
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {

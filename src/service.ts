@@ -19,7 +19,7 @@ import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
 import type { Location } from "./local.ts";
 import { Trace } from "./trace.ts";
-import { Feishu } from "./feishu.ts";
+import { Feishu, maxQuote } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
@@ -535,10 +535,14 @@ export async function serve(location: Location) {
         return { items: page, hasMore, days, total };
       },
       // A message answers with the task it became, whose progress follows as events.
-      message: async (text, pictures, files, topic) => {
+      // A reply carries what it quotes the way a Feishu reply does: its words, and its pictures leading the message's own.
+      message: async (text, pictures, files, topic, quoted) => {
+        if (quoted?.images.some(name => !images.has(name))) throw new Error("引用的图已经不在了");
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        return { task: agent.send(text.trim(), app, saved, undefined, topic, kept, true).id };
+        const quote = quoted && { from: quoted.from, images: quoted.images.length,
+          text: quoted.text.length > maxQuote ? quoted.text.slice(0, maxQuote) + "…" : quoted.text };
+        return { task: agent.send(text.trim(), app, [...quoted?.images ?? [], ...saved], quote, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),

@@ -30,12 +30,15 @@ public struct Composer: View {
     public var body: some View {
         let current = conversation.current
         // What goes with the words spans the field above them; the + stays at the foot beside the words, as the send does.
+        // Only the conversation's own field answers a message; a thread's field answers what its task asked.
+        let replying = attaches ? conversation.replying : nil
         VStack(alignment: .leading, spacing: 8) {
+            if let replying { ReplyingLine(quote: replying.quote) { conversation.replying = nil } }
             if !attachments.isEmpty { Pending(attachments: $attachments).padding(.top, 6).padding(.leading, 8) }
             HStack(alignment: .bottom, spacing: 8) {
                 if attaches { AttachMenu { attachments += $0 } }
                 // No placeholder: an empty field beside Dou needs no words saying what it is for.
-                MessageField(text: $draft, onSubmit: submit) { attachments += $0 }
+                MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
                     .padding(.vertical, 5)
                     .frame(minHeight: 30)
                 if let current {
@@ -71,6 +74,7 @@ public struct Composer: View {
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
         .motion(.presence, value: attachments.isEmpty)
+        .motion(.presence, value: replying)
         .motion(.press, value: [canSend, current != nil])
     }
 
@@ -174,6 +178,29 @@ private struct AttachMenu: View {
     }
 }
 
+/// The message being answered, in the line the sent reply will carry above it, with a × (or Esc) to answer nothing.
+private struct ReplyingLine: View {
+    let quote: Quote
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Capsule().fill(.separator).frame(width: 3, height: 13)
+            Text(quote.line).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            // As wide as the send button below it, so the two share a centre.
+            Button(action: cancel) { Icon(.close, size: 13).frame(width: buttonSide).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("不回复这条")
+        }
+        .text(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.top, 4)
+        .padding(.leading, 8)
+        .transition(.opacity)
+    }
+}
+
 /// What is about to go with the words: pictures as thumbnails, files by name, each with a × to take it out.
 private struct Pending: View {
     @Binding var attachments: [Attachment]
@@ -210,6 +237,8 @@ import AppKit
 /// dropped on it become attachments, not their paths as text.
 struct MessageField: NSViewRepresentable {
     @Binding var text: String
+    /// Takes the keyboard each time this becomes something new: the message chosen to answer.
+    var focus: Replying?
     var onSubmit: () -> Void
     var onAttach: ([Attachment]) -> Void
     @Environment(\.textScale) private var scale
@@ -247,6 +276,10 @@ struct MessageField: NSViewRepresentable {
         textView.onAttach = onAttach
         if textView.font != font { textView.font = font }
         if textView.string != text { textView.string = text }
+        if context.coordinator.focused != focus {
+            context.coordinator.focused = focus
+            if focus != nil { DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) } }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -256,6 +289,7 @@ struct MessageField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MessageField
+        var focused: Replying?
         // SwiftUI asks for the size some 200 times per layout; measuring a pasted 800-character message each time froze the
         // window for two seconds. Each width is measured once per text.
         private var measured: (text: String, font: NSFont, heights: [CGFloat: CGFloat]) = ("", .systemFont(ofSize: 0), [:])
@@ -318,6 +352,8 @@ import UniformTypeIdentifiers
 /// words from the pasteboard: here a pasted picture or file becomes an attachment, sent as its bytes.
 struct MessageField: UIViewRepresentable {
     @Binding var text: String
+    /// Takes the keyboard each time this becomes something new: the message chosen to answer.
+    var focus: Replying?
     var onSubmit: () -> Void
     var onAttach: ([Attachment]) -> Void
 
@@ -339,6 +375,10 @@ struct MessageField: UIViewRepresentable {
         context.coordinator.text = $text
         view.onAttach = onAttach
         if view.text != text { view.text = text }
+        if context.coordinator.focused != focus {
+            context.coordinator.focused = focus
+            if focus != nil { DispatchQueue.main.async { view.becomeFirstResponder() } }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
@@ -351,6 +391,7 @@ struct MessageField: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var text: Binding<String>
+        var focused: Replying?
         init(text: Binding<String>) { self.text = text }
 
         func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }

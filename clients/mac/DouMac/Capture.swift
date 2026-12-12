@@ -11,6 +11,7 @@ import SwiftUI
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
 /// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead; `DOU_CAPTURE_THREAD=<task>` that task's thread.
+/// - `DOU_CAPTURE_REPLY=<item id>[/dou]` answers Max's message of that item (or Dou's answer), as 回复 in its menu does.
 /// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
 /// - `DOU_CAPTURE_AS=primary|secondary` shows the settings rows that Mac would have, over the development service.
 /// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
@@ -97,6 +98,11 @@ private struct CaptureModifier: ViewModifier {
                 model.open(.job(job.id))
             }
             if let task = environment["DOU_CAPTURE_THREAD"].flatMap(Int.init) { model.open(.thread(task)) }
+            if let reply = environment["DOU_CAPTURE_REPLY"]?.split(separator: "/"),
+               let item = model.conversation.items.first(where: { $0.id == reply[0] }) {
+                model.conversation.replying = reply.count > 1
+                    ? Replying(from: .dou, text: item.text) : Replying(from: .user, text: item.words, images: item.ownImages)
+            }
             if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
                 model.open(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
             }

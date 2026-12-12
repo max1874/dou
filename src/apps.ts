@@ -13,7 +13,8 @@ import { StateError } from "./state.ts";
 export type Routes = {
   snapshot(): unknown;
   history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
-  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string): Promise<unknown>;
+  // `quote` is the message it replies to, as the app shows it; its images are names already in the store.
+  message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string, quote?: AppQuote): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
   answer(task: number, text: string): Promise<unknown>;
@@ -34,6 +35,8 @@ export type Routes = {
   };
 };
 
+export type AppQuote = { from: "dou" | "user"; text: string; images: string[] };
+
 // One event of the stream, to whoever listens: an HTTP stream, or a phone through the relay.
 export type Listener = (type: string, data: unknown) => void;
 
@@ -48,6 +51,7 @@ class PrimaryMacOnly extends Error {}
 
 // Buffer.from skips characters that are not base64, so a damaged image would pass as a shorter one.
 const base64 = /^[A-Za-z0-9+/]*={0,2}$/u;
+const imageName = /^[0-9a-f]{32}\.jpg$/u;
 
 async function body(request: IncomingMessage) {
   const chunks: Buffer[] = [];
@@ -117,18 +121,20 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "", searchParams.get("source") ?? undefined);
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
-    if (!/^[0-9a-f]{32}\.jpg$/u.test(name)) throw new NotFound();
+    if (!imageName.test(name)) throw new NotFound();
     return routes.image(name);
   }
   if (route === "POST /v1/messages") {
-    const { text = "", images = [], files = [], topic } = await body() ?? {};
+    const { text = "", images = [], files = [], topic, quote } = await body() ?? {};
     const encoded = (data: unknown) => typeof data === "string" && base64.test(data);
     if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
-      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string")) {
-      throw new Error("send { text, images?, files?: [{ name, data }], topic? }");
+      !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string") ||
+      (quote !== undefined && !((quote?.from === "dou" || quote?.from === "user") && typeof quote.text === "string" &&
+        Array.isArray(quote.images) && quote.images.every((name: unknown) => typeof name === "string" && imageName.test(name))))) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic?, quote?: { from, text, images } }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")),
-      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic);
+      files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic, quote);
   }
   if (task?.[2] === "answer") {
     const { text } = await body() ?? {};

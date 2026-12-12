@@ -42,7 +42,7 @@ function parts(type: string, content: string): { text: string; keys: string[]; f
 
 const maxImage = 32 << 20;
 // How much of a quoted message the agent is shown.
-const maxQuote = 2000;
+export const maxQuote = 2000;
 // As many images as the agent takes in one message; a post with more is refused before anything is downloaded.
 const maxImages = 9;
 const maxFiles = 4;

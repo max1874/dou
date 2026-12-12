@@ -42,7 +42,10 @@ public struct ItemView: View {
         case (.notice, .schedule):
             let scheduled = Scheduled(item, jobs: jobs)
             Said(caption: scheduled.caption) {
-                ReplyText(scheduled.text).contextMenu { Button("复制") { Pasteboard.copy(scheduled.text) } }
+                ReplyText(scheduled.text).contextMenu {
+                    Button("回复") { conversation.replying = Replying(from: .dou, text: scheduled.text) }
+                    Button("复制") { Pasteboard.copy(scheduled.text) }
+                }
             }
         case (.notice, _):
             Text(item.text)
@@ -116,6 +119,7 @@ private struct Compact: LabelStyle {
 }
 
 private struct Prompt: View {
+    @Environment(Conversation.self) private var conversation
     let item: Item
 
     var body: some View {
@@ -142,6 +146,10 @@ private struct Prompt: View {
         }
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .contextMenu {
+            Button("回复") { conversation.replying = Replying(from: .user, text: item.words, images: item.ownImages) }
+            if !item.words.isEmpty { Button("复制") { Pasteboard.copy(item.words) } }
+        }
     }
 }
 
@@ -209,7 +217,10 @@ private struct Thumbnail: View {
             }
         }
         .motion(.presence, value: photo != nil || failed)
-        .task(id: name) {
+        // Asked again on each connection: the conversation shows from the cache before Dou answers, and a picture asked for
+        // then, or over a connection that dropped, stayed 图片不可用 for good (2026-12-11).
+        .task(id: conversation.connection == .online ? name : nil) {
+            guard photo == nil, conversation.connection == .online else { return }
             if let data = await conversation.imageData(name), let image = PlatformImage(data: data) {
                 photo = ConversationPhoto(name: name, data: data, image: image)
                 #if DEBUG
@@ -223,6 +234,7 @@ private struct Thumbnail: View {
 }
 
 struct Answer: View {
+    @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
     let item: Item
     /// Sent again: the new attempt is its own message below, so the button goes away.
@@ -248,7 +260,12 @@ struct Answer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
-        .contextMenu { if !item.text.isEmpty { Button("复制") { Pasteboard.copy(item.text) } } }
+        .contextMenu {
+            if !item.text.isEmpty {
+                Button("回复") { conversation.replying = Replying(from: .dou, text: item.text) }
+                Button("复制") { Pasteboard.copy(item.text) }
+            }
+        }
         .motion(.swap, value: item.status)
     }
 

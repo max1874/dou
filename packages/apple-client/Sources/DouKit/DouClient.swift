@@ -143,13 +143,13 @@ public struct DouClient: Sendable {
 
     /// Sends a message with what was pasted or dropped beside it. A `/command` answers with its reply; anything else becomes a
     /// task, whose progress arrives as events.
-    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> (task: Int?, reply: String?) {
+    public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil, quote: Replying? = nil) async throws -> (task: Int?, reply: String?) {
         struct File: Encodable { var name: String; var data: Data }
-        struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String? }
+        struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String?; var quote: Replying? }
         struct Sent: Decodable { var task: Int?; var reply: String? }
         let body = Message(text: text, images: attachments.filter(\.isImage).map(\.data),
                            files: attachments.filter { !$0.isImage }.map { File(name: $0.name, data: $0.data) },
-                           topic: topic?.isEmpty == false ? topic : nil)
+                           topic: topic?.isEmpty == false ? topic : nil, quote: quote)
         let sent: Sent = try await call("POST", "/v1/messages", body: body)
         return (sent.task, sent.reply)
     }

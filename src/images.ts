@@ -105,6 +105,11 @@ export class Images {
     return name;
   }
 
+  // Whether an image is still kept, for a message that quotes it.
+  has(name: string) {
+    try { return statSync(join(this.#dir, name)).isFile(); } catch { return false; }
+  }
+
   // The image as a data: URL, the way the model takes it inline.
   async url(name: string) {
     const bytes = await readFile(join(this.#dir, name)).catch(() => { throw new Error("这张图已经不在了"); });

@@ -40,7 +40,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var citations: [Citation]
     /// The web pages the answer cites.
     public var links: [WebLink]
-    /// The message this one replies to, on Feishu.
+    /// The message this one replies to, from Feishu or an app.
     public var quote: Quote?
     /// Notes the task changed, workspace-relative.
     public var changes: [String]
@@ -251,6 +251,20 @@ public struct Quote: Codable, Hashable, Sendable {
     public var line: String {
         "回复\(from == .dou ? " Dou" : "自己")：" + (images > 0 ? "[\(images) 张图] " : "") + Markdown.inlinePlain(text)
     }
+}
+
+/// A message Max is answering from the composer, sent with his words as Feishu sends a reply: what it said and the names of
+/// its pictures, which Dou already keeps.
+public struct Replying: Encodable, Hashable, Sendable {
+    public var from: Quote.Sender
+    public var text: String
+    public var images: [String]
+
+    public init(from: Quote.Sender, text: String, images: [String] = []) {
+        (self.from, self.text, self.images) = (from, text, images)
+    }
+
+    public var quote: Quote { Quote(from: from, text: text, images: images.count) }
 }
 
 public struct WebLink: Codable, Hashable, Identifiable, Sendable {
