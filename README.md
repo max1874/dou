@@ -47,7 +47,7 @@ For new-mail reminders, tell Dou in a channel which connected mailbox to watch. 
 
 ## In a conversation
 
-Type a message and Dou answers in place, showing its tool steps. A task still running after 45 seconds moves to the background, and so does one still running when you send another message: the new message starts at once beside it, up to five tasks in the background. On Feishu, a photo or file and its caption sent within ten seconds count as one message. Ask what Dou is doing, or tell it to stop something, in plain words, or stop a task from its thread in the app.
+Type a message and Dou answers in place, showing its tool steps. A task still running when you send another message moves to the background, and the new message starts at once beside it, up to five tasks in the background; a scheduled job that came due meanwhile waits for your message. On Feishu, a photo or file and its caption sent within ten seconds count as one message. Ask what Dou is doing, or tell it to stop something, in plain words, or stop a task from its thread in the app.
 
 Close the app whenever you like: the work keeps running on the primary Mac, and reopening any app shows task progress and the latest result. The primary app registers as a login item and restores interrupted tasks under their original numbers. If macOS requires approval, Dou's settings explain how to allow the login item.
 
@@ -58,7 +58,7 @@ flowchart LR
     Apps["Apps · Mac, iPhone, Android, Feishu"] -->|HTTP, relay or Feishu| Agent["Background App · agent"]
     Agent -->|Stream replies and tool steps| Apps
     Agent <-->|read, locate, grep, cite, write, edit| Workspace["Local files"]
-    Agent -->|After 45 s or a new message| Background["Background tasks"]
+    Agent -->|A new message| Background["Background tasks"]
     Background -->|Post result| Apps
 ```
 

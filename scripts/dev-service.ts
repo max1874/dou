@@ -100,6 +100,12 @@ if (process.env.DOU_DEV_THREAD) tasks.push(
     status: "进行中", background: true, steps: [{ name: "grep", subject: "Apple" }, { name: "read", subject: "Money/信用卡/2026-11.md" }],
     thread: [{ at: now - 2 * 60_000, from: "dou", text: "11 月 3 日有两笔 Apple 的 68 元：一笔是 iCloud+，另一笔对不上。你还有别的 Apple ID 在付钱吗？", after: 2 }] }),
 );
+// DOU_DEV_QUEUE=1: a slow message waiting for the conversation and a scheduled 做 job waiting behind it, as both wait after a
+// restart: the message starts at launch and the job queues behind it.
+const queued = { status: "排队中", delivered: false, result: "", sources: [], took: undefined, step: 0, attempts: 0 };
+if (process.env.DOU_DEV_QUEUE) tasks.push(
+  task(14, 2000, "app", "慢慢想一下", "", queued),
+  task(15, 1000, "s-queue", "定时任务到点了（每天 22:00）：慢慢查一下明天北京的天气，一句话告诉我", "", queued));
 // DOU_DEV_EMPTY=1: a Dou nobody has spoken to yet.
 if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
@@ -114,8 +120,8 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: 14, tasks, schedule, outbox: [],
-  history: tasks.map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
+  version: 1, workspace: real, afterID: 0, nextID: 16, tasks, schedule, outbox: [],
+  history: tasks.filter(({ status }) => status !== "排队中").map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
   notices: process.env.DOU_DEV_EMPTY ? [] : [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
 }), { mode: 0o600 });
@@ -166,8 +172,9 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
     if (step === 0) return { calls: [call("exec", { command: `dou-tool answer ${waiting[1]}`, purpose: "转给那件事" })] };
     return { text: ["好，我接着对。"] };
   }
-  // One containing 想想 looks something up, then thinks for 90 s before it says anything: long, but still in the conversation.
-  if (said.includes("想想")) return step === 0 ? { calls: [call("grep", { phrase: "东京" })] } : { text: [...Array.from({ length: 90 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
+  // One containing 想想 looks something up, then thinks for 80 s before it says anything: long, but still in the conversation, and inside the 90 s a
+  // request to the stand-in may take.
+  if (said.includes("想想")) return step === 0 ? { calls: [call("grep", { phrase: "东京" })] } : { text: [...Array.from({ length: 80 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
   if (said.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };

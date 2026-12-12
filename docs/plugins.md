@@ -12,7 +12,7 @@ Mounting plugins inside Dou Core and exposing their capabilities over the same `
 2. **Credentials and structural guards stay outside the agent shell.** OAuth tokens live in Dou's private plugin data directory (`~/.config/dou/plugins/data/<name>/`, mode `0700`/`0600`), blocked by `exec.ts`. Dou binds a person's confirmation to the exact draft when their message arrives. The model can prepare and show a draft; only the bound decision can send it.
 3. **One product contract for CLI and Apps.** Each plugin exports a declarative `configSchema` and registers HTTP routes under `/v1/plugins/<name>/*`. Dou's macOS, iOS, and Android apps read `/v1/plugins` to render plugin status, toggles, and setup flows without hardcoded per-plugin UI.
 
-Dou Core's own invariants — one conversation, permanent memory, `~/AI` git governance, 45-second backgrounding, and scheduled jobs — remain fixed in Core and are not replaceable plugins.
+Dou Core's own invariants — one conversation, permanent memory, `~/AI` git governance, moving a task to the background when a new message arrives, and scheduled jobs — remain fixed in Core and are not replaceable plugins.
 
 ## Plugin contract
 

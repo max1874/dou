@@ -439,7 +439,10 @@ export class Agent {
   }
 
   #next() {
-    const task = this.#foreground || this.#closing ? undefined : this.#tasks.find(task => task.status === "排队中");
+    if (this.#foreground || this.#closing) return;
+    // Max's own message goes before a scheduled job that came due while the conversation was busy: he is waiting on screen.
+    const queued = this.#tasks.filter(task => task.status === "排队中");
+    const task = queued.find(task => entrance(task) !== "schedule") ?? queued[0];
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
@@ -619,8 +622,12 @@ export class Agent {
     // message into a thread while he was waiting for it).
     const running: Running = { controller, done: Promise.resolve() };
     this.#running.set(task.id, running);
-    running.done = this.#run(running, task).catch(this.#fatal)
-      .finally(() => { if (this.#running.get(task.id) === running) this.#running.delete(task.id); });
+    running.done = this.#run(running, task).catch(this.#fatal).then(() => {
+      if (this.#running.get(task.id) !== running) return;
+      this.#running.delete(task.id);
+      // Only now is its background slot free: `crowded` counts every task still in #running.
+      if (task.background && !this.#closing) this.#freed();
+    }).catch(this.#fatal);
   }
 
   async #run(running: Running, task: Task) {
@@ -648,7 +655,7 @@ export class Agent {
       task.result = "";
       this.#store.save();
       this.#events.changed(task);
-      return this.#freed();
+      return;
     }
     if (running.again && task.status === "进行中" && untouched(task)) return this.#launch(task, true);
     if (task.status !== "已停止" && (running.presentations || task.pluginReply)) {
@@ -696,15 +703,15 @@ export class Agent {
     this.#events.changed(task);
     this.#events.finished(task);
     settle.resolve();
-    if (task.background) this.#freed();
     this.#next();
   }
 
-  // A background slot came free: the task in the conversation takes it if Max has a message waiting behind it.
+  // A background slot came free: the task in the conversation takes it if Max has a message waiting behind it, since he is
+  // waiting on screen; a task he has answered in its thread takes the next one.
   #freed() {
+    if (this.#foreground && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
     const waiting = this.#tasks.find(task => answered(task) && !this.#running.has(task.id));
     if (waiting && !this.crowded) this.#launch(waiting, true);
-    if (this.#foreground && this.#tasks.some(other => other.status === "排队中" && entrance(other) !== "schedule")) this.background("turn");
   }
 
   // Reconciles workspace edits from ANY harness, commits changed notes as one revertible commit, and records the turn in memory.
