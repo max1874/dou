@@ -30,6 +30,7 @@ const isNote = (name: string) => [".md", ".txt"].includes(extname(name));
 const hidden = (name: string) => name.startsWith(".") || name.toLowerCase().endsWith(".noindex") ||
   ["artifacts", "node_modules"].includes(name.toLowerCase());
 const protectedName = (path: string) => /^(agents|claude)\.md$/iu.test(path.split("/").at(-1) ?? "");
+const protectedPath = (path: string) => protectedName(path) || /^\.(?:agents|claude)(?:\/|$)/iu.test(path);
 // Something outside Dou staged changes in ~/AI (git add without a commit); Dou's own commit or undo would take them along.
 const halfDone = "笔记里有别处改到一半、还没收尾的内容";
 const unknownRevision = "无法在笔记历史里唯一核实这件事的原提交，未撤销";
@@ -529,7 +530,7 @@ export class Workspace {
 
       for (const entry of entries) {
         const untracked = entry.code === "??";
-        if (protectedName(entry.path)) {
+        if (protectedPath(entry.path)) {
           await this.#restore(entry.path, untracked).catch(() => {});
           revertedProtected.push(entry.path);
           continue;
