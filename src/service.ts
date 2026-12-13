@@ -19,7 +19,7 @@ import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
 import type { Location } from "./local.ts";
 import { Trace } from "./trace.ts";
-import { Feishu, maxQuote } from "./feishu.ts";
+import { Feishu, maxQuote, type Recalled } from "./feishu.ts";
 import type { Message } from "./feishu.ts";
 import { openApps } from "./apps.ts";
 import { Images, type SavedFile } from "./images.ts";
@@ -85,6 +85,20 @@ const item = (task: Task) => ({
   ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,
   steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, took: task.took ?? null, endedAt: task.endedAt ?? null, retryable: retryable(task),
 });
+const clip = (text: string) => text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
+
+// A message of the conversation, as a reply quotes it: Max's words in an item or Dou's answer there, with the pictures it had.
+// Dou's answer goes with what Max had said, unless a job asked it: a bare 好 says nothing of which 好 it was (2026-12-12).
+type Shown = { id: string; kind: string; at: number; prompt: string; words?: string; text: string; images: string[]; quote: Quote | null;
+  endedAt?: number | null; entrance: string | null };
+function quoted(said: Shown, from: Quote["from"]): Recalled | undefined {
+  const pictures = said.images.slice(said.quote?.images ?? 0);
+  const words = said.words ?? said.prompt;
+  const at = from === "user" ? said.at : said.endedAt ?? said.at;
+  if (from === "user") return said.kind === "task" ? { quote: { id: said.id, from, text: clip(words), images: pictures.length, at }, images: pictures } : undefined;
+  if (said.kind === "notice" || said.entrance === "schedule") return { quote: { id: said.id, from, text: clip(said.text), images: 0, at }, images: [] };
+  return { quote: { id: said.id, from, text: clip(said.text), images: pictures.length, at, to: clip(words) }, images: pictures };
+}
 const noticeItem = ({ key, at, text, entrance = "schedule", topic }: State["notices"][number]) => ({
   ...blank, id: key, kind: "notice", at, text, entrance, topic: topic ?? null,
 });
@@ -164,6 +178,32 @@ export async function serve(location: Location) {
   plugins.register(mailPlugin);
   await plugins.start();
   let apps: Awaited<ReturnType<typeof openApps>> | undefined;
+  // A message by the ID the apps show its item under, from what Dou keeps, as an IM app finds the message a reply points at
+  // (2026-12-13 Max: "应该像 im 程序一样，每个消息有 id"; the app had sent a copy of the words, and a 好 was taken for another).
+  const recall = (id: string, from: Quote["from"]) => {
+    const task = agent.list().find(task => "t" + task.id === id);
+    const notice = store.value.notices.find(notice => notice.key === id);
+    const entry = !task && !notice ? memory.find(id) : undefined;
+    const said = task ? item(task) : notice ? noticeItem(notice) : entry && archivedItem(entry);
+    const found = said && quoted(said, from);
+    return found?.images.every(name => images.has(name)) ? found : undefined;
+  };
+  // On Feishu: an answer or notice Dou sent there, or the message Max's task came from. One that brought files is fetched
+  // from Feishu again, since a quote carries pictures alone.
+  const recallFeishu = (message: string) => {
+    const said = store.value.feishuSent[message];
+    const task = said ? undefined : agent.list().find(task => answers(task, message));
+    if (task?.files?.some(file => !file.source?.quoted)) return;
+    return said ? recall(said, "dou") : task && recall("t" + task.id, "user");
+  };
+  const maxSent = 1000;
+  const remember = (sent: string[], id: string) => {
+    if (!sent.length) return;
+    for (const message of sent) store.value.feishuSent[message] = id;
+    const all = Object.entries(store.value.feishuSent);
+    if (all.length > maxSent) store.value.feishuSent = Object.fromEntries(all.slice(-maxSent));
+    store.save();
+  };
   const undoEvent = (entry: SavedTurn) => {
     const live = agent.list().find(t => t.id === entry.task.id);
     if (live) return { type: "item" as const, data: item(live) };
@@ -212,7 +252,7 @@ export async function serve(location: Location) {
   // Whether Feishu turned the entrance down for good; until then a Feishu that could not be reached is tried every minute.
   let feishuOff = false;
   let opening: Promise<void> | undefined;
-  const openFeishu = () => opening ??= Feishu.open(fromFeishu, () => store.value.feishu).then(opened => {
+  const openFeishu = () => opening ??= Feishu.open(fromFeishu, () => store.value.feishu, recallFeishu).then(opened => {
     if (closing) return opened?.close();
     feishu = opened;
     feishuOff = !opened;
@@ -229,9 +269,10 @@ export async function serve(location: Location) {
       // Dou answers, or by hand, and half a result after "stop" contradicts that answer.
       const key = "r-" + task.origin;
       const silent = isSilentScheduled(task);
-      (task.status === "已停止" || silent ? Promise.resolve()
+      (task.status === "已停止" || silent ? Promise.resolve({ refused: undefined, sent: [] })
         : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented))
-        .then(refused => {
+        .then(({ refused, sent }) => {
+          remember(sent, "t" + task.id);
           agent.deliver([task]);
           for (const id of [task.origin!, ...task.joined ?? []]) feishu?.done(id);
           if (refused) tell("x-" + key, `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」的回复飞书没有收下（${refused}），你在飞书里看不到它；完整的回复在 Dou app 里。`);
@@ -254,7 +295,10 @@ export async function serve(location: Location) {
         if (closing) return;
         let refused: string | undefined;
         try {
-          refused = await destination.send(item.text, item.key);
+          const sent = await destination.send(item.text, item.key);
+          refused = sent.refused;
+          // A question a background task asks is no item of its own: a reply to it is quoted as Feishu returns it.
+          if (!item.key.startsWith("q-")) remember(sent.sent, item.key);
         } catch (error) {
           console.error("Dou could not send a scheduled message yet:", errorMessage(error));
           return;
@@ -427,7 +471,7 @@ export async function serve(location: Location) {
     store.value.feishu = message.id;
     store.save();
   };
-  const takeFeishu = async ({ id, text, images: pictures, files = [], quote, unread, said, offline, owner }: Message) => {
+  const takeFeishu = async ({ id, text, images: pictures, files = [], recalled, quote, unread, said, offline, owner }: Message) => {
     // A message Feishu delivers again after a restart is already a task.
     if (agent.list().some(task => answers(task, id))) return;
     // A command's reply ends the message; a queued task's notice does not, its answer will.
@@ -442,7 +486,8 @@ export async function serve(location: Location) {
       const savedFiles = await Promise.all(files.map(async file => ({ ...await images.saveFile(file.name, file.data), source: file.source })));
       // Read from the chat after Dou was offline: when it was said is part of it (11-29: a 09:39 photo was noted as 20:47).
       const away = offline && said && `（这条是 ${when(said)} 发的，Dou 那时不在线）`;
-      command([text.trim(), away].filter(Boolean).join("\n\n"), reply, Boolean(owner && !offline), id, savedPictures, quote, savedFiles, said);
+      command([text.trim(), away].filter(Boolean).join("\n\n"), reply, Boolean(owner && !offline), id,
+        [...recalled?.images ?? [], ...savedPictures], recalled?.quote ?? quote, savedFiles, said);
     } catch (error) {
       if (error instanceof StateError) return fail(error);
       reply(errorMessage(error));
@@ -535,15 +580,13 @@ export async function serve(location: Location) {
         return { items: page, hasMore, days, total };
       },
       // A message answers with the task it became, whose progress follows as events.
-      // A reply carries what it quotes the way a Feishu reply does: its words, and its pictures leading the message's own.
-      message: async (text, pictures, files, topic, quoted) => {
-        if (quoted?.images.some(name => !images.has(name))) throw new Error("引用的图已经不在了");
+      // A reply names the message it quotes, and goes with that message's words and pictures (leading its own) as Dou keeps them.
+      message: async (text, pictures, files, topic, quoting) => {
+        const recalled = quoting && recall(quoting.id, quoting.from);
+        if (quoting && !recalled) throw new Error("引用的消息已经不在了");
         const [saved, kept] = await Promise.all([Promise.all(pictures.map(bytes => images.save(bytes))),
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
-        const clip = (text: string) => text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
-        const quote = quoted && { from: quoted.from, images: quoted.images.length, text: clip(quoted.text),
-          ...quoted.at ? { at: quoted.at } : {}, ...quoted.to !== undefined ? { to: clip(quoted.to) } : {} };
-        return { task: agent.send(text.trim(), app, [...quoted?.images ?? [], ...saved], quote, topic, kept, true).id };
+        return { task: agent.send(text.trim(), app, [...recalled?.images ?? [], ...saved], recalled?.quote, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),
       stop: id => ({ ok: agent.stop(id) }),

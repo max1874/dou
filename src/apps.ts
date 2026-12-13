@@ -13,7 +13,7 @@ import { StateError } from "./state.ts";
 export type Routes = {
   snapshot(): unknown;
   history?(query: { before?: number; q?: string; day?: string; topic?: string; limit?: number }): unknown;
-  // `quote` is the message it replies to, as the app shows it; its images are names already in the store.
+  // `quote` names the message it replies to: the item it is in, and whether it is Max's words or Dou's answer there.
   message(text: string, images: Buffer[], files: { name: string; data: Buffer }[], topic?: string, quote?: AppQuote): Promise<unknown>;
   image(name: string): Promise<unknown>;
   stop(task: number): unknown;
@@ -35,7 +35,7 @@ export type Routes = {
   };
 };
 
-export type AppQuote = { from: "dou" | "user"; text: string; images: string[]; at?: number; to?: string };
+export type AppQuote = { id: string; from: "dou" | "user" };
 
 // One event of the stream, to whoever listens: an HTTP stream, or a phone through the relay.
 export type Listener = (type: string, data: unknown) => void;
@@ -129,10 +129,8 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     const encoded = (data: unknown) => typeof data === "string" && base64.test(data);
     if (typeof text !== "string" || !Array.isArray(images) || !images.every(encoded) || !Array.isArray(files) ||
       !files.every(file => typeof file?.name === "string" && encoded(file.data)) || (topic !== undefined && typeof topic !== "string") ||
-      (quote !== undefined && !((quote?.from === "dou" || quote?.from === "user") && typeof quote.text === "string" &&
-        Array.isArray(quote.images) && quote.images.every((name: unknown) => typeof name === "string" && imageName.test(name)) &&
-        (quote.at === undefined || Number.isSafeInteger(quote.at) && quote.at > 0) && (quote.to === undefined || typeof quote.to === "string")))) {
-      throw new Error("send { text, images?, files?: [{ name, data }], topic?, quote?: { from, text, images, at?, to? } }");
+      (quote !== undefined && !(typeof quote?.id === "string" && (quote.from === "dou" || quote.from === "user")))) {
+      throw new Error("send { text, images?, files?: [{ name, data }], topic?, quote?: { id, from } }");
     }
     return routes.message(text, images.map(image => Buffer.from(image, "base64")),
       files.map(({ name, data }) => ({ name, data: Buffer.from(data, "base64") })), topic, quote);

@@ -2,9 +2,10 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from
 import { join } from "node:path";
 import { when } from "./schedule.ts";
 
-// The message a reply quotes: who said it, its words, when, and how many pictures it had (they lead the task's images). For
-// an answer of Dou's quoted from an app, `to` is what Max had said that it answered, and the pictures are that message's.
-export type Quote = { from: "dou" | "user"; text: string; images: number; at?: number; to?: string };
+// The message a reply quotes: who said it, its words, when, and how many pictures it had (they lead the task's images). `id`
+// is the item of the conversation it is in, which Dou looked it up by; for an answer of Dou's, `to` is what Max had said that
+// it answered, and the pictures are that message's. A Feishu message Dou keeps no item for is quoted as Feishu returns it.
+export type Quote = { id?: string; from: "dou" | "user"; text: string; images: number; at?: number; to?: string };
 export type AddedInput = { at: number; offset: number };
 
 export function asked({ prompt, quote }: { prompt: string; quote?: Quote }) {
@@ -231,6 +232,14 @@ export class Memory {
     } catch (error) {
       console.error("Dou could not preserve the task's archive:", error);
       return false;
+    }
+  }
+
+  // An exchange or notice by the ID the apps show it under.
+  find(id: string) {
+    for (const day of this.days()) {
+      const entry = this.#day(day).find(row => (row.notice ?? row.id) === id);
+      if (entry) return entry;
     }
   }
 

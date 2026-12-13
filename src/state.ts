@@ -31,6 +31,8 @@ export type State = {
   stranded: string[];
   // The last Feishu message Dou took; after a time offline, what Max said after it is read from the chat.
   feishu?: string;
+  // Dou's own latest Feishu messages, each by the ID of the item in the conversation it said, so a reply to one is to that.
+  feishuSent: Record<string, string>;
 };
 
 export function openState(directory: string, workspace: string) {
@@ -40,7 +42,7 @@ export function openState(directory: string, workspace: string) {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], topics: [], schedule: {}, outbox: [], notices: [], stranded: [] };
+    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], topics: [], schedule: {}, outbox: [], notices: [], stranded: [], feishuSent: {} };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
   // Set by a "/new" that started the conversation over; Dou no longer has one.
@@ -50,6 +52,7 @@ export function openState(directory: string, workspace: string) {
   state.outbox ??= [];
   state.notices ??= [];
   state.stranded ??= [];
+  state.feishuSent ??= {};
   for (const task of state.tasks) {
     task.citations ??= [];
     // Before the conversation ran tasks itself, every task was a background lookup and kept the router's brief.

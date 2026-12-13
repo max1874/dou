@@ -255,43 +255,29 @@ public struct Quote: Codable, Hashable, Sendable {
     }
 }
 
-/// A message Max is answering from the composer, sent with his words as Feishu sends a reply: what it said, when, and the
-/// names of its pictures, which Dou already keeps. An answer of Dou's goes with the message it answered, its words in `to`
-/// and its pictures in `images`: a bare 好 said nothing of which 好 it was (2026-12-12, a reply to the 好 for a booked live
-/// stream was read as one about a reminder set a moment before).
+/// A message Max is answering from the composer. Dou is sent only which one it is, the item's ID and whose words there, and
+/// looks it up in what it keeps, as an IM app finds a message by its ID (2026-12-13 Max: "应该像 im 程序一样，每个消息有 id",
+/// after a copy of a bare 好 was read as another 好). The words and pictures are for the bar above the field.
 public struct Replying: Encodable, Hashable, Sendable {
+    public var id: String
     public var from: Quote.Sender
     public var text: String
     public var images: [String]
-    public var at: Date
-    public var to: String?
 
-    public init(from: Quote.Sender, text: String, images: [String] = [], at: Date, to: String? = nil) {
-        (self.from, self.text, self.images, self.at, self.to) = (from, text, images, at, to)
+    public init(id: String, from: Quote.Sender, text: String, images: [String] = []) {
+        (self.id, self.from, self.text, self.images) = (id, from, text, images)
     }
 
-    public var quote: Quote { Quote(from: from, text: text, images: images.count, to: to) }
+    public var quote: Quote { Quote(from: from, text: text, images: images.count) }
 
-    enum CodingKeys: String, CodingKey { case from, text, images, at, to }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(from, forKey: .from)
-        try c.encode(text, forKey: .text)
-        try c.encode(images, forKey: .images)
-        try c.encode(Int64(at.timeIntervalSince1970 * 1000), forKey: .at)
-        try c.encodeIfPresent(to, forKey: .to)
-    }
+    enum CodingKeys: String, CodingKey { case id, from }
 }
 
 public extension Item {
     /// Max's message, to answer.
-    var asked: Replying { Replying(from: .user, text: words, images: ownImages, at: at) }
-    /// Dou's answer, with what Max had said, unless a job asked.
-    var answered: Replying {
-        let job = entrance == .schedule
-        return Replying(from: .dou, text: text, images: job ? [] : ownImages, at: endedAt ?? at, to: job ? nil : words)
-    }
+    var asked: Replying { Replying(id: id, from: .user, text: words, images: ownImages) }
+    /// Dou's answer, to answer.
+    var answered: Replying { Replying(id: id, from: .dou, text: text) }
 }
 
 public struct WebLink: Codable, Hashable, Identifiable, Sendable {

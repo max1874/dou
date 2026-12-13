@@ -42,7 +42,7 @@ public struct ItemView: View {
         case (.notice, .schedule):
             let scheduled = Scheduled(item, jobs: jobs)
             Said(caption: scheduled.caption) {
-                ReplyText(scheduled.text).messageMenu(Replying(from: .dou, text: scheduled.text, at: item.at))
+                ReplyText(scheduled.text).messageMenu(Replying(id: item.id, from: .dou, text: scheduled.text))
             }
         case (.notice, _):
             Text(item.text)

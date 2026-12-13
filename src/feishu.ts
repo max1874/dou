@@ -1,5 +1,6 @@
 import * as lark from "@larksuiteoapi/node-sdk";
 import { Readable } from "node:stream";
+import type { Quote } from "./memory.ts";
 
 // Longer replies are cut by the program rather than split by the model; Feishu takes a post of up to 30 KB.
 const maxReply = 6000;
@@ -8,10 +9,12 @@ const literalPart = 4000;
 const rateLimited = 99991400;
 
 // A message's text, images and file attachments; `unread` says why an attachment or the message itself could not be taken.
-// `quote` is the message it replies to: who sent that, its text and how many images it had (they lead `images`).
+// `recalled` is the message it replies to as Dou keeps it, with its stored pictures; `quote` is one Dou keeps nothing of, as
+// Feishu returns it: who sent that, its text and how many images it had (they lead `images`).
 // `owner` is set when the first listed user, Max, said it.
 export type Attachment = { name: string; data: Buffer; source: { message: string; at?: number; quoted?: true } };
-export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; quote?: { from: "dou" | "user"; text: string; images: number; at?: number }; unread?: string; said?: number; offline?: boolean; owner?: boolean };
+export type Recalled = { quote: Quote; images: string[] };
+export type Message = { id: string; text: string; images: Buffer[]; files?: Attachment[]; recalled?: Recalled; quote?: Quote; unread?: string; said?: number; offline?: boolean; owner?: boolean };
 
 type Element = { tag?: string; text?: string; image_key?: string };
 type FileRef = { key: string; name: string };
@@ -95,8 +98,9 @@ export class Feishu {
 
   // Off unless DOU_FEISHU_APP_ID is set. A configuration Feishu rejects turns the entrance off instead of running it
   // half-configured. Rejects when Feishu could not be reached at all (no network yet at login, say), so the caller tries again.
-  // `last` is the last message Dou took, where reading the chat starts after a time offline.
-  static async open(receive: (message: Message) => Promise<void>, last: () => string | undefined) {
+  // `last` is the last message Dou took, where reading the chat starts after a time offline. `recall` finds a quoted message
+  // among what Dou keeps, by its Feishu ID.
+  static async open(receive: (message: Message) => Promise<void>, last: () => string | undefined, recall: (id: string) => Recalled | undefined) {
     const { DOU_FEISHU_APP_ID: appId, DOU_FEISHU_APP_SECRET: appSecret = "", DOU_FEISHU_USERS: users = "" } = process.env;
     if (!appId) return;
     try {
@@ -158,7 +162,8 @@ export class Feishu {
           let taken: Message;
           try {
             const own = parts(type, content);
-            const quote = parent ? await quoted(parent) : undefined;
+            const recalled = parent ? recall(parent) : undefined;
+            const quote = parent && !recalled ? await quoted(parent) : undefined;
             const imageSources = [...(quote?.keys.map(key => [quote.id, key] as const) ?? []), ...own.keys.map(key => [id, key] as const)];
             const fileSources = [...(quote?.files.map(file => ({ file, message: quote.id, time: quote.at, quoted: true as const })) ?? []),
               ...own.files.map(file => ({ file, message: id, time: at, quoted: undefined }))];
@@ -172,7 +177,7 @@ export class Feishu {
                 source: { message, ...Number.isFinite(time) && time > 0 ? { at: time } : {}, ...quoted ? { quoted } : {} },
               }))),
             ]), signal);
-            taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...quote ? { quote: quote.quote } : {} };
+            taken = { id, text: own.text, images, ...files.length ? { files } : {}, ...recalled ? { recalled } : quote ? { quote: quote.quote } : {} };
           } catch (error) {
             taken = { id, text: "", images: [], unread: reason(error) };
           }
@@ -228,9 +233,9 @@ export class Feishu {
     }
   }
 
-  // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, or
-  // with Feishu's reason when it refused it for good (the message is gone, say); rejects when it may succeed later. A literal
-  // text, such as an email to approve, is sent whole as plain text rather than Markdown.
+  // Answers a message. `key` makes a resend after an unknown outcome arrive once. Resolves once Feishu has taken the reply, with
+  // the IDs of the messages it became, or with Feishu's reason when it refused it for good (the message is gone, say); rejects
+  // when it may succeed later. A literal text, such as an email to approve, is sent whole as plain text rather than Markdown.
   reply(to: string, text: string, key: string, literal = false) {
     return this.#post(text, key, literal, to);
   }
@@ -246,16 +251,18 @@ export class Feishu {
       ? Array.from({ length: Math.ceil(characters.length / literalPart) || 1 }, (_, i) => characters.slice(i * literalPart, (i + 1) * literalPart).join(""))
       : [text.length > maxReply ? text.slice(0, maxReply) + "\n\n（后面太长，飞书里发不下，全文见 Dou app。）" : text];
     let refused: string | undefined;
+    const sent: string[] = [];
     try {
       for (const [index, part] of parts.entries()) {
         const data = { msg_type: "post", uuid: index ? `${key}-${index}` : key, content: JSON.stringify({ zh_cn: { content: [[{ tag: literal ? "text" : "md", text: part }]] } }) };
-        const { code, msg } = to
+        const { code, msg, data: message } = to
           ? await this.#client.im.v1.message.reply({ path: { message_id: to }, data })
           : await this.#client.im.v1.message.create({ params: { receive_id_type: "open_id" }, data: { ...data, receive_id: this.#user } });
         if (code) {
           refused = `${code}: ${msg}`;
           break;
         }
+        if (message?.message_id) sent.push(message.message_id);
       }
     } catch (error) {
       const { status = 0, data } = (error as { response?: { status?: number; data?: { code?: number } } }).response ?? {};
@@ -263,7 +270,7 @@ export class Feishu {
       refused = reason(error);
     }
     if (refused) console.error("Feishu refused Dou's reply:", refused);
-    return refused;
+    return { refused, sent };
   }
 
   // Marks a message as being worked on, so the user sees it arrived; `done` takes the mark off once it is answered. A
