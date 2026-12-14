@@ -13,8 +13,10 @@ COPY packages/claude-sdk packages/claude-sdk
 COPY packages/codex-sdk packages/codex-sdk
 COPY plugins plugins
 COPY bin/dou-tool bin/dou-plugin bin/
+# exec runs commands in a login shell, and Debian's /etc/profile resets PATH, dropping the task's /dou/bin.
+RUN ln -s /dou/bin/dou-tool /dou/bin/dou-plugin /usr/local/bin/
 USER node
-ENV PATH=/dou/bin:$PATH DOU_HTTP=0.0.0.0:8686
+ENV DOU_HTTP=0.0.0.0:8686
 EXPOSE 8686
 ENTRYPOINT ["tini", "--"]
 CMD ["node", "src/client.ts", "--serve", "--workspace", "/home/node/AI"]
