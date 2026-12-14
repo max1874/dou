@@ -49,7 +49,9 @@ public struct Composer: View {
                 .padding(.horizontal, 8)
             }
             #endif
-            if !attachments.isEmpty { Pending(attachments: $attachments).padding(.top, 6).padding(.leading, 8) }
+            if !attachments.isEmpty {
+                Pending(attachments: $attachments).padding(.top, 6).padding(.horizontal, -8)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 #if os(iOS)
                 if voice.recording {
@@ -256,11 +258,9 @@ private struct AttachMenu: View {
         .photosPicker(isPresented: showing(.photos), selection: $photos, matching: .images)
         .fileImporter(isPresented: showing(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard let urls = try? result.get() else { return }
-            attach(urls.compactMap { url in
-                let granted = url.startAccessingSecurityScopedResource()
-                defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                return (try? Data(contentsOf: url)).map { Attachment(name: url.lastPathComponent, data: $0) }
-            })
+            let granted = urls.filter { $0.startAccessingSecurityScopedResource() }
+            attach(Attachment.files(at: urls))
+            granted.forEach { $0.stopAccessingSecurityScopedResource() }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: showing(.camera)) {
@@ -309,31 +309,73 @@ private struct ReplyingLine: View {
     }
 }
 
-/// What is about to go with the words: pictures as thumbnails, files by name, each with a × to take it out.
+/// What is about to go with the words: one row of tiles of one height, pictures as squares and files as cards with their
+/// name and size, scrolling sideways when they outgrow the field, so many never push the words down.
 private struct Pending: View {
     @Binding var attachments: [Attachment]
 
     var body: some View {
-        Flow(spacing: 8) {
-            ForEach(attachments) { attachment in
-                Group {
-                    if attachment.isImage, let image = PlatformImage(data: attachment.data) {
-                        Image(platformImage: image).resizable().scaledToFill().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 10))
-                    } else {
-                        FileChip(name: attachment.name, size: attachment.sizeText)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(attachments) { attachment in
+                    PendingTile(attachment: attachment) {
+                        withMotion(.presence) { attachments.removeAll { $0.id == attachment.id } }
                     }
+                    .transition(.opacity)
                 }
-                .overlay(alignment: .topTrailing) {
-                    Button { withMotion(.presence) { attachments.removeAll { $0.id == attachment.id } } } label: {
-                        Icon(.clear, size: 16, filled: true).background(.background, in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: 5, y: -5)
-                    .accessibilityLabel("去掉 \(attachment.name)")
-                }
-                .transition(.opacity)
             }
         }
+        .scrollIndicators(.never)
+        // Scrolls to the field's edges, so a tile cut by the row's end is cut where the field ends.
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+    }
+}
+
+private struct PendingTile: View {
+    let attachment: Attachment
+    let remove: () -> Void
+    #if os(macOS)
+    @State private var hovered = false
+    #else
+    private let hovered = true
+    #endif
+
+    private static let side: CGFloat = 56
+
+    var body: some View {
+        Group {
+            if attachment.isImage, let image = PlatformImage(data: attachment.data) {
+                Image(platformImage: image).resizable().scaledToFill().frame(width: Self.side, height: Self.side)
+            } else {
+                HStack(spacing: 8) {
+                    Icon(.doc, size: 18).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(attachment.name).text(.footnote, weight: .medium).truncationMode(.middle)
+                        Text(attachment.sizeText).text(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 28)
+                .frame(maxWidth: 220, minHeight: Self.side, maxHeight: Self.side, alignment: .leading)
+                // A fill over the field, not the bubble colour, which in dark is the field's own.
+                .background(.fill.tertiary)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay(alignment: .topTrailing) {
+            Button(action: remove) {
+                Icon(.close, size: 9).foregroundStyle(.white).frame(width: 18, height: 18).background(.black.opacity(0.6), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .opacity(hovered ? 1 : 0)
+            .accessibilityLabel("去掉 \(attachment.name)")
+        }
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
+        #endif
     }
 }
 
@@ -440,7 +482,7 @@ public final class AttachingTextView: NSTextView {
 
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        let files = urls.compactMap { url in (try? Data(contentsOf: url)).map { Attachment(name: url.lastPathComponent, data: $0) } }
+        let files = Attachment.files(at: urls)
         if !files.isEmpty {
             onAttach(files)
             return true

@@ -36,6 +36,17 @@ public struct Attachment: Identifiable, Sendable {
         isImage = false
     }
 
+    /// The files at these URLs, in order, leaving out a Live Photo's movie: AirDrop and Finder hand over the still and a
+    /// movie of the same name, and the picture is what was meant (2026-12-14: eight photos came with eight MOVs, 32 MB, and
+    /// the message was refused as too big).
+    public static func files(at urls: [URL]) -> [Attachment] {
+        func kind(_ url: URL) -> UTType? { UTType(filenameExtension: url.pathExtension) }
+        func stem(_ url: URL) -> String { url.deletingPathExtension().path.lowercased() }
+        let stills = Set(urls.filter { kind($0)?.conforms(to: .image) == true }.map(stem))
+        return urls.filter { !(kind($0)?.conforms(to: .movie) == true && stills.contains(stem($0))) }
+            .compactMap { url in (try? Data(contentsOf: url)).map { Attachment(name: url.lastPathComponent, data: $0) } }
+    }
+
     /// What a file shows in the composer and under the message: its name and size.
     public var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file) }
 }

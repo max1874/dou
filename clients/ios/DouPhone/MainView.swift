@@ -120,11 +120,13 @@ struct MainView: View {
 
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `account`, `typed` (the address sheet), `scan` (the scanner) or `photo` (the last picture, opened).
+    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `account`, `typed` (the address sheet), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
-        if let match = show.wholeMatch(of: /note:(.+):(\d+)/) {
+        if show.hasPrefix("attach:") {
+            attachments = Attachment.files(at: show.dropFirst(7).split(separator: ";").map { URL(fileURLWithPath: String($0)) })
+        } else if let match = show.wholeMatch(of: /note:(.+):(\d+)/) {
             path = [.opened(.note(NoteReference(path: String(match.1), line: Int(match.2))))]
         } else if show.hasPrefix("job:"), let job = conversation.schedule?.jobs.first(where: { $0.text.contains(show.dropFirst(4)) }) {
             path = [.opened(.schedule), .opened(.job(job.id))]
