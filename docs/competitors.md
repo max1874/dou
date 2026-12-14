@@ -1,13 +1,13 @@
 # Competitors
 
-Products close to Dou, recorded so a later design choice can be checked against them. Reviewed 2026-11-30 to 2026-12-01 across 54 products: 31 in the first survey and 23 added on December 1. On 2026-12-14 the OpenClaw family was dropped (Max: "claw 系的都可以删了"; list below) and the messaging assistants of the second half of 2026 were added from press coverage, untried. Evidence is the publisher's documentation or released code, and for the open-source products (Hermes Agent v0.23.5, Linger Desktop 0.1.12 Beta, Cindy v0.1.150, LobsterAI 2026.11.30, Reflect Open v0.20.0) local runs on synthetic notes with isolated workspaces and a local model substitute. No hosted product was signed into. A published feature says what to try, not that it works. Dou's own observations used the same substitutes unless marked live. The per-product run tables were removed on 2026-12-02; `git log -- docs/` holds them.
+Products close to Dou, recorded so a later design choice can be checked against them. Reviewed 2026-11-30 to 2026-12-01 across 54 products: 31 in the first survey and 23 added on December 1. On 2026-12-14 the OpenClaw family was dropped (Max: "claw 系的都可以删了"; list below) and the messaging assistants of the second half of 2026 were added from press coverage, untried. Evidence is the publisher's documentation or released code, and for the open-source products (Hermes Agent v0.23.5, Linger Desktop 0.1.12 Beta, Cindy v0.1.150, Reflect Open v0.20.0) local runs on synthetic notes with isolated workspaces and a local model substitute. No hosted product was signed into. A published feature says what to try, not that it works. Dou's own observations used the same substitutes unless marked live. The per-product run tables were removed on 2026-12-02; `git log -- docs/` holds them.
 
 ## What each everyday request showed
 
 ### Start with the notes I already have
 
 - **Dou now:** the primary Mac adopts an existing folder, or a folder inside a larger Git repository (pull and push then stay with the owner). The first answer names the file and a verified line. A paired client's correction lands as one commit and the terminal quotes the new line. A search limited to one folder reads only that folder. The public setup guide is at [yourdou.com](https://yourdou.com/#setup); there is no public download yet.
-- **Others:** hosted products copy uploads, or edit a local folder only while their desktop app runs (Claude Cowork, Manus My Computer, Kimi Work, Gemini on Mac).
+- **Others:** hosted products copy uploads, or edit a local folder only while their desktop app runs (Claude Cowork, Manus My Computer, Gemini on Mac).
 - **Gap:** no independent first install by another person with their own provider and a second physical device; every run used one Mac and a substitute model.
 
 ### Remember a correction
@@ -20,13 +20,13 @@ Products close to Dou, recorded so a later design choice can be checked against 
 ### Finish something while I'm away
 
 - **Dou now:** an accepted task keeps its number across a closed terminal and a Core restart. A waiting result counts as delivered only once a terminal has printed it, and a reconnecting terminal continues the same answer. An outside action whose receiver accepted it just before a crash is reported uncertain and not repeated; the receiver counted one.
-- **Others:** LobsterAI replays persisted events by request ID. Hosted cloud modes (Claude Cowork, Manus, Gemini Deep Research, 豆包 cloud computer) keep working with the device closed; local modes (Kimi Work, Perplexity Personal Computer) need the computer on.
+- **Others:** hosted cloud modes (Claude Cowork, Manus, Gemini Deep Research, 豆包 cloud computer) keep working with the device closed; Perplexity Personal Computer needs the computer on.
 - **Gap:** all work runs on the primary Mac; when it is off nothing runs (a hosted Dou is deferred, [productization](productization.md)).
 
 ### Show me the email before sending
 
 - **Dou now:** confirmation binds to the exact version on screen, with From, To, Cc, subject and body shown literally (a Mac app once rendered `stage*two*@…` as `stagetwo@…`). A provider-side edit, an old screen, or a "好" that answers a different question sends nothing; cancelling sends nothing. A lost Gmail or SMTP receipt is reported uncertain, and repeating the confirmation after a restart left the receiver at one.
-- **Others:** Cindy's Gmail card, LobsterAI's NetEase Mail card and a Hermes community Gmail plugin each sent the previewed message once and refused repeats; Linger rereads the draft and refuses if it changed; Gobii locks recipients and versions edits. Manus, Microsoft Cowork, Muse and ChatGPT dot document per-message approval. No product documents what a lost provider receipt leads to.
+- **Others:** Cindy's Gmail card and a Hermes community Gmail plugin each sent the previewed message once and refused repeats; Linger rereads the draft and refuses if it changed; Gobii locks recipients and versions edits. Manus, Microsoft Cowork, Muse and ChatGPT dot document per-message approval. No product documents what a lost provider receipt leads to.
 - **Gap:** only mail has this design. Other outward actions (purchases, messages to other people) need their own before Dou may take them.
 
 ### Tell me when mail arrives
@@ -38,7 +38,7 @@ Products close to Dou, recorded so a later design choice can be checked against 
 ### Remind me even if I'm away
 
 - **Dou now:** reminders are lines in a Markdown note. After downtime each job contributes its latest missed occurrence, all in one chronological summary marked late; a paused job stays silent; a second restart adds nothing. A reminder added just before its deadline survives a restart across it. Sparse and far rules (February 29, the fifth Monday of February, a date in 2032, lunar months, an outage until 2035) give the right next date. A real Feishu request on December 1 registered a reminder visible from the paired Mac. [Scheduled tasks](schedule.md#missed-occurrences)
-- **Others:** Hermes resends a missed reminder only within its two-minute grace unless catch-up is enabled per job, and it rejected the fifth-Monday rule. Kimi Work, Cindy and LobsterAI drop a one-off that fell due while they were stopped.
+- **Others:** Hermes resends a missed reminder only within its two-minute grace unless catch-up is enabled per job, and it rejected the fifth-Monday rule. Cindy drops a one-off that fell due while they were stopped.
 - **Gap:** Feishu dedups a resend for one hour, so an acknowledgement lost for longer can deliver a second copy (reproduced with a local receiver, not seen live). Delivery at a real deadline of a Feishu-registered reminder is still to be observed.
 
 ### A decision spoken in a voice message
@@ -109,11 +109,8 @@ Products close to Dou, recorded so a later design choice can be checked against 
 | [Tomo](https://www.tomo.ai/blog/tomo-acquires-fae), [Town, Tab, Wajo, Folk, Caddy, Martin, Iris, Underdog](https://techcrunch.com/2026/11/21/all-the-ai-agents-that-can-live-in-your-text-messages/) | Text-message assistants: Tomo joins group chats, Town handles work mail, calendar and Slack, Wajo's Fo has its own email, phone number and card, Folk its own cloud computer, Iris runs on Hermes; Underdog is a desktop app with an on-device model. |
 | [小豆](https://www.doubao.com/xiaodou/legal/xiaodou_privacy), [豆包](https://www.doubao.com/legal/memory_faq) | ByteDance assistants sharing one account memory; 豆包 work tasks on a local or cloud computer. |
 | [豆包工作伙伴 on Feishu](https://aily.feishu.cn/hc/1u7kleqg_jsmwydi4) | A tenant-permissioned partner in Feishu with mail-event triggers. |
-| [Kimi Work](https://www.kimi.com/help/others/product-comparison) | Desktop work on local files, which skips missed local triggers. |
-| [WorkBuddy](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Automation-Guide) | Tencent's desktop agent with its own mailbox and phone approvals. |
 | [Tencent ima](https://ima.qq.com/download) | A knowledge-base copilot over imported folders. |
 | [Qwen App](https://apps.apple.com/cn/app/id6466733523) | Phone requests run on a paired PC. |
-| [LobsterAI](https://lobsterai.youdao.com/) | NetEase's desktop agent on DeepSeek Harness, with a click-to-confirm NetEase Mail card. |
 | [Siri AI](https://www.apple.com/newsroom/2026/09/siri-ai-a-profoundly-more-capable-and-personal-assistant-is-here/), [Alexa+](https://www.aboutamazon.com/news/devices/alexa-plus-web-ai-assistant) | Device assistants using personal context; conversation history follows the account. |
 | [超级小爱](https://hyperos.mi.com/), [Huawei Xiaoyi](https://consumer.huawei.com/cn/support/content/zh-cn16091809/), [HONOR YOYO](https://www.honor.com/cn/magic-os/) | Phone assistants with system memory; a locked Huawei phone asks for unlock before a scheduled skill runs. |
 | [Rowboat](https://github.com/rowboatlabs/rowboat), [Letta Code](https://docs.letta.com/configuration/memory) | Local Markdown or Git-backed memory; Letta marks a one-off over five minutes late as missed. |
@@ -124,7 +121,7 @@ Products close to Dou, recorded so a later design choice can be checked against 
 | [Mistral Vibe](https://docs.mistral.ai/vibe/work/web/safety-and-approvals), [Gobii](https://docs.gobii.ai/using-gobii/review-before-send), [Grok](https://x.ai/news/grok-automations) | Connected cloud agents; Gobii versions an edited draft for review, Grok filters new-mail triggers. |
 | [Yandex Alice AI](https://alice.yandex.ru/support/ru/assistant/chat/agent-act) | A cloud agent that continues with the phone off. |
 
-Counted once per product a person can enter; aliases count once. Left out: Mem (read-only from 2026-12-18, closing 2027-01-15), Limitless, LettaBot (archived), NAVER's Place Agent (single-purpose). Dropped on 2026-12-14 as the OpenClaw family: OpenClaw, nanobot, NanoClaw, PicoClaw, Moltis, QwenPaw, Kimi Claw, MaxClaw, ArkClaw, AutoClaw, QClaw, Genspark Claw; their test runs are in `git log -- docs/`.
+Counted once per product a person can enter; aliases count once. Left out: Mem (read-only from 2026-12-18, closing 2027-01-15), Limitless, LettaBot (archived), NAVER's Place Agent (single-purpose). Dropped on 2026-12-14 as the OpenClaw family: OpenClaw, nanobot, NanoClaw, PicoClaw, Moltis, QwenPaw, Kimi Claw, MaxClaw, ArkClaw, AutoClaw, QClaw, Genspark Claw, and with them Kimi Work, Tencent WorkBuddy and NetEase LobsterAI; their test runs are in `git log -- docs/`.
 
 ### Cindy (XD Inc.)
 
