@@ -213,7 +213,10 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
 
     let timedOut = false;
     let settled = false;
+    let exited: { code: number | null; sig: NodeJS.Signals | null } | undefined;
     let killEscalation: ReturnType<typeof setTimeout> | undefined;
+    let orphanTimer: ReturnType<typeof setTimeout> | undefined;
+    let forceCloseTimer: ReturnType<typeof setTimeout> | undefined;
 
     const terminateGroup = () => {
       if (!child.pid) return;
@@ -236,17 +239,12 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
     const cleanup = () => {
       clearTimeout(timer);
       if (killEscalation) clearTimeout(killEscalation);
+      if (orphanTimer) clearTimeout(orphanTimer);
+      if (forceCloseTimer) clearTimeout(forceCloseTimer);
       options.signal?.removeEventListener("abort", onAbort);
     };
 
-    child.on("error", error => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
-    });
-
-    child.on("close", (exitCode, sig) => {
+    const finish = (exitCode: number | null, sig: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -262,7 +260,34 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
         truncated: out.truncated || err.truncated,
         ms: Math.round(performance.now() - started),
       });
+    };
+
+    child.on("error", error => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
     });
+
+    // If the shell itself has already exited but a background child kept stdout/stderr open, reap the group
+    // promptly instead of hanging until timeoutMs (e.g. `dns-sd ... & sleep 4` hanging 60 s).
+    child.on("exit", (code, sig) => {
+      exited = { code, sig };
+      if (settled || timedOut || options.signal?.aborted) return;
+      orphanTimer = setTimeout(() => {
+        if (settled) return;
+        terminateGroup();
+        forceCloseTimer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          finish(exited!.code, exited!.sig);
+        }, 500);
+        forceCloseTimer.unref?.();
+      }, 500);
+      orphanTimer.unref?.();
+    });
+
+    child.on("close", (exitCode, sig) => finish(exitCode, sig));
   });
 }
 

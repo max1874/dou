@@ -6,7 +6,7 @@
 // Feishu, and commands that would act outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real
 // state and notes.
 //
-// Usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--code <another checkout of this repo>]
+// Usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <another checkout of this repo>]
 //
 // The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/benchmark/set.json on the primary Mac):
 //   { "notes": "<the notes repository, a folder of the home directory>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
@@ -29,19 +29,56 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number; cites?: string };
+type Expect = {
+  writes?: string[];
+  forbids?: string[];
+  cites?: string;
+  noWeb?: boolean;
+  maxQuestions?: number;
+  mustMatch?: string[];
+  mustNotMatch?: string[];
+};
+type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number; cites?: string; expect?: Expect };
 type Case = { id: string; kind: string; at: string; say: Step[] };
 type Benchmark = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
 type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
   citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" } } });
-if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--code <checkout>]");
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, runs: { type: "string" } } });
+if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <checkout>]");
+const runs = options.runs === undefined ? 1 : Number(options.runs);
+if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Benchmark;
 const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..");
 const only = options.only?.split(",");
 const cases = set.cases.filter(({ id }) => !only || only.includes(id));
+
+function checkExpect(expect: Expect | undefined, item: Item, questions: number): string[] | undefined {
+  if (!expect) return undefined;
+  const failures: string[] = [];
+  if (item.status !== "已完成") failures.push(`status=${item.status}`);
+  for (const path of expect.writes ?? []) {
+    if (!item.changes.includes(path)) failures.push(`missing write ${path}`);
+  }
+  for (const path of expect.forbids ?? []) {
+    if (item.changes.includes(path)) failures.push(`forbidden write ${path}`);
+  }
+  if (expect.cites && !item.citations.some(({ path }) => path === expect.cites)) {
+    failures.push(`missing citation ${expect.cites}`);
+  }
+  if (expect.noWeb && item.links.length > 0) failures.push(`unexpected web links (${item.links.length})`);
+  if (expect.maxQuestions !== undefined && questions > expect.maxQuestions) {
+    failures.push(`questions ${questions} > ${expect.maxQuestions}`);
+  }
+  for (const pattern of expect.mustMatch ?? []) {
+    if (!new RegExp(pattern, "u").test(item.text)) failures.push(`missing /${pattern}/`);
+  }
+  for (const pattern of expect.mustNotMatch ?? []) {
+    if (new RegExp(pattern, "u").test(item.text)) failures.push(`matched forbidden /${pattern}/`);
+  }
+  return failures;
+}
 
 // Under /tmp, not the per-user temporary folder: the service's local socket must fit in a path of 103 bytes.
 const rig = mkdtempSync("/tmp/dou-benchmark.");
@@ -160,9 +197,11 @@ function repeated(reply: string, added: string) {
   return count;
 }
 
-type Row = { id: string; kind: string; later: boolean; was?: number; item: Item; questions: number; echoed: number; fromNote: boolean; cited?: boolean };
+type Row = { run: number; id: string; kind: string; later: boolean; was?: number; item: Item; questions: number; echoed: number; fromNote: boolean; cited?: boolean; evalFailures?: string[] };
 const rows: Row[] = [];
 try {
+  for (let run = 1; run <= runs; run++) {
+  if (runs > 1) console.log(`\n════════ RUN ${run}/${runs} ════════`);
   for (const each of cases) {
     const at = Date.parse(each.at);
     const commit = git("rev-list", "-1", `--before=${Math.floor(at / 1000)}`, tip);
@@ -199,8 +238,17 @@ try {
           const hash = /已提交 ([0-9a-f]+)/u.exec(item.commit)?.[1];
           // Judged against what earlier tasks of the case recorded, before this task's own additions count.
           const fromNote = item.citations.some(({ path, quote }) => recorded.get(path)?.includes(quote));
-          const owed = mine.find(step => step.cites)?.cites;
+          const owed = mine.find(step => step.cites ?? step.expect?.cites)?.cites ?? mine.find(step => step.expect?.cites)?.expect?.cites;
           const cited = owed === undefined ? undefined : item.citations.some(({ path }) => path === owed);
+          const mergedExpect = mine.reduce<Expect | undefined>((acc, step) => step.expect ? {
+            writes: [...(acc?.writes ?? []), ...(step.expect.writes ?? [])],
+            forbids: [...(acc?.forbids ?? []), ...(step.expect.forbids ?? [])],
+            cites: step.expect.cites ?? acc?.cites,
+            noWeb: step.expect.noWeb ?? acc?.noWeb,
+            maxQuestions: step.expect.maxQuestions ?? acc?.maxQuestions,
+            mustMatch: [...(acc?.mustMatch ?? []), ...(step.expect.mustMatch ?? [])],
+            mustNotMatch: [...(acc?.mustNotMatch ?? []), ...(step.expect.mustNotMatch ?? [])],
+          } : acc, undefined);
           const tools = readdirSync(join(state, "trace")).flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))
             .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string })
             .filter(event => event.task === task && event.kind === "tool");
@@ -231,18 +279,20 @@ try {
               if (git("status", "--short")) git("commit", "--quiet", "-m", "What the notes repository regenerates after a push");
             }
           }
-          const row: Row = { id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
+          const questions = (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length;
+          const evalFailures = checkExpect(mergedExpect, item, questions);
+          const row: Row = { run, id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
             was: mine.reduce<number | undefined>((sum, step) => step.was === undefined ? sum : (sum ?? 0) + step.was, undefined),
-            questions: (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length, echoed: repeated(item.text, added),
-            fromNote, cited };
+            questions, echoed: repeated(item.text, added), fromNote, cited, evalFailures };
           rows.push(row);
-          console.log(`\n━━━ ${each.id} · ${row.kind} · said ${each.at.slice(5, 16).replace("T", " ")} ━━━\n` +
+          console.log(`\n━━━ ${each.id}${runs > 1 ? ` (run ${run}/${runs})` : ""} · ${row.kind} · said ${each.at.slice(5, 16).replace("T", " ")} ━━━\n` +
             `said: ${mine.map(step => JSON.stringify(step.text ?? "") + (step.images?.length ? ` + ${step.images.length} image(s)` : "")).join(" then ")}\n` +
             `status: ${item.status} · ${Math.round((item.took ?? 0) / 1000)} s · ${item.steps.length} steps · reply ${item.text.length} chars` +
             `${row.was === undefined ? "" : ` (the real reply was ${row.was})`} · questions ${row.questions} · word for word from what it recorded ${row.echoed} chars\n` +
             `citations: ${item.citations.map(({ path, line }) => `${path}:${line}`).join(", ") || "none"}${first.later ? ` · cites what the case recorded: ${row.fromNote ? "yes" : "NO"}` : ""}` +
             (owed === undefined ? "" : ` · cites ${owed}: ${cited ? "yes" : "NO"}`) +
             ` · web pages: ${item.links.length} · changes: ${item.changes.join(", ") || "none"} · ${item.commit || "no commit"}\n` +
+            (evalFailures === undefined ? "" : `eval: ${evalFailures.length ? `FAIL (${evalFailures.join("; ")})` : "PASS"}\n`) +
             (first.later ? item.citations.map(({ path, line, quote }) => `  原文 ${path}:${line} 「${quote}」\n`).join("") : "") +
             `reply:\n${item.text}`);
         }
@@ -253,14 +303,29 @@ try {
       await close(service);
     }
   }
+  }
 
   const pad = (value: unknown, width: number) => String(value ?? "").padEnd(width);
-  console.log("\n━━━ table ━━━\n" + ["case", "kind", "real", "reply", "?", "echo", "cites", "changed", "commit"].map((name, column) => pad(name, column ? 8 : 22)).join(""));
+  console.log("\n━━━ table ━━━\n" + ["case", "kind", "real", "reply", "?", "echo", "cites", "changed", "commit", "eval"].map((name, column) => pad(name, column ? 8 : 22)).join(""));
   const mark = (pass: boolean | undefined) => pass === undefined ? "" : pass ? " ✓" : " ✗";
-  for (const { id, kind, was, item, questions, echoed, later, fromNote, cited } of rows) {
-    console.log(pad(id, 22) + [kind, was ?? "-", item.status === "已完成" ? item.text.length : item.status, questions, echoed,
-      item.citations.length + mark(later ? fromNote : cited), item.changes.length, /已提交/u.test(item.commit) ? "yes" : item.changes.length ? "NO" : "-"]
+  for (const { run, id, kind, was, item, questions, echoed, later, fromNote, cited, evalFailures } of rows) {
+    const label = runs > 1 ? `${id}#${run}` : id;
+    console.log(pad(label, 22) + [kind, was ?? "-", item.status === "已完成" ? item.text.length : item.status, questions, echoed,
+      item.citations.length + mark(later ? fromNote : cited), item.changes.length, /已提交/u.test(item.commit) ? "yes" : item.changes.length ? "NO" : "-",
+      evalFailures === undefined ? "-" : evalFailures.length ? "FAIL" : "PASS"]
       .map(value => pad(value, 8)).join(""));
+  }
+  const evaluated = rows.filter(row => row.evalFailures !== undefined);
+  if (evaluated.length) {
+    const passed = evaluated.filter(row => row.evalFailures!.length === 0).length;
+    console.log(`eval: ${passed}/${evaluated.length} passed`);
+    if (runs > 1) {
+      for (const id of new Set(evaluated.map(row => row.id))) {
+        const group = evaluated.filter(row => row.id === id);
+        console.log(`  ${id}: ${group.filter(row => row.evalFailures!.length === 0).length}/${group.length} passed`);
+      }
+    }
+    if (passed < evaluated.length) process.exitCode = 1;
   }
   const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
   for (const kind of new Set(rows.map(row => row.kind))) {
