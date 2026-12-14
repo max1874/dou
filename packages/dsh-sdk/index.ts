@@ -32,12 +32,12 @@ export type HarnessResult = { text: string; links: Link[] };
 export type DshSdkOptions = {
   /** Path or binary name for DeepSeek Harness CLI (default `"dsh"`). */
   binary?: string;
-  /** Optional model override passed via `--model`. */
-  model?: string;
   /** Headless profile name (default `"headless"`). */
   profile?: string;
-  /** Permission mode passed via `--mode` (default `"workspace-write"`). */
+  /** Permission preset passed via `--permission-mode` (default `"workspace-write"`). */
   mode?: string;
+  /** Approval behavior passed via `--approval-policy` (default `"never"`). */
+  approvalPolicy?: "ask" | "never";
   /** DeepSeek API key passed to dsh when not already set in environment. */
   apiKey?: string;
 };
@@ -102,21 +102,21 @@ function formatPrompt(request: HarnessRequest, imageDir: string): string {
 export class DshSdk {
   readonly id = "dsh-sdk";
   readonly #binary: string;
-  readonly #model?: string;
   readonly #profile: string;
   readonly #mode: string;
+  readonly #approvalPolicy: "ask" | "never";
   readonly #apiKey?: string;
 
   constructor(options: DshSdkOptions = {}) {
     this.#binary = options.binary || process.env.DOU_DSH_BIN || "dsh";
-    this.#model = options.model || process.env.DOU_DSH_MODEL || undefined;
     this.#profile = options.profile || process.env.DOU_DSH_PROFILE || "headless";
     this.#mode = options.mode || process.env.DOU_DSH_MODE || "workspace-write";
+    this.#approvalPolicy = options.approvalPolicy || (process.env.DOU_DSH_APPROVAL_POLICY === "ask" ? "ask" : "never");
     this.#apiKey = options.apiKey || process.env.DEEPSEEK_API_KEY || process.env.DOU_API_KEY || undefined;
   }
 
   get name(): string {
-    return this.#model ? `dsh-${this.#model}` : "dsh";
+    return "dsh";
   }
 
   get capabilities() {
@@ -132,8 +132,7 @@ export class DshSdk {
       callbacks.onStart?.({ harness: this.id, cwd: request.cwd, promptLength: promptText.length });
       callbacks.onStepStart?.(1);
 
-      const args = ["--profile", this.#profile, "--mode", this.#mode];
-      if (this.#model) args.push("--model", this.#model);
+      const args = ["--profile", this.#profile, "--permission-mode", this.#mode, "--approval-policy", this.#approvalPolicy, "-"];
 
       return await new Promise<HarnessResult>((resolve, reject) => {
         const child = spawn(this.#binary, args, {
