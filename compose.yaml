@@ -1,0 +1,12 @@
+# Dou on a server: `docker compose up -d --build` beside a `.env` with the keys (DOU_API_KEY, DOU_BASE_URL, DOU_MODEL, and
+# DOU_RELAY, DOU_FEISHU_* as wanted). `home/` is Dou's home: the notes clone at home/AI and everything Dou keeps.
+services:
+  dou:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes: ["./home:/home/node"]
+    ports: ["127.0.0.1:8686:8686"]
+    mem_limit: 512m
+    logging:
+      options: { max-size: "10m", max-file: "3" }

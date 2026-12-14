@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!src
+!packages/dou-sdk
+!packages/dsh-sdk
+!packages/claude-sdk
+!packages/codex-sdk
+!plugins
+!bin/dou-tool
+!bin/dou-plugin
+**/node_modules
