@@ -1,8 +1,12 @@
 import DouKit
 import SwiftUI
+import UIKit
+import UserNotifications
 
 @main
 struct DouApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
+    @Environment(\.scenePhase) private var scenePhase
     @State private var conversation = Conversation()
     @State private var account = Account.initial
     /// A pairing link opened from outside, once it has been tried: a working one waiting for a yes, or why it failed.
@@ -23,7 +27,18 @@ struct DouApp: App {
             // Dou has no accent colour: what can be pressed is ink.
             .tint(.primary)
             .onChange(of: account, initial: true) { _, account in
-                if let account { conversation.connect(account) } else { conversation.disconnect() }
+                if let account {
+                    conversation.connect(account)
+                    PushDelegate.register(onToken: { token, env in conversation.registerPush(token: token, env: env) })
+                } else {
+                    conversation.disconnect()
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+                    UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
+                }
             }
             // A pairing link from the system camera, or any app, is the whole account.
             .onOpenURL { url in Task { await open(url) } }
@@ -92,5 +107,50 @@ extension Account {
         }
         #endif
         return saved()
+    }
+}
+
+private final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated(unsafe) private static var handler: (@MainActor (String, String) -> Void)?
+    nonisolated(unsafe) private static var lastToken: String?
+
+    static func register(onToken: @escaping @MainActor (String, String) -> Void) {
+        handler = onToken
+        #if DEBUG
+        let env = "sandbox"
+        #else
+        let env = "production"
+        #endif
+        if let token = lastToken { onToken(token, env) }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Self.lastToken = token
+        #if DEBUG
+        let env = "sandbox"
+        #else
+        let env = "production"
+        #endif
+        let callback = Self.handler
+        Task { @MainActor in callback?(token, env) }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        // Never pop a banner while Max is already looking at Dou.
+        completionHandler([])
     }
 }

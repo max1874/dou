@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// Dou's one conversation as an app shows it: the snapshot, kept current by the event stream, reconnecting when it drops.
 @Observable @MainActor
@@ -43,6 +46,7 @@ public final class Conversation {
     private var loop: Task<Void, Never>?
     private var imageCache: [String: Data] = [:]
     private var imageTasks: [String: Task<Data?, Never>] = [:]
+    private var pushToken: (token: String, env: String)?
 
     public init() {}
 
@@ -85,6 +89,9 @@ public final class Conversation {
                     self.model = snapshot.model
                     self.connection = .online
                     self.remember()
+                    if let push = self.pushToken {
+                        Task { try? await client.registerPush(token: push.token, env: push.env) }
+                    }
                     wait = .seconds(1)
                     for try await event in events { self.apply(event) }
                     self.connection = .offline("连接断了。")
@@ -137,7 +144,9 @@ public final class Conversation {
     private func apply(_ event: Event) {
         switch event {
         case .item(let item):
+            let previous = items.first { $0.id == item.id }
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
+            haptic(from: previous, to: item)
         case .historyItem(let item):
             // Only replaced where already loaded: an archived row does not belong at the end of today's conversation.
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
@@ -213,6 +222,30 @@ public final class Conversation {
         let reply = try await client.send(text, attachments: attachments, topic: topic, quote: quote).reply
         if replying == quote { replying = nil }
         return reply
+    }
+
+    public func registerPush(token: String, env: String) {
+        pushToken = (token, env)
+        guard let client else { return }
+        Task { try? await client.registerPush(token: token, env: env) }
+    }
+
+    public func transcribe(audio: Data, format: String = "m4a") async throws -> String {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        return try await client.transcribe(audio: audio, format: format)
+    }
+
+    private func haptic(from previous: Item?, to current: Item) {
+        #if os(iOS)
+        guard current.kind == .task else { return }
+        if previous?.asking == nil && current.asking != nil {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        } else if previous?.status != .unfinished && current.status == .unfinished {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        } else if previous?.status == .running && current.status == .done {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        #endif
     }
 
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {

@@ -23,6 +23,8 @@ export type Routes = {
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
   note(path: string, source?: string): Promise<unknown>;
+  pushRegister?(token: string, env?: string): unknown;
+  transcribe?(audio: Buffer, format?: string): Promise<unknown>;
   topics?: {
     list(): unknown;
     create(input: { name: string; icon?: string; instructions?: string }): unknown;
@@ -123,6 +125,20 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     const name = searchParams.get("name") ?? "";
     if (!imageName.test(name)) throw new NotFound();
     return routes.image(name);
+  }
+  if (route === "POST /v1/push/register" && routes.pushRegister) {
+    const { token, env } = await body() ?? {};
+    if (typeof token !== "string" || (env !== undefined && typeof env !== "string")) {
+      throw new Error("send { token, env?: 'production' | 'sandbox' }");
+    }
+    return routes.pushRegister(token, env);
+  }
+  if (route === "POST /v1/transcribe" && routes.transcribe) {
+    const { data, format } = await body() ?? {};
+    if (typeof data !== "string" || !data || !base64.test(data) || (format !== undefined && typeof format !== "string")) {
+      throw new Error("send { data: '<base64 audio>', format?: 'm4a' | 'wav' | 'mp3' | 'aac' }");
+    }
+    return routes.transcribe(Buffer.from(data, "base64"), format);
   }
   if (route === "POST /v1/messages") {
     const { text = "", images = [], files = [], topic, quote } = await body() ?? {};

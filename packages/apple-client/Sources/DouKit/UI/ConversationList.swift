@@ -27,6 +27,8 @@ public struct ConversationList<Composer: View>: View {
     /// Whether the column keeps to its end: until Max scrolls up away from it.
     @State private var following = true
     @State private var atEnd = true
+    /// New rows that arrived while scrolled away from the bottom.
+    @State private var unread = 0
     /// Finishes following once the thread stops changing: a scroll asked for while rows and pictures still arrive can stop short.
     @State private var settle: Task<Void, Never>?
 
@@ -137,7 +139,12 @@ public struct ConversationList<Composer: View>: View {
             if new.content == old.content && new.viewport == old.viewport {
                 // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
                 // back at the end follows again.
-                if atEnd { following = true } else if new.end < old.end { following = false }
+                if atEnd {
+                    following = true
+                    unread = 0
+                } else if new.end < old.end {
+                    following = false
+                }
             } else if following {
                 follow(rows)
             }
@@ -163,6 +170,37 @@ public struct ConversationList<Composer: View>: View {
             }
         }
         #endif
+        .onChange(of: rows.last?.id) { old, new in
+            guard let new, new != old else { return }
+            if !following && !atEnd { unread += 1 }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !atEnd && !rows.isEmpty {
+                Button {
+                    unread = 0
+                    following = true
+                    follow(rows)
+                } label: {
+                    HStack(spacing: 5) {
+                        Icon(.down, size: 13)
+                        if unread > 0 {
+                            Text("\(unread)").text(.caption, weight: .medium).monospacedDigit()
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, unread > 0 ? 11 : 9)
+                    .frame(height: 32)
+                    .background(Tokens.field, in: .capsule)
+                    .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 20)
+                .padding(.bottom, 12)
+                .accessibilityLabel("回到底部")
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
+        }
         .overlay {
             if rows.isEmpty {
                 if conversation.connection == .online {

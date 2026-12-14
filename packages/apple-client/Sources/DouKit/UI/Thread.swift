@@ -32,6 +32,7 @@ private struct Standing: View {
     private var words: String {
         let state = switch item.status {
         case _ where item.asking != nil: "在等你回答"
+        case .running where item.waiting?.isEmpty == false: "等待网络"
         case .running: "在做"
         case .queued: "排队中"
         case .done: "做完了"

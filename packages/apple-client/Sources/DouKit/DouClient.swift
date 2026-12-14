@@ -154,6 +154,19 @@ public struct DouClient: Sendable {
         return (sent.task, sent.reply)
     }
 
+    public func registerPush(token: String, env: String) async throws {
+        struct Payload: Encodable, Sendable { var token: String; var env: String }
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("POST", "/v1/push/register", body: Payload(token: token, env: env))
+    }
+
+    public func transcribe(audio: Data, format: String = "m4a") async throws -> String {
+        struct Payload: Encodable, Sendable { var data: Data; var format: String }
+        struct Reply: Decodable { var text: String }
+        let reply: Reply = try await call("POST", "/v1/transcribe", body: Payload(data: audio, format: format))
+        return reply.text
+    }
+
     public func createTopic(name: String, icon: String, instructions: String) async throws -> Topic {
         struct Reply: Decodable { var topic: Topic }
         let reply: Reply = try await call("POST", "/v1/topics", body: ["name": name, "icon": icon, "instructions": instructions])

@@ -27,6 +27,8 @@ import { changeRevision, dayOf, displayCommit, matchesHistory, Memory } from "./
 import type { Said, SavedTurn } from "./memory.ts";
 import { defaultPluginRoot, PluginHost } from "./plugins.ts";
 import { mailPlugin } from "../plugins/mail/index.ts";
+import { Push } from "./push.ts";
+import { transcribeAudio } from "./transcribe.ts";
 
 const changed = (task: Task) => task.changes.length
   ? "\n改动：" + [task.changes.join("、"), task.commit || (task.status === "已完成" ? "" : "未提交")].filter(Boolean).join(" · ") : "";
@@ -70,7 +72,7 @@ const linked = (task: Task, markdown = false) => {
 const appFiles = (files?: Pick<SavedFile, "name" | "size" | "source">[]) => (files ?? []).filter(file => !file.source?.quoted)
   .map(({ name, size }) => ({ name, size }));
 const blank = { task: null, prompt: "", status: "已完成", verbatim: false, topic: null, steps: [], citations: [], changes: [], commit: "",
-  background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: [], quote: null, failure: null };
+  background: false, events: [], undoable: false, retryable: false, took: null, images: [], files: [], links: [], quote: null, failure: null, waiting: null };
 
 // Older tasks recorded a message of only pictures or files by its stand-in alone, with no words of Max’s.
 const onlyAttachments = /^(?:（发了[^）\n]*）\n?)+$/u;
@@ -83,7 +85,8 @@ const taskFields = (task: Task | SavedTurn["task"]) => ({
 });
 const item = (task: Task) => ({
   ...blank, ...taskFields(task), id: "t" + task.id, kind: "task", at: task.at, entrance: entrance(task), topic: task.topic ?? null,
-  steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, took: task.took ?? null, endedAt: task.endedAt ?? null, retryable: retryable(task),
+  steps: task.steps, events: task.waiting ? [...task.events, task.waiting] : task.events, waiting: task.waiting ?? null,
+  took: task.took ?? null, endedAt: task.endedAt ?? null, retryable: retryable(task),
 });
 const clip = (text: string) => text.length > maxQuote ? text.slice(0, maxQuote) + "…" : text;
 
@@ -164,6 +167,13 @@ export async function serve(location: Location) {
   const trace = new Trace(location.state);
   const images = new Images(location.state, join(homedir(), ".cache/dou/inbox"));
   const memory = new Memory(location.state);
+  const push = new Push(location.state, {
+    keyId: process.env.DOU_APNS_KEY_ID,
+    teamId: process.env.DOU_APNS_TEAM_ID,
+    keyP8: process.env.DOU_APNS_KEY_P8,
+    keyFile: process.env.DOU_APNS_KEY_FILE,
+    topic: process.env.DOU_APNS_TOPIC,
+  });
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
     stateDir: location.state,
     hasTopic: id => store.value.topics.some(topic => topic.id === id),
@@ -220,11 +230,11 @@ export async function serve(location: Location) {
       if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
-    // What a background task asks or says reaches Max on Feishu wherever the task was asked, until the apps can notify him
-    // themselves.
+    // What a background task asks or says reaches Max on Feishu and (for app tasks) via direct APNs push.
     asked: (task, { text, said }) => {
       // Dou is not typing while it waits.
       if (!said && entrance(task) === "feishu") feishu?.done(task.origin!);
+      if (entrance(task) === "app") void push.notify({ title: "Dou", body: text, task: task.id });
       if (feishuOff) return;
       store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${text}` });
       store.save();
@@ -241,8 +251,15 @@ export async function serve(location: Location) {
     },
     finished: task => {
       if (task.changes.includes(scheduleNote)) publishSchedule();
-      if (task.origin === app) agent.deliver([task]);
-      else if (task.origin) answerAll();
+      if (task.origin === app) {
+        agent.deliver([task]);
+        if (task.background && (task.status === "已完成" || task.status === "未完成")) {
+          const body = task.status === "未完成" ? (task.failure || task.result || "这件事没做完。") : (task.result || "做完了。");
+          void push.notify({ title: "Dou", body, task: task.id });
+        }
+      } else if (task.origin) {
+        answerAll();
+      }
       void check();
     },
   }, fail, plugins);
@@ -589,6 +606,8 @@ export async function serve(location: Location) {
         return { task: agent.send(text.trim(), app, [...recalled?.images ?? [], ...saved], recalled?.quote, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),
+      pushRegister: (token, env) => push.register(token, env),
+      transcribe: (audio, format) => transcribeAudio(audio, format),
       stop: id => ({ ok: agent.stop(id) }),
       answer: async (id, text) => ({ ok: await agent.answer(id, text) }),
       retry: id => {

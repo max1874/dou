@@ -53,6 +53,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     public var undoable: Bool
     /// Why it stopped unfinished, apart from what it had written; nil from a core that still put the reason in `text`.
     public var failure: String?
+    /// Why a running task is waiting instead of working (model service unreachable); nil during normal work.
+    public var waiting: String?
     /// Whether sending the same words again is safe: the core says so only when nothing was changed or sent yet.
     public var retryable: Bool
     /// How long the last attempt took, in milliseconds.
@@ -76,7 +78,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, task, kind, entrance, topic, at, prompt, status, text, failure, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, endedAt, images, files, thread
+        case id, task, kind, entrance, topic, at, prompt, status, text, failure, waiting, verbatim, steps, citations, links, quote, changes, commit, background, events, undoable, retryable, took, endedAt, images, files, thread
         case caption = "words"
     }
 
@@ -105,6 +107,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         undoable = try c.decodeIfPresent(Bool.self, forKey: .undoable) ?? false
         retryable = try c.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
         failure = try c.decodeIfPresent(String.self, forKey: .failure)
+        waiting = try c.decodeIfPresent(String.self, forKey: .waiting)
         took = try c.decodeIfPresent(Double.self, forKey: .took)
         endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []

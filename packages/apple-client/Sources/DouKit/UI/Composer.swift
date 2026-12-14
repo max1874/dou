@@ -15,6 +15,10 @@ public struct Composer: View {
     let send: (String, [Attachment]) async -> Bool
     let stop: (Item) async -> Void
     @State private var stopping = false
+    #if os(iOS)
+    @State private var voice = VoiceRecorder()
+    @State private var holding = false
+    #endif
 
     public init(draft: Binding<String>, attachments: Binding<[Attachment]>?,
                 send: @escaping (String, [Attachment]) async -> Bool, stop: @escaping (Item) async -> Void) {
@@ -34,13 +38,53 @@ public struct Composer: View {
         let replying = attaches ? conversation.replying : nil
         VStack(alignment: .leading, spacing: 8) {
             if let replying { ReplyingLine(quote: replying.quote) { conversation.replying = nil } }
+            #if os(iOS)
+            if let error = voice.error {
+                HStack(spacing: 6) {
+                    Text(error).text(.footnote).foregroundStyle(Tokens.danger)
+                    Spacer()
+                    Button { voice.error = nil } label: { Icon(.close, size: 11).foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+            }
+            #endif
             if !attachments.isEmpty { Pending(attachments: $attachments).padding(.top, 6).padding(.leading, 8) }
             HStack(alignment: .bottom, spacing: 8) {
+                #if os(iOS)
+                if voice.recording {
+                    HStack(spacing: 8) {
+                        Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
+                        Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
+                        Spacer()
+                        Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
+                            .text(.footnote)
+                            .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 36)
+                } else if voice.transcribing {
+                    HStack(spacing: 8) {
+                        Typing(dot: 4, relativeTo: .callout).foregroundStyle(.secondary)
+                        Text("转写中").text(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 36)
+                } else {
+                    if attaches { AttachMenu { attachments += $0 } }
+                    MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
+                        .padding(.vertical, 5)
+                        .frame(minHeight: 30)
+                }
+                #else
                 if attaches { AttachMenu { attachments += $0 } }
                 // No placeholder: an empty field beside Dou needs no words saying what it is for.
                 MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
                     .padding(.vertical, 5)
                     .frame(minHeight: 30)
+                #endif
                 if let current {
                     RoundButton(icon: .stop, label: "停止", prominent: !canSend) {
                         stopping = true
@@ -53,9 +97,17 @@ public struct Composer: View {
                     .keyboardShortcut(".", modifiers: .command)
                     .help("停止 Dou 正在做的事（⌘.）")
                 }
+                #if os(iOS)
+                if current == nil && attaches && !canSend {
+                    voiceButton
+                } else if current == nil || canSend {
+                    RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+                }
+                #else
                 if current == nil || canSend {
                     RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
                 }
+                #endif
             }
         }
         .padding(.leading, attaches ? 8 : 16)
@@ -86,6 +138,62 @@ public struct Composer: View {
             if !(await send(words, attached)) { (draft, attachments) = (words, attached + attachments) }
         }
     }
+
+    #if os(iOS)
+    private var voiceButton: some View {
+        let active = voice.recording
+        return Icon(.mic, size: 16, filled: active)
+            .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+            .frame(width: buttonSide, height: buttonSide)
+            .background(active ? AnyShapeStyle(voice.mode == .cancel ? Color.secondary : Tokens.danger) : AnyShapeStyle(.quaternary), in: .circle)
+            .scaleEffect(active ? 1.12 : 1)
+            .contentShape(.circle)
+            .accessibilityLabel("按住说话")
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !holding && !voice.transcribing {
+                            holding = true
+                            Task {
+                                let ok = await voice.start()
+                                if !ok { holding = false }
+                            }
+                        } else if voice.recording {
+                            voice.update(translation: value.translation)
+                        }
+                    }
+                    .onEnded { _ in
+                        guard holding else { return }
+                        holding = false
+                        guard let captured = voice.finish() else { return }
+                        Task {
+                            voice.setTranscribing(true)
+                            defer { voice.setTranscribing(false) }
+                            do {
+                                let text = try await conversation.transcribe(audio: captured.data, format: "m4a")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !text.isEmpty else {
+                                    voice.error = "没听清刚才说了什么。"
+                                    return
+                                }
+                                if captured.mode == .edit {
+                                    draft = draft.isEmpty ? text : draft + " " + text
+                                } else {
+                                    let attached = attachments
+                                    attachments = []
+                                    if !(await send(text, attached)) {
+                                        draft = text
+                                        attachments = attached
+                                    }
+                                }
+                            } catch {
+                                voice.error = error.localizedDescription
+                            }
+                        }
+                    }
+            )
+    }
+    #endif
 }
 
 /// The round buttons' side, the + included, so the field's two ends match.

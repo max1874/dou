@@ -262,9 +262,14 @@ struct Answer: View {
             Text("排着队，前面的做完就做").text(.body).foregroundStyle(.secondary)
         case .running:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
-            // No step and no words: the dots say Dou is on it, and the steps are a hover or a thread away (Max, 2026-12-10,
-            // of 「在想…」: "有点土", then of 「运行 看写入参数」: "啥啊").
+            // No step and no words during normal work: the dots say Dou is on it. Show a line only when the model
+            // service is actually unreachable and Dou is retrying (settled 2026-12-14).
             Typing().foregroundStyle(.secondary).padding(.vertical, 6)
+            if let waiting = item.waiting, !waiting.isEmpty {
+                Label(waiting, icon: .offline).labelStyle(Compact())
+                    .text(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         case .done:
             ReplyText(item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim)
         case .stopped:
