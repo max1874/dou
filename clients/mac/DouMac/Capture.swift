@@ -86,6 +86,9 @@ private struct CaptureModifier: ViewModifier {
         // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
         let asked = environment["DOU_CAPTURE_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
         let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 860, height: 760)
+        // A capture leaves no trace in the window position the installed app remembers: it shares the bundle identifier, and
+        // SwiftUI names the frame `main` only after the window is found, so the name is cleared here, just before the move.
+        window.setFrameAutosaveName("")
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
         if kind == .main {
             if environment["DOU_CAPTURE_OFFLINE"] != nil {
@@ -288,9 +291,7 @@ private struct WindowReader: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             guard let window else { return }
-            // A capture leaves no trace in the window position the installed app remembers.
             window.isRestorable = false
-            window.setFrameAutosaveName("")
             window.alphaValue = 0
             window.ignoresMouseEvents = true
             window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
