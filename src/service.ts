@@ -1,3 +1,4 @@
+import { fstatSync } from "node:fs";
 import { lstat, unlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -561,8 +562,12 @@ export async function serve(location: Location) {
   process.umask(0o077);
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
-  process.stdin.once("end", shutdown);
-  process.stdin.resume();
+  // The Mac's supervisor holds a pipe on stdin for as long as the Core should live. In a container stdin is /dev/null and
+  // ends at once, which stopped every message there (2026-12-14), so only that pipe counts.
+  if (fstatSync(0).isFIFO()) {
+    process.stdin.once("end", shutdown);
+    process.stdin.resume();
+  }
   try {
     server.listen(location.socket);
     await once(server, "listening");
