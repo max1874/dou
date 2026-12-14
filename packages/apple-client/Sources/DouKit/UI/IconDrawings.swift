@@ -1,13 +1,14 @@
 // Generated from design/icons by scripts/tokens.ts. Do not edit.
 extension Icon {
     public enum Kind: Sendable, CaseIterable {
-        case back, box, check, clear, clock, close, copy, doc, done, down, error, forward, globe, mic, more, offline, paste, pencil, photo, plus, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
+        case back, box, check, chevrons, clear, clock, close, copy, doc, done, down, error, forward, globe, mic, more, offline, paste, pencil, photo, plus, qr, scan, search, send, settings, share, sidebar, stop, talk, textLarger, textSmaller, ticked, undo, warning
     }
 
     static let drawings: [Kind: Drawing] = [
         .back: Drawing(body: "", cut: "", line: "M 10 2.75 L 4.75 8 L 10 13.25"),
         .box: Drawing(body: "", cut: "", line: "M 5 2 L 11 2 C 12.657 2 14 3.343 14 5 L 14 11 C 14 12.657 12.657 14 11 14 L 5 14 C 3.343 14 2 12.657 2 11 L 2 5 C 2 3.343 3.343 2 5 2 Z"),
         .check: Drawing(body: "", cut: "", line: "M 2.75 8.5 L 6.25 12 L 13.25 4.25"),
+        .chevrons: Drawing(body: "", cut: "", line: "M 5 6.25 L 8 3.25 L 11 6.25 M 5 9.75 L 8 12.75 L 11 9.75"),
         .clear: Drawing(body: "M 14.75 8 C 14.75 11.728 11.728 14.75 8 14.75 C 4.272 14.75 1.25 11.728 1.25 8 C 1.25 4.272 4.272 1.25 8 1.25 C 11.728 1.25 14.75 4.272 14.75 8 Z", cut: "M 5.75 5.75 L 10.25 10.25 M 10.25 5.75 L 5.75 10.25", line: ""),
         .clock: Drawing(body: "M 14.75 8 C 14.75 11.728 11.728 14.75 8 14.75 C 4.272 14.75 1.25 11.728 1.25 8 C 1.25 4.272 4.272 1.25 8 1.25 C 11.728 1.25 14.75 4.272 14.75 8 Z", cut: "M 8 4.5 L 8 8 L 10.5 9.5", line: ""),
         .close: Drawing(body: "", cut: "", line: "M 3.75 3.75 L 12.25 12.25 M 12.25 3.75 L 3.75 12.25"),

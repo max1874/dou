@@ -55,11 +55,15 @@ final class Model {
     var search = ""
     /// Set by ⌘F until the toolbar's search field has taken the cursor.
     var searching = false
-    /// User-adjustable window text scale (`⌘+` / `⌘-` / `⌘0`), persisted in UserDefaults.
-    var textScale: CGFloat = {
+    /// User-adjustable conversation body size in points (`⌘+` / `⌘-` / `⌘0`), persisted as `dou.textScale` (`pt / 15`).
+    static let fontSizes = [13, 14, 15, 16, 17, 18, 20]
+    static let defaultFontSize = 15
+    var fontSize: Int = {
         let saved = UserDefaults.standard.double(forKey: "dou.textScale")
-        return saved > 0 ? min(max(CGFloat(saved), 0.85), 1.35) : 1.0
+        guard saved > 0 else { return defaultFontSize }
+        return min(max(Int((saved * Double(defaultFontSize)).rounded()), 13), 20)
     }()
+    var textScale: CGFloat { CGFloat(fontSize) / CGFloat(Self.defaultFontSize) }
 
     init() {
         #if DEBUG
@@ -82,14 +86,14 @@ final class Model {
         }
     }
 
-    func zoomIn() { setTextScale(textScale + 0.08) }
-    func zoomOut() { setTextScale(textScale - 0.08) }
-    func resetZoom() { setTextScale(1.0) }
+    func zoomIn() { setFontSize(fontSize + 1) }
+    func zoomOut() { setFontSize(fontSize - 1) }
+    func resetZoom() { setFontSize(Self.defaultFontSize) }
 
-    func setTextScale(_ value: CGFloat) {
-        let clamped = min(max((value * 100).rounded() / 100, 0.85), 1.35)
-        textScale = clamped
-        UserDefaults.standard.set(Double(clamped), forKey: "dou.textScale")
+    func setFontSize(_ pt: Int) {
+        let clamped = min(max(pt, 13), 20)
+        fontSize = clamped
+        UserDefaults.standard.set(Double(clamped) / Double(Self.defaultFontSize), forKey: "dou.textScale")
     }
 
     func startPrimary(workspace: URL, apiKey: String, authorName: String = "", authorEmail: String = "") async -> String? {

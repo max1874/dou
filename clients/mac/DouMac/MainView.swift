@@ -17,9 +17,9 @@ struct MainView: View {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
-                case .schedule: Page("定时任务") { ScheduleList().padding(.horizontal, -20) }
+                case .schedule: SchedulePage()
                 case .search: SearchPage()
-                case .settings: Page("设置") { SettingsPage() }
+                case .settings: SettingsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -36,6 +36,7 @@ struct MainView: View {
             }
             .motion(.presence, value: state)
         }
+        .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(.windowBackground))
         .frame(minWidth: 520, minHeight: 420)
         .toolbar(removing: .title)
         .toolbar {
@@ -68,6 +69,9 @@ struct MainView: View {
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .onChange(of: model.searching) { _, asked in
             if asked { (model.page, model.searching) = (.search, false) }
+        }
+        .onChange(of: model.page) { _, next in
+            if next == .schedule, case .job = model.opened.last { model.showsInspector = false }
         }
     }
 
@@ -150,31 +154,6 @@ private struct RailItem: View {
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-/// A page beside the rail: its name large at the head of one reading column.
-private struct Page<Content: View>: View {
-    private let title: String
-    private let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text(title).font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
-                content
-            }
-            .frame(maxWidth: Tokens.column, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 36)
-            .frame(maxWidth: .infinity)
-        }
     }
 }
 

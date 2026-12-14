@@ -41,7 +41,7 @@ struct DouMacApp: App {
                 Updater.shared.start(with: model)
             }
         }
-        .defaultSize(width: 860, height: 760)
+        .defaultSize(width: 960, height: 740)
         .commands {
             // 设置 is a page of the one window, so ⌘, goes there instead of opening a window of its own.
             CommandGroup(replacing: .appSettings) {
@@ -118,10 +118,11 @@ private struct PrimaryMenu: View {
 /// Forgetting the pairing means pasting a link from the primary Mac again, so it asks first. Menu commands sit outside the
 /// window's environment, so the action comes in as a closure.
 struct DisconnectButton: View {
+    var title = "断开与主 Mac 的连接…"
     let disconnect: () -> Void
 
     var body: some View {
-        Button("断开与主 Mac 的连接…") {
+        Button(title) {
             let alert = NSAlert()
             alert.messageText = "断开与主 Mac 的连接？"
             alert.informativeText = "之后要在主 Mac 上重新拷贝配对链接才能再连上。"
