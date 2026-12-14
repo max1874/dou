@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 export type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
@@ -46,9 +46,10 @@ function buildEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
     if (v === undefined || secretEnvPattern.test(k)) continue;
     env[k] = v;
   }
+  const userBins = [join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  env.PATH = [extra.PATH, ...userBins, env.PATH].filter((p): p is string => Boolean(p)).join(":");
   for (const [k, v] of Object.entries(extra)) {
-    if (k === "PATH" && env.PATH) env.PATH = `${v}:${env.PATH}`;
-    else env[k] = v;
+    if (k !== "PATH") env[k] = v;
   }
   return env;
 }

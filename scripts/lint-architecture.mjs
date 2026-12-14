@@ -10,7 +10,7 @@ const groups = [
     allowedImports: {
       "client.ts": ["local.ts", "harness.ts", "service.ts", "node:fs/promises", "node:os", "node:path", "node:url", "node:util"],
       "local.ts": ["node:crypto", "node:fs/promises", "node:os", "node:path", "node:net"],
-      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "plugins.ts", "../plugins/mail/index.ts", "../packages/dou-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts", "push.ts", "transcribe.ts",
+      "service.ts": ["agent.ts", "bridge.ts", "harness.ts", "plugins.ts", "../plugins/mail/index.ts", "../packages/dou-sdk/index.ts", "../packages/dsh-sdk/index.ts", "../packages/claude-sdk/index.ts", "../packages/codex-sdk/index.ts", "workspace.ts", "state.ts", "local.ts", "trace.ts", "feishu.ts", "schedule.ts", "apps.ts", "images.ts", "memory.ts", "push.ts", "transcribe.ts",
         "node:fs/promises", "node:net", "node:events", "node:os", "node:path", "node:url"],
       "agent.ts": ["bridge.ts", "harness.ts", "plugins.ts", "workspace.ts", "state.ts", "trace.ts", "schedule.ts", "images.ts", "memory.ts"],
       "bridge.ts": ["harness.ts", "node:crypto", "node:events", "node:fs/promises", "node:net", "node:path"],
@@ -40,6 +40,13 @@ const groups = [
       "skills.ts": ["types.ts", "node:fs", "node:path"],
       "exec.ts": ["types.ts", "node:child_process"],
       "types.ts": [],
+    },
+  },
+  {
+    label: "packages/dsh-sdk",
+    root: fileURLToPath(new URL("../packages/dsh-sdk/", import.meta.url)),
+    allowedImports: {
+      "index.ts": ["node:child_process", "node:fs", "node:os", "node:path"],
     },
   },
   {

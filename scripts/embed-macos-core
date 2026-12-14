@@ -117,7 +117,7 @@ fi
 rsync -a --delete --delete-excluded --exclude='*.d.ts' --exclude='*.d.cts' --exclude='*.d.mts' \
     "$deps/node_modules/" "$core/node_modules/"
 cp "$repo/package.json" "$core/"
-for part in src packages/dou-sdk packages/claude-sdk packages/codex-sdk plugins/mail; do
+for part in src packages/dou-sdk packages/dsh-sdk packages/claude-sdk packages/codex-sdk plugins/mail; do
     mkdir -p "$core/$part"
     rsync -a --delete --delete-excluded --include='*.ts' --include='package.json' --exclude='*' "$repo/$part/" "$core/$part/"
 done

@@ -11,6 +11,7 @@ import { errorMessage, HarnessRegistry } from "./harness.ts";
 import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
 import { createCodexSdk } from "../packages/codex-sdk/index.ts";
 import { createDouSdk } from "../packages/dou-sdk/index.ts";
+import { createDshSdk } from "../packages/dsh-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
@@ -152,6 +153,7 @@ export async function serve(location: Location) {
       join(location.workspace, ".agents/skills"),
     ],
   }));
+  harnesses.register(createDshSdk(), preferred === "dsh-sdk");
   harnesses.register(createClaudeSdk(), preferred === "claude-sdk");
   harnesses.register(createCodexSdk(), preferred === "codex-sdk");
   const harness = harnesses.default;
