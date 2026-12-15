@@ -68,7 +68,7 @@ public struct Composer: View {
                     .frame(minHeight: 36)
                 } else if voice.transcribing {
                     HStack(spacing: 8) {
-                        Typing(dot: 4, relativeTo: .callout).foregroundStyle(.secondary)
+                        Typing(dot: 4, relativeTo: .callout)
                         Text("转写中").text(.footnote).foregroundStyle(.secondary)
                         Spacer()
                     }

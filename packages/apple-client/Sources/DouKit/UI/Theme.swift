@@ -2,9 +2,11 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 public typealias PlatformImage = NSImage
+typealias PlatformView = NSView
 #else
 import UIKit
 public typealias PlatformImage = UIImage
+typealias PlatformView = UIView
 #endif
 
 // The look in one place. Text and backgrounds are the system's semantic colours, so dark mode, contrast settings and

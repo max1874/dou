@@ -320,12 +320,12 @@ struct Answer: View {
     @ViewBuilder private var content: some View {
         switch item.status {
         case .queued:
-            Typing().foregroundStyle(.secondary).opacity(0.4).padding(.vertical, 6)
+            Typing().opacity(0.4).padding(.vertical, 6)
         case .running:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             // No step and no words during normal work: the dots say Dou is on it. Show a line only when the model
             // service is actually unreachable and Dou is retrying (settled 2026-12-14).
-            Typing().foregroundStyle(.secondary).padding(.vertical, 6)
+            Typing().padding(.vertical, 6)
             if let waiting = item.waiting, !waiting.isEmpty {
                 Label(waiting, icon: .offline).labelStyle(Compact())
                     .text(.footnote)
@@ -363,7 +363,9 @@ struct Answer: View {
     }
 }
 
-/// Dou at work, as someone typing: three dots rising and brightening in turn, sized by the text, in the ink around them.
+/// Dou at work, as someone typing: three dots rising and brightening in turn, sized by the text, in the secondary ink.
+/// Core Animation moves them, so the app does nothing per frame: a SwiftUI timeline here redrew the whole window at the
+/// display's 120 Hz and held a core for as long as a task ran (Max, 2026-12-15: Dou at 94% CPU during a 3-minute task).
 struct Typing: View {
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -373,19 +375,80 @@ struct Typing: View {
 
     var body: some View {
         let dot = dot * scale, gap = dot * 0.8, lift = reduced ? 0 : dot * 0.4
-        TimelineView(.animation) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate / 1.2
-            HStack(spacing: gap) {
-                ForEach(0..<3, id: \.self) { index in
-                    let rise = (1 - cos((turn - Double(index) * 0.18) * 2 * .pi)) / 2
-                    Circle().frame(width: dot, height: dot)
-                        .opacity(0.3 + 0.7 * rise)
-                        .offset(y: -lift * rise)
-                }
-            }
-            .padding(.top, lift)
+        TypingDots(dot: dot, gap: gap, lift: lift)
+            .frame(width: dot * 3 + gap * 2, height: dot + lift)
+            .accessibilityLabel("Dou 在做")
+    }
+}
+
+/// The dots as layers, each repeating a 1.2 s rise and fall that lags the one before by 0.18 of a turn.
+private struct TypingDots {
+    let dot, gap, lift: CGFloat
+
+    func update(_ view: TypingDotsView, in environment: EnvironmentValues) {
+        view.show(dot: dot, gap: gap, lift: lift, ink: Color.secondary.resolve(in: environment).cgColor)
+    }
+}
+
+#if os(macOS)
+extension TypingDots: NSViewRepresentable {
+    func makeNSView(context: Context) -> TypingDotsView { TypingDotsView() }
+    func updateNSView(_ view: TypingDotsView, context: Context) { update(view, in: context.environment) }
+}
+#else
+extension TypingDots: UIViewRepresentable {
+    func makeUIView(context: Context) -> TypingDotsView { TypingDotsView() }
+    func updateUIView(_ view: TypingDotsView, context: Context) { update(view, in: context.environment) }
+}
+#endif
+
+private final class TypingDotsView: PlatformView {
+    private let dots = (0..<3).map { _ in CALayer() }
+    private var shape: [CGFloat] = []
+
+    init() {
+        super.init(frame: .zero)
+        #if os(macOS)
+        wantsLayer = true
+        dots.forEach { layer?.addSublayer($0) }
+        #else
+        isUserInteractionEnabled = false
+        dots.forEach { layer.addSublayer($0) }
+        #endif
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    #if os(macOS)
+    override var isFlipped: Bool { true }
+    #endif
+
+    func show(dot: CGFloat, gap: CGFloat, lift: CGFloat, ink: CGColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        dots.forEach { $0.backgroundColor = ink }
+        guard shape != [dot, gap, lift] else { return }
+        shape = [dot, gap, lift]
+        for (index, layer) in dots.enumerated() {
+            layer.frame = CGRect(x: CGFloat(index) * (dot + gap), y: lift, width: dot, height: dot)
+            layer.cornerRadius = dot / 2
+            layer.opacity = 0.3
+            let brighten = CABasicAnimation(keyPath: "opacity")
+            brighten.toValue = 1
+            let rise = CABasicAnimation(keyPath: "transform.translation.y")
+            rise.toValue = -lift
+            let turn = CAAnimationGroup()
+            turn.animations = [brighten, rise]
+            turn.duration = 0.6
+            turn.autoreverses = true
+            turn.repeatCount = .infinity
+            turn.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            turn.timeOffset = 1.2 - Double(index) * 0.18 * 1.2
+            // Kept when an iPhone app goes to the background, which otherwise strips running animations for good.
+            turn.isRemovedOnCompletion = false
+            layer.add(turn, forKey: "typing")
         }
-        .accessibilityLabel("Dou 在做")
     }
 }
 
