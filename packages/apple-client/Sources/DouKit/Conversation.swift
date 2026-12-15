@@ -80,6 +80,8 @@ public final class Conversation {
                     let (snapshot, schedule, plugins, mail) = try await (snapshotReply, scheduleReply, pluginsReply ?? [], mailReply)
                     guard let self, !Task.isCancelled else { return }
                     self.client = client
+                    // The snapshot has every word said so far.
+                    self.unshown = []
                     self.items = snapshot.items
                     self.exhaustedTopics = []
                     self.olderCursors = [:]
@@ -144,6 +146,16 @@ public final class Conversation {
     }
 
     private func apply(_ event: Event) {
+        if case .text(let task, let text) = event {
+            unshown.append((task, text))
+            showing = showing ?? Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.showUnshown()
+            }
+            return
+        }
+        // Before anything else, in the order said: an item that follows carries the words so far.
+        showUnshown()
         switch event {
         case .item(let item):
             let previous = items.first { $0.id == item.id }
@@ -155,13 +167,29 @@ public final class Conversation {
             historyChanges += 1
         case .remove(let id):
             items.removeAll { $0.id == id }
-        case .text(let task, let text):
-            if let index = items.lastIndex(where: { $0.task == task }) { items[index].text += text }
+        case .text:
+            break
         case .schedule(let schedule):
             self.schedule = schedule
         case .topics(let topics):
             self.topics = topics
         }
+        rememberSoon()
+    }
+
+    /// Shows the words streamed since the last time, all in one change.
+    private func showUnshown() {
+        showing?.cancel()
+        showing = nil
+        guard !unshown.isEmpty else { return }
+        for (task, text) in unshown {
+            if let index = items.lastIndex(where: { $0.task == task }) { items[index].text += text }
+        }
+        unshown = []
+        rememberSoon()
+    }
+
+    private func rememberSoon() {
         // A reply streams as many pieces; what it came to is kept once it has been still for a moment.
         saving?.cancel()
         saving = Task { [weak self] in
@@ -195,6 +223,11 @@ public final class Conversation {
 
     private var shown: URL?
     private var saving: Task<Void, Never>?
+    /// Words streamed and not shown yet. A model sends two or three characters at a time, dozens of times a second, and
+    /// each change lays the whole conversation out again: shown one by one they held a core for as long as a reply streamed
+    /// (2026-12-15), so they are shown together ten times a second.
+    @ObservationIgnored private var unshown: [(task: Int, text: String)] = []
+    @ObservationIgnored private var showing: Task<Void, Never>?
 
     private func show(_ last: Shown) {
         items = last.items

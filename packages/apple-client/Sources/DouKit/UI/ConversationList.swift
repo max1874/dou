@@ -119,7 +119,9 @@ public struct ConversationList<Composer: View>: View {
     public var body: some View {
         let rows = rows
         ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.exchangeGap) {
+            // Lazy, so a change lays out only what is on screen: a plain stack measured every row of a long conversation
+            // for each piece of a streaming reply, and held most of a core and twice the memory (2026-12-15).
+            LazyVStack(alignment: .leading, spacing: Tokens.exchangeGap) {
                 if conversation.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
