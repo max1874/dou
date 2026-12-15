@@ -90,7 +90,7 @@ function formatSize(bytes: number): string {
 }
 
 // The images Max sends, kept in the private state by the hash of their bytes, as long as a task or the history refers to
-// one. Each is redrawn by macOS's sips as a JPEG of about 2.5 megapixels: the model scales every image to about 1300×1300
+// one. Each is redrawn as a JPEG of about 2.5 megapixels: the model scales every image to about 1300×1300
 // anyway, and a picture the provider would refuse (too many pixels, too many bytes, corrupt) would otherwise be refused
 // again with every later message that shows the history.
 const accepted = [
