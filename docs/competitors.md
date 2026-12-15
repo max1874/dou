@@ -99,6 +99,8 @@ Products close to Dou, recorded so a later design choice can be checked against 
 | [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory) | The agent Dou replaces for Max: its own memory beside the notes, session search, cron with a two-minute grace, optional file checkpoints. |
 | [Linger](https://github.com/simplexai-labs/linger) | SimplexAI's resident desktop agent, below. |
 | [Cindy](https://github.com/makecindy/cindy) | XD Inc.'s local-first agent, below. |
+| [Today](https://today.ai/) ([todayai.cn](https://todayai.cn/)) | One long conversation with background tasks beside it, living memory the user can edit, morning and evening briefs; below. |
+| [naiwa](https://github.com/williamjinq/naiwa) | A friend of Max's open-source Muse: an iPhone app over Cloudflare, routing chat that delegates to background workflows; below. |
 | [Meta Muse](https://www.meta.com/en-gb/help/superintelligence/1149305437517250/), [Hark](https://hark.com/using-hark) | Hosted agents with their own email address or cloud computer; Muse revises a draft by deny-and-describe; Muse below. |
 | [Claude with Cowork](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile) | Cloud sessions on every device; local folders only while the desktop app runs; cites past chats. |
 | [Google Gemini](https://blog.google/innovation-and-ai/products/gemini-app/personal-intelligence/), [Gemini Notebook](https://support.google.com/gemininotebook/answer/16215270?hl=en) | Personal Intelligence and Tasks with Gmail monitors; a notebook whose Drive sources refresh. |
@@ -106,7 +108,8 @@ Products close to Dou, recorded so a later design choice can be checked against 
 | [Manus](https://www.manus.im/features/automations), [Cue](https://manus.im/blog/introducing-manus-2-0) | Automations on mail events; an editable Gmail card with send, draft-only or cancel. Cue (Manus 2.0, 2026-09-28) is a team of agents, below. Manus is independent: Beijing blocked Meta's purchase, and it has run on its own since 2026-09-01. |
 | [Lindy](https://www.lindy.ai/docs/teammate/routines), [Poke](https://poke.com/docs) | Messaging-first assistants; Lindy versions its memory files, Poke keeps a dated journal. Poke (March 2026) started the texting-assistant wave; Cognition bought its maker in July. |
 | [Instinct](https://theagentlog.com/updates/2026-12-10-instinct-app-whatsapp-exit/) | Invite-only assistant reached by text (iMessage, RCS, Signal, Telegram) that books and buys for its user; its own app from 2026-12-10, when Meta closed WhatsApp to outside assistants from 12-14 outside Europe, Brazil and Turkey. |
-| [Tomo](https://www.tomo.ai/blog/tomo-acquires-fae), [Town, Tab, Wajo, Folk, Caddy, Martin, Iris, Underdog](https://techcrunch.com/2026/11/21/all-the-ai-agents-that-can-live-in-your-text-messages/) | Text-message assistants: Tomo joins group chats, Town handles work mail, calendar and Slack, Wajo's Fo has its own email, phone number and card, Folk its own cloud computer, Iris runs on Hermes; Underdog is a desktop app with an on-device model. |
+| [Tomo](https://www.tomo.ai/blog/tomo-acquires-fae), [Town, Tab, Wajo, Folk, Caddy, Martin, Iris, Underdog](https://techcrunch.com/2026/11/21/all-the-ai-agents-that-can-live-in-your-text-messages/) | Text-message assistants: Tomo joins group chats, Town handles work mail, calendar and Slack, Wajo's Fo has its own email, phone number and card, Folk its own cloud computer, Iris runs on Hermes; Underdog is a desktop app with an on-device model. [Ask Proxy](https://www.webull.com/news/15344482450367488) (2026-08) works by text alone. |
+| [Tencent Handy Bot](https://news.pedaily.cn/202610/570310.shtml) | A personal assistant in closed beta inside WeChat (press, 2026-10); untried. |
 | [小豆](https://www.doubao.com/xiaodou/legal/xiaodou_privacy), [豆包](https://www.doubao.com/legal/memory_faq) | ByteDance assistants sharing one account memory; 豆包 work tasks on a local or cloud computer. |
 | [豆包工作伙伴 on Feishu](https://aily.feishu.cn/hc/1u7kleqg_jsmwydi4) | A tenant-permissioned partner in Feishu with mail-event triggers. |
 | [Tencent ima](https://ima.qq.com/download) | A knowledge-base copilot over imported folders. |
@@ -142,6 +145,23 @@ Recorded 2026-11-20 from an article Max shared. "Your personal agent, on your ow
 - Its memory is extracted for you: a nightly wiki from mail, chats and meetings, and a pass that rewrites its own rules. Dou's memory is `~/AI`, notes Max keeps in Git, quoted by line. That is the arrangement Max left Hermes over.
 - It watches mail, calendar and Slack and operates the user's apps and browser. Possible directions for Dou: calendar watches, and a nightly pass proposing settled-but-unwritten facts for the notes ([super-agent](super-agent.md)).
 - Gmail (read 2026-11-29): through Composio's hosted sign-in; mail passes Composio's servers.
+
+### Today (此间无限)
+
+Recorded 2026-12-15 (Max: "还有 cindy today.ai 之类的呢") from press and its homepage; untried, and its blog posts returned 404. Made by 齐俊元 (Qi Junyuan), who founded Teambition and was later Feishu's VP of product and head of 豆包 on PC, left ByteDance in 2025-11 and founded the company (上海此间无限 / 汇翮智能) in 2026-03; over $200M raised by 2026-10 (IDG, Tencent, 5Y, Ant, Sequoia China, Transsion). Global public beta 2026-09-08, China 2026-09-24; Mac, Windows, Linux, iOS (Android per one report); basic tier free.
+
+- Closest to Dou in shape: "单一长对话，界面左侧只有一个对话页，看不到会话列表"; each request becomes a task running in the background, listed in a 任务 panel beside the conversation, each with the plan it wrote for itself ([极客公园 via 智源](https://hub.baai.ac.cn/view/58389)).
+- Memory ("Living Memory") keeps people, projects, preferences, goals and unfinished things, and the user can view, change or delete it; no source for a memory or citation in answers is documented, and reviewers found its summaries of them partly wrong. Dou's memory is `~/AI`, quoted by line.
+- Initiative: morning and evening briefs, and messages when mail arrives, the calendar changes or a task moves; mostly in its panel and briefs rather than notifications.
+- Entrances: its own apps plus mail, Feishu, DingTalk, Tencent Docs (Gmail, Calendar, Notion, Slack abroad); WeChat partly, reports disagree. Where it runs (cloud computer or the user's machine) is not stated.
+- A hands-on review: "轻任务处理过重、关键步骤处理过轻" (a copy request became an hour-long web-page task; confident wrong install steps) ([accesspath](https://accesspath.com/software/ai-today-mv0rq2qnt38y)).
+
+### naiwa
+
+Read 2026-12-08 (`~/AI/2026/1208-naiwa-读仓库/README.md`, commit `b7fbe16`): a friend of Max's open-source, multi-user Muse. A routing chat agent per user (a Durable Object) delegates long work to background workflows that can open a throwaway cloud computer (E2B and Chrome); memory is cards in a database tidied nightly ("dreaming"); every write asks for approval.
+
+- Its shape is mostly what Dou rules out: routing then delegating (dropped by Dou on 2026-11-18), a clear-conversation menu item, an input box per task, a card for every write, memories without sources.
+- Worth taking, recorded in that note: evals with expected tool calls and repeats, background tasks saved step by step so a restart resumes mid-task, one place that wraps all third-party content as untrusted.
 
 ### Muse, dot and Cue
 
