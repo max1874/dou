@@ -25,21 +25,22 @@ struct ThreadLine: View {
     }
 }
 
-/// How a background task stands: a filled dot while it waits for Max, the typing dots while it works.
+/// How a background task stands: a filled dot while it waits for Max, the typing dots while it works, which need no word
+/// beside them (Max, 2026-12-15, of 「••• 在做」: "「在做」删了").
 private struct Standing: View {
     let item: Item
 
     private var words: String {
-        let state = switch item.status {
+        let state: String? = switch item.status {
         case _ where item.asking != nil: "在等你回答"
         case .running where item.waiting?.isEmpty == false: "等待网络"
-        case .running: "在做"
+        case .running: nil
         case .queued: "排队中"
         case .done: "做完了"
         case .stopped: "已停止"
         case .unfinished: "没做完"
         }
-        return item.thread.isEmpty ? state : "\(item.thread.count) 条回复 · \(state)"
+        return [item.thread.isEmpty ? nil : "\(item.thread.count) 条回复", state].compactMap(\.self).joined(separator: " · ")
     }
 
     var body: some View {
@@ -49,7 +50,7 @@ private struct Standing: View {
             } else if item.isActive {
                 Typing(dot: 4, relativeTo: .footnote)
             }
-            Text(words).lineLimit(1).contentTransition(.opacity).motion(.swap, value: words)
+            if !words.isEmpty { Text(words).lineLimit(1).contentTransition(.opacity).motion(.swap, value: words) }
         }
         .foregroundStyle(item.asking != nil ? .primary : .secondary)
     }
