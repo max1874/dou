@@ -45,7 +45,7 @@ public struct ItemView: View {
                 ReplyText(scheduled.text).messageMenu(Replying(id: item.id, from: .dou, text: scheduled.text))
             }
         case (.notice, _):
-            Text(item.text)
+            ScheduleChange(line: item.text)
                 .text(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -103,6 +103,26 @@ private struct Said<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A change to the schedule as the Core words it ("已加定时任务 · 每月 5 日 08:00 · …", kept whole for Feishu and the model),
+/// drawn as a mark and the job, as a changed note is the pencil and its name (Max, 2026-12-15: "「改了」类似的都清理掉").
+struct ScheduleChange: View {
+    let line: String
+
+    private static let kinds: [(prefix: String, icon: Icon.Kind)] = [
+        ("已加定时任务 · ", .clock), ("已恢复定时任务 · ", .clock), ("已暂停定时任务 · ", .pause), ("已删定时任务 · ", .close),
+    ]
+
+    var body: some View {
+        if let kind = Self.kinds.first(where: { line.hasPrefix($0.prefix) }) {
+            Label { Text(line.dropFirst(kind.prefix.count)).strikethrough(kind.icon == .close) } icon: { Icon(kind.icon, size: 11) }
+                .labelStyle(Compact())
+                .accessibilityLabel(line)
+        } else {
+            Text(line)
+        }
     }
 }
 
@@ -282,10 +302,8 @@ struct Answer: View {
             if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
                 // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
                 Flow(spacing: 16, rowSpacing: 6) {
-                    // What a change did ("已加定时任务 · 每月 5 日 08:00 · …"): nothing else confirms a schedule was read right.
-                    ForEach(item.events, id: \.self) { event in
-                        Label(event, icon: .done).labelStyle(Compact()).lineLimit(2)
-                    }
+                    // What a change to the schedule did: nothing else confirms a schedule was read right.
+                    ForEach(item.events, id: \.self) { ScheduleChange(line: $0).lineLimit(2) }
                     Changes(item: item)
                     if !item.links.isEmpty { WebSources(links: item.links) }
                 }
@@ -302,7 +320,7 @@ struct Answer: View {
     @ViewBuilder private var content: some View {
         switch item.status {
         case .queued:
-            Text("排着队，前面的做完就做").text(.body).foregroundStyle(.secondary)
+            Typing().foregroundStyle(.secondary).opacity(0.4).padding(.vertical, 6)
         case .running:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
             // No step and no words during normal work: the dots say Dou is on it. Show a line only when the model
@@ -317,7 +335,6 @@ struct Answer: View {
             ReplyText(item.text.isEmpty ? "做完了。" : item.text, verbatim: item.verbatim)
         case .stopped:
             if !item.text.isEmpty { ReplyText(item.text, verbatim: item.verbatim) }
-            Text("已停止").text(.footnote).foregroundStyle(.secondary)
         case .unfinished:
             // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
             // the words in the reading ink, red only on the icon, the button an outline since `bubble` is Max's words.
@@ -401,13 +418,14 @@ private struct Changes: View {
     var body: some View {
         ForEach(item.listedChanges, id: \.self) { path in
             Button { actions.open(.note(NoteReference(path: path))) } label: {
-                Label(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)", icon: undone ? .undo : .pencil)
+                Label(path.noteName, icon: undone ? .undo : .pencil)
+                    .accessibilityLabel(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)")
             }
             .buttonStyle(Quiet())
             .help(item.commit.isEmpty ? path : "\(path)\n\(item.commit)")
         }
         if item.undoable && !undone {
-            Button(undoing ? "正在撤销" : "撤销") { confirmsUndo = true }
+            Button("撤销") { confirmsUndo = true }
                 .buttonStyle(Quiet())
                 .disabled(undoing)
                 .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
@@ -433,7 +451,7 @@ private struct WebSources: View {
     var body: some View {
         let first = links[0].site
         Button { isPresented = true } label: {
-            Label(links.count == 1 ? first : "\(first) 等 \(links.count) 个网页", icon: .globe)
+            Label(links.count == 1 ? first : "\(first) +\(links.count - 1)", icon: .globe)
         }
         .buttonStyle(Quiet())
         .accessibilityLabel("查看 \(links.count) 个网页来源")

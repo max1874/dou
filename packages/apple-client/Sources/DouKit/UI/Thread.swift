@@ -11,10 +11,12 @@ struct ThreadLine: View {
     var body: some View {
         if item.isActive || !item.thread.isEmpty {
             Button { item.task.map { actions.open(.thread($0)) } } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Standing(item: item)
+                    if !item.thread.isEmpty { Text("\(item.thread.count) 条回复").lineLimit(1).contentTransition(.numericText()) }
                     Icon(.forward, size: 9).foregroundStyle(.tertiary)
                 }
+                .foregroundStyle(item.asking != nil ? .primary : .secondary)
                 .text(.footnote)
                 .padding(.horizontal, 6)
                 .contentShape(.rect)
@@ -25,34 +27,23 @@ struct ThreadLine: View {
     }
 }
 
-/// How a background task stands: a filled dot while it waits for Max, the typing dots while it works, which need no word
-/// beside them (Max, 2026-12-15, of 「••• 在做」: "「在做」删了").
+/// How a background task stands, as a mark and never a word (Max, 2026-12-15, of 「••• 在做」: "「在做」删了", then of
+/// 「改了」: "类似的都清理掉"): a filled dot while it waits for Max, whose question is in the conversation; the plug while it
+/// waits for the network; the typing dots while it works, faint while it waits its turn. How it ended its answer says.
 private struct Standing: View {
     let item: Item
 
-    private var words: String {
-        let state: String? = switch item.status {
-        case _ where item.asking != nil: "在等你回答"
-        case .running where item.waiting?.isEmpty == false: "等待网络"
-        case .running: nil
-        case .queued: "排队中"
-        case .done: "做完了"
-        case .stopped: "已停止"
-        case .unfinished: "没做完"
-        }
-        return [item.thread.isEmpty ? nil : "\(item.thread.count) 条回复", state].compactMap(\.self).joined(separator: " · ")
-    }
-
     var body: some View {
-        HStack(spacing: 7) {
-            if item.asking != nil {
-                Circle().fill(Color.primary).frame(width: 7, height: 7)
+        Group {
+            if let asking = item.asking {
+                Circle().fill(Color.primary).frame(width: 7, height: 7).accessibilityLabel(asking.text)
+            } else if item.waiting?.isEmpty == false {
+                Icon(.offline, size: 11).accessibilityLabel(item.waiting ?? "")
             } else if item.isActive {
-                Typing(dot: 4, relativeTo: .footnote)
+                Typing(dot: 4, relativeTo: .footnote).opacity(item.status == .queued ? 0.4 : 1)
             }
-            if !words.isEmpty { Text(words).lineLimit(1).contentTransition(.opacity).motion(.swap, value: words) }
         }
-        .foregroundStyle(item.asking != nil ? .primary : .secondary)
+        .motion(.swap, value: item.status)
     }
 }
 
@@ -129,7 +120,7 @@ public struct ThreadView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Speaker(dou: false, at: item.at) { Text(item.words).text(.body).lineSpacing(4).textSelection(.enabled) }
                     HStack(spacing: 10) {
-                        Text(item.thread.isEmpty ? "暂无回复" : "\(item.thread.count) 条话题回复").layoutPriority(1)
+                        if !item.thread.isEmpty { Text("\(item.thread.count) 条话题回复").layoutPriority(1) }
                         Rectangle().fill(.separator).frame(height: 1)
                     }
                     .text(.caption)
@@ -153,7 +144,7 @@ public struct ThreadView: View {
                                     HStack(spacing: 12) {
                                         Standing(item: item)
                                         Spacer(minLength: 0)
-                                        Button(stopping ? "正在停止" : "停止") {
+                                        Button("停止") {
                                             stopping = true
                                             Task {
                                                 await actions.stop(item)
