@@ -5,8 +5,30 @@ public struct LocalLine: Identifiable, Sendable {
     public let id = UUID()
     public let at = Date.now
     public var text: String
+    /// A message that did not go, now back in the composer. It stays when the connection returns, as other failures
+    /// do not: cleared with them, a failed send came back with nothing said about why (2026-12-15).
+    public var unsent: Bool
 
-    public init(text: String) { self.text = text }
+    public init(text: String, unsent: Bool = false) { (self.text, self.unsent) = (text, unsent) }
+}
+
+/// A message this device has sent that Dou has not taken yet, as the conversation shows it meanwhile.
+public struct Outgoing: Identifiable, Sendable {
+    public let id = UUID()
+    public let at = Date.now
+    let words: String
+    let photos: [ConversationPhoto]
+    let files: [SentFile]
+    let quote: Quote?
+
+    init(text: String, attachments: [Attachment], quote: Quote?) {
+        words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        photos = attachments.filter(\.isImage).compactMap { attachment in
+            PlatformImage(data: attachment.data).map { ConversationPhoto(name: attachment.id.uuidString, data: attachment.data, image: $0) }
+        }
+        files = attachments.filter { !$0.isImage }.map { SentFile(name: $0.name, size: $0.data.count) }
+        self.quote = quote
+    }
 }
 
 /// Dou's one conversation, everything said from every entrance: one reading column that keeps to its end as replies
@@ -42,13 +64,14 @@ public struct ConversationList<Composer: View>: View {
     }
 
     private enum Row: Identifiable {
-        case item(Item), later(Item, ThreadEntry?), line(LocalLine)
+        case item(Item), later(Item, ThreadEntry?), line(LocalLine), outgoing(Outgoing)
 
         var id: String {
             switch self {
             case .item(let item): item.id
             case .later(let item, let entry): item.id + "-" + (entry.map { String($0.at.timeIntervalSince1970) } ?? "end")
             case .line(let line): line.id.uuidString
+            case .outgoing(let message): message.id.uuidString
             }
         }
         var at: Date {
@@ -56,18 +79,19 @@ public struct ConversationList<Composer: View>: View {
             case .item(let item): item.at
             case .later(let item, let entry): entry?.at ?? item.ended ?? item.at
             case .line(let line): line.at
+            case .outgoing(let message): message.at
             }
         }
         var task: Int? {
             switch self {
             case .item(let item), .later(let item, _): item.task
-            case .line: nil
+            case .line, .outgoing: nil
             }
         }
         var entrance: Item.Entrance {
             switch self {
             case .item(let item), .later(let item, _): item.entrance
-            case .line: .app
+            case .line, .outgoing: .app
             }
         }
     }
@@ -88,7 +112,8 @@ public struct ConversationList<Composer: View>: View {
             }
             rows.append(row)
         }
-        return rows + lines.map(Row.line)
+        // Still on its way, so after everything Dou has: nothing he says can answer it yet.
+        return rows + lines.map(Row.line) + conversation.outgoing.map(Row.outgoing)
     }
 
     public var body: some View {
@@ -105,6 +130,7 @@ public struct ConversationList<Composer: View>: View {
                     // Under its own card or its last line, a task's words need not be quoted again.
                     case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
                     case .line(let line): Failure(line: line) { dismiss(line) }
+                    case .outgoing(let message): OutgoingView(message: message)
                     }
                 }
             }

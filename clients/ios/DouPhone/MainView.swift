@@ -66,8 +66,8 @@ struct MainView: View {
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
         .environment(\.conversationActions, actions)
         .onChange(of: conversation.connection) {
-            // Failures from before the connection came back no longer hold.
-            if conversation.connection == .online, !lines.isEmpty { withMotion(.presence) { lines.removeAll() } }
+            // Failures from before the connection came back no longer hold; a message that did not go still did not.
+            if conversation.connection == .online, lines.contains(where: { !$0.unsent }) { withMotion(.presence) { lines.removeAll { !$0.unsent } } }
         }
         #if DEBUG
         .task { await rehearse() }
@@ -104,7 +104,14 @@ struct MainView: View {
     }
 
     private func send(_ text: String, _ attachments: [Attachment]) async -> Bool {
-        await attempt { _ = try await conversation.send(text, attachments: attachments) }
+        do {
+            _ = try await conversation.send(text, attachments: attachments)
+            lines.removeAll(where: \.unsent)
+            return true
+        } catch {
+            withMotion(.presence) { lines.append(LocalLine(text: error.localizedDescription, unsent: true)) }
+            return false
+        }
     }
 
     /// A failure is said in the conversation, on this iPhone only.

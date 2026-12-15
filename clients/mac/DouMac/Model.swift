@@ -237,9 +237,10 @@ final class Model {
     func send(_ text: String, attachments: [Attachment] = []) async -> Bool {
         do {
             _ = try await conversation.send(text, attachments: attachments)
+            lines.removeAll(where: \.unsent)
             return true
         } catch {
-            fail(error)
+            withMotion(.presence) { lines.append(LocalLine(text: error.localizedDescription, unsent: true)) }
             return false
         }
     }
@@ -284,8 +285,8 @@ final class Model {
         lines.removeAll { $0.id == line.id }
     }
 
-    /// Failures from before the connection came back no longer hold.
+    /// Failures from before the connection came back no longer hold; a message that did not go still did not.
     func connectionChanged() {
-        if conversation.connection == .online, !lines.isEmpty { withMotion(.presence) { lines.removeAll() } }
+        if conversation.connection == .online, lines.contains(where: { !$0.unsent }) { withMotion(.presence) { lines.removeAll { !$0.unsent } } }
     }
 }

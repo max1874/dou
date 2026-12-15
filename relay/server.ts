@@ -85,13 +85,17 @@ server.on("upgrade", (request, stream, head) => {
     });
     alive.add(socket);
     socket.on("pong", () => alive.add(socket));
+    // Bytes arriving are a live socket too: a pong queues behind the frame being uploaded, so eight photos over a slow
+    // uplink took longer than a beat and the message was cut off (2026-12-15).
+    stream.on("data", () => alive.add(socket));
     socket.on("error", () => socket.terminate());
     if (route[1] === "dou") serveDou(socket, route[2]!);
     else servePhone(socket, route[2]!);
   });
 });
 
-// Every 25 s each socket is pinged, and sent an empty frame its side can watch for; one that missed the last ping is gone.
+// Every 25 s each socket is pinged, and sent an empty frame its side can watch for; one that sent nothing since, not even
+// the pong, is gone.
 setInterval(() => {
   for (const socket of sockets.clients) {
     if (!alive.delete(socket)) {

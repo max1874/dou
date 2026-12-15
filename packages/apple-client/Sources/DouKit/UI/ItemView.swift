@@ -119,18 +119,57 @@ private struct Prompt: View {
     let item: Item
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            if let quote = item.quote {
-                Text(quote.line).text(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
+        Asked(quote: item.quote, files: item.files, words: item.words) {
             if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
-            if !item.files.isEmpty {
+        } after: {
+            if item.threaded { ThreadLine(item: item) }
+        }
+        .messageMenu(item.asked)
+        .padding(.leading, 64)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// What Max sent and Dou has not taken yet: his message as it will stand, faded.
+struct OutgoingView: View {
+    let message: Outgoing
+
+    var body: some View {
+        Asked(quote: message.quote, files: message.files, words: message.words) {
+            if !message.photos.isEmpty {
                 Flow(spacing: 6) {
-                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                    ForEach(message.photos) { PhotoTile(photo: $0) }
                 }
             }
-            if !item.words.isEmpty {
-                Text(item.words)
+        } after: {}
+        .opacity(0.45)
+        .padding(.leading, 64)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .transition(.opacity)
+    }
+}
+
+/// Max's message on the right: the message it answers, his pictures and files, then his words in a bubble.
+private struct Asked<Pictures: View, After: View>: View {
+    let quote: Quote?
+    let files: [SentFile]
+    let words: String
+    @ViewBuilder var pictures: Pictures
+    @ViewBuilder var after: After
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if let quote {
+                Text(quote.line).text(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            pictures
+            if !files.isEmpty {
+                Flow(spacing: 6) {
+                    ForEach(files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                }
+            }
+            if !words.isEmpty {
+                Text(words)
                     .text(.body)
                     .lineSpacing(4)
                     .textSelection(.enabled)
@@ -138,11 +177,8 @@ private struct Prompt: View {
                     .padding(.vertical, 9)
                     .background(Tokens.bubble, in: .rect(cornerRadius: Tokens.bubbleRadius))
             }
-            if item.threaded { ThreadLine(item: item) }
+            after
         }
-        .messageMenu(item.asked)
-        .padding(.leading, 64)
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -186,27 +222,15 @@ private struct Thumbnail: View {
 
     var body: some View {
         let height = Tokens.thumbnail
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         ZStack {
             if let photo {
-                // As wide as the picture is, within limits, so a screenshot is not cropped to a portrait.
-                let size = photo.image.size
-                Button { actions.viewPhoto(photo) } label: {
-                    Image(platformImage: photo.image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size.height > 0 ? min(height * 1.5, max(height * 0.56, height * size.width / size.height)) : height * 0.75, height: height)
-                        .clipShape(shape)
-                        // A screenshot is often the page's own colour; the edge says where it ends.
-                        .overlay(shape.strokeBorder(.primary.opacity(0.1)))
-                        .contentShape(shape)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("看大图")
+                Button { actions.viewPhoto(photo) } label: { PhotoTile(photo: photo) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("看大图")
             } else if failed {
                 Label("图片不可用", icon: .photo).text(.footnote).foregroundStyle(.secondary)
             } else {
-                shape.fill(Tokens.bubble).frame(width: height * 0.75, height: height).overlay { ProgressView().controlSize(.small) }
+                PhotoTile.shape.fill(Tokens.bubble).frame(width: height * 0.75, height: height).overlay { ProgressView().controlSize(.small) }
             }
         }
         .motion(.presence, value: photo != nil || failed)
@@ -223,6 +247,25 @@ private struct Thumbnail: View {
                 failed = true
             }
         }
+    }
+}
+
+/// A picture in the conversation, as wide as it is within limits, so a screenshot is not cropped to a portrait.
+struct PhotoTile: View {
+    let photo: ConversationPhoto
+    static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    var body: some View {
+        let height = Tokens.thumbnail
+        let size = photo.image.size
+        Image(platformImage: photo.image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size.height > 0 ? min(height * 1.5, max(height * 0.56, height * size.width / size.height)) : height * 0.75, height: height)
+            .clipShape(Self.shape)
+            // A screenshot is often the page's own colour; the edge says where it ends.
+            .overlay(Self.shape.strokeBorder(.primary.opacity(0.1)))
+            .contentShape(Self.shape)
     }
 }
 

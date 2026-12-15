@@ -41,6 +41,8 @@ public final class Conversation {
     public private(set) var model = ""
     /// The message the composer is answering, chosen with 回复 on it.
     public var replying: Replying?
+    /// What this device has sent and Dou has not yet taken.
+    public private(set) var outgoing: [Outgoing] = []
     public private(set) var connection = Connection.connecting
     public private(set) var client: DouClient?
     private var loop: Task<Void, Never>?
@@ -214,14 +216,25 @@ public final class Conversation {
     }
 
     /// Sends a message with what was pasted or dropped beside it; returns a command's reply, or nil when it became a task.
+    /// The message being answered goes with it and is let go once it has gone. Until Dou takes the message it is shown as
+    /// said, faded: eight photos over a slow uplink took a minute, and with the composer emptied and nothing in the
+    /// conversation, the message looked lost (2026-12-15).
     @discardableResult
-    /// Sent with the reply being written, and let go once it has gone; a failed send keeps it with the words.
     public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         let quote = replying
-        let reply = try await client.send(text, attachments: attachments, topic: topic, quote: quote).reply
-        if replying == quote { replying = nil }
-        return reply
+        let message = Outgoing(text: text, attachments: attachments, quote: quote?.quote)
+        outgoing.append(message)
+        defer { outgoing.removeAll { $0.id == message.id } }
+        do {
+            let reply = try await client.send(text, attachments: attachments, topic: topic, quote: quote).reply
+            if replying == quote { replying = nil }
+            return reply
+        } catch let error as DouError {
+            throw error
+        } catch {
+            throw DouError(message: "连接断了，没发出去。")
+        }
     }
 
     public func registerPush(token: String, env: String) {
