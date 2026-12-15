@@ -103,7 +103,7 @@ Products close to Dou, recorded so a later design choice can be checked against 
 | [naiwa](https://github.com/williamjinq/naiwa) | A friend of Max's open-source Muse: an iPhone app over Cloudflare, routing chat that delegates to background workflows; below. |
 | [Meta Muse](https://www.meta.com/en-gb/help/superintelligence/1149305437517250/), [Hark](https://hark.com/using-hark) | Hosted agents with their own email address or cloud computer; Muse revises a draft by deny-and-describe; Muse below. |
 | [Claude with Cowork](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile) | Cloud sessions on every device; local folders only while the desktop app runs; cites past chats. |
-| [Google Gemini](https://blog.google/innovation-and-ai/products/gemini-app/personal-intelligence/), [Gemini Notebook](https://support.google.com/gemininotebook/answer/16215270?hl=en) | Personal Intelligence and Tasks with Gmail monitors; a notebook whose Drive sources refresh. |
+| [Google Gemini](https://blog.google/innovation-and-ai/products/gemini-app/personal-intelligence/), [Gemini Notebook](https://support.google.com/gemininotebook/answer/16215270?hl=en) | Personal Intelligence and Tasks with Gmail monitors; a notebook whose Drive sources refresh. The Gemini agent (2026-12-14) is one ongoing conversation that messages first; below. |
 | [Microsoft Copilot / Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork) | Tasks synced across devices; send approval per message, recipient or domain. |
 | [Manus](https://www.manus.im/features/automations), [Cue](https://manus.im/blog/introducing-manus-2-0) | Automations on mail events; an editable Gmail card with send, draft-only or cancel. Cue (Manus 2.0, 2026-09-28) is a team of agents, below. Manus is independent: Beijing blocked Meta's purchase, and it has run on its own since 2026-09-01. |
 | [Lindy](https://www.lindy.ai/docs/teammate/routines), [Poke](https://poke.com/docs) | Messaging-first assistants; Lindy versions its memory files, Poke keeps a dated journal. Poke (March 2026) started the texting-assistant wave; Cognition bought its maker in July. |
@@ -162,6 +162,16 @@ Read 2026-12-08 (`~/AI/2026/1208-naiwa-读仓库/README.md`, commit `b7fbe16`): 
 
 - Its shape is mostly what Dou rules out: routing then delegating (dropped by Dou on 2026-11-18), a clear-conversation menu item, an input box per task, a card for every write, memories without sources.
 - Worth taking, recorded in that note: evals with expected tool calls and repeats, background tasks saved step by step so a restart resumes mid-task, one place that wraps all third-party content as untrusted.
+
+### Gemini agent
+
+Recorded 2026-12-15 from Google's [post](https://blog.google/innovation-and-ai/products/gemini-app/new-gemini-agent/), [help page](https://support.google.com/gemini/answer/19051148?hl=en&co=GENIE.Platform%3DDesktop) and [release notes](https://gemini.google/release-notes/) (Max: "google 今天也推出了 personal agent 好像？"); untried, and not offered in China. Launched 2026-12-14 as an Agent tab in the Gemini app (phone, web, Mac, Windows), free with limits for personal accounts aged 18+ in the US, Canada, Australia and South Korea; work and school accounts excluded. Separate from Gemini Spark, the 24/7 agent for AI Ultra in the US since 2026-05; no page says how the two relate.
+
+- Conversation: "One ongoing thread that remembers where you left off", with background subtasks inside it (up to 15 at once); messages can be sent back to back and a reply can quote one answer. Ordinary chats still open a thread per topic, and "Over time, Chat and Tasks will come together there too". The whole agent history can be deleted and a new one started.
+- Initiative: a morning rundown (weather, Gmail and Calendar clashes, priorities), background checks during the day (flight delays, an unpaid invoice, a double booking), up to five commitments followed to the end; muted in plain words ("Don't send me updates about package deliveries"); arrives in the thread or by text, never both.
+- Acting: Gmail, Calendar and Drive without setup; web work in Google Cloud VMs whose browser can be watched and taken over; calls businesses (US, Canada, Australia), pays with Google Pay (US). Each send, calendar change or site action asks Don't allow, Allow once or Always allow.
+- Memory: "remembers where you left off" when Memory is on; what it keeps, whether it can be seen or edited, and any citation in answers are not documented.
+- For Dou: the third large company, after Muse and dot, to settle on one ongoing conversation with tasks inside it and an assistant that speaks first. Its "Always allow" for sends is the standing permission Dou refuses, and nothing it remembers is shown as a source.
 
 ### Muse, dot and Cue
 
