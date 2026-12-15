@@ -13,8 +13,48 @@ const textExts = new Set([
   ".xml", ".log", ".srt", ".vtt", ".html", ".htm", ".js", ".ts", ".mts", ".tsx", ".jsx",
   ".py", ".go", ".rs", ".swift", ".sh", ".sql", ".css",
 ]);
-const textutilExts = new Set([".doc", ".docx", ".rtf", ".odt", ".webarchive"]);
+const documentExts = new Set([".doc", ".docx", ".rtf", ".odt", ".webarchive", ".pdf"]);
 const maxInlineFileBytes = 5_500;
+
+// Pictures and documents are read with what each platform has: on a Mac sips, textutil and PDFKit; on the server
+// (a Linux container) ImageMagick, pandoc and poppler, installed by the Dockerfile.
+const mac = process.platform === "darwin";
+
+// Writes `input` as a JPEG of at most `pixels` pixels to `output`.
+async function redraw(input: string, output: string, pixels: number) {
+  if (!mac) {
+    await run("convert", [`${input}[0]`, "-auto-orient", "-resize", `${pixels}@>`, "-quality", "85", `jpg:${output}`], { timeout: 20_000 });
+    return;
+  }
+  const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", input], { timeout: 20_000 });
+  const [width = 0, height = 0] = ["pixelWidth", "pixelHeight"].map(key => Number(new RegExp(`${key}: (\\d+)`, "u").exec(stdout)?.[1]));
+  if (!width || !height) throw new Error("no size");
+  const scale = Math.min(1, Math.sqrt(pixels / (width * height)));
+  const size = scale < 1 ? ["-z", String(Math.max(1, Math.round(height * scale))), String(Math.max(1, Math.round(width * scale)))] : [];
+  await run("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", ...size, input, "--out", output], { timeout: 20_000 });
+}
+
+const pdfKit = [
+  'ObjC.import("PDFKit");',
+  "function run(argv) {",
+  "  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));",
+  '  if (!doc || !doc.string) return "";',
+  "  return ObjC.unwrap(doc.string);",
+  "}",
+].join("\n");
+
+// The text of a document; pandoc reads neither .doc nor .webarchive, so the server has none for them.
+async function documentText(ext: string, path: string) {
+  const options = { timeout: 25_000, maxBuffer: 8 << 20 };
+  if (mac) {
+    return ext === ".pdf"
+      ? (await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", pdfKit, path], options)).stdout
+      : (await run("/usr/bin/textutil", ["-convert", "txt", "-stdout", path], options)).stdout;
+  }
+  if (ext === ".pdf") return (await run("pdftotext", ["-enc", "UTF-8", path, "-"], options)).stdout;
+  if (ext === ".doc" || ext === ".webarchive") return "";
+  return (await run("pandoc", ["-t", "plain", "--wrap=none", path], options)).stdout;
+}
 
 export type SavedFile = {
   name: string;
@@ -88,12 +128,7 @@ export class Images {
     const scratch = join(this.#dir, `.${randomBytes(6).toString("hex")}`);
     try {
       await writeFile(scratch, bytes, { mode: 0o600 });
-      const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", scratch], { timeout: 20_000 });
-      const [width = 0, height = 0] = ["pixelWidth", "pixelHeight"].map(key => Number(new RegExp(`${key}: (\\d+)`, "u").exec(stdout)?.[1]));
-      if (!width || !height) throw new Error();
-      const scale = Math.min(1, Math.sqrt(maxPixels / (width * height)));
-      const size = scale < 1 ? ["-z", String(Math.max(1, Math.round(height * scale))), String(Math.max(1, Math.round(width * scale)))] : [];
-      await run("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", ...size, scratch, "--out", scratch + ".jpg"], { timeout: 20_000 });
+      await redraw(scratch, scratch + ".jpg", maxPixels);
       // Renamed into place whole, so a crash never leaves a cut-off file under the picture's name.
       await rename(scratch + ".jpg", file);
     } catch {
@@ -149,20 +184,8 @@ export class Images {
     try {
       if (textExts.has(ext)) {
         extracted = bytes.toString("utf8");
-      } else if (textutilExts.has(ext)) {
-        const { stdout } = await run("/usr/bin/textutil", ["-convert", "txt", "-stdout", filePath], { timeout: 20_000, maxBuffer: 8 << 20 });
-        extracted = stdout;
-      } else if (ext === ".pdf") {
-        const script = [
-      'ObjC.import("PDFKit");',
-      "function run(argv) {",
-      "  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));",
-      '  if (!doc || !doc.string) return "";',
-      "  return ObjC.unwrap(doc.string);",
-      "}",
-        ].join("\n");
-        const { stdout } = await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, filePath], { timeout: 25_000, maxBuffer: 8 << 20 });
-        extracted = stdout;
+      } else if (documentExts.has(ext)) {
+        extracted = await documentText(ext, filePath);
       }
     } catch {
       extracted = "";
