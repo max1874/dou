@@ -2,7 +2,7 @@
 
 Dou is a personal AI agent. One agent works in the conversation, thinking and calling tools the way a coding agent does; a piece of work that runs long moves to the background so the conversation is free again.
 
-There is one Dou per person, ever (Max, 2026-11-19, `AGENTS.md`). Max's Dou runs on the Mac mini, which is his cloud (`AGENTS.md`, "Where Dou runs"): since 2026-12-15 a container there (`Dockerfile`, `compose.yaml`; [apps](apps.md)) runs the service, conversation, tasks and schedules and writes its clone of `~/AI`, as the primary Mac's Dou.app did before. The MacBook (a secondary Mac), iPhone and Android apps connect to the same service over the LAN or the encrypted relay. Feishu runs inside the service. The notes clone pulls before each task and pushes after each commit so edits Max makes elsewhere are available to Dou.
+There is one Dou per person, ever (Max, 2026-11-19, `AGENTS.md`). Max's Dou runs on the Mac mini, which is his cloud (`AGENTS.md`, "Where Dou runs"): its Dou.app, set up as the primary Mac, runs the service, conversation, tasks and schedules and writes its clone of `~/AI` (the server container ran it for two hours on 2026-12-15; [apps](apps.md)). The MacBook (a secondary Mac), iPhone and Android apps connect to the same service over the LAN or the encrypted relay. Feishu runs inside the service. The notes clone pulls before each task and pushes after each commit so edits Max makes elsewhere are available to Dou.
 
 ```mermaid
 flowchart LR
