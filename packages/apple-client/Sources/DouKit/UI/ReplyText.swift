@@ -91,7 +91,7 @@ private struct Blocks: View {
 
 /// Inline Markdown: emphasis, code in the monospaced face on a soft ground, links underlined in the text's own colour.
 @MainActor func inline(_ text: String) -> AttributedString {
-    guard var attributed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
+    guard var attributed = Markdown.inline(text) else {
         return AttributedString(text)
     }
     for run in attributed.runs {

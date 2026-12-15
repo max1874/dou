@@ -197,7 +197,10 @@ export async function runLoop(
     // The final answer is the last step's text; intermediate pre-tool text was streamed live.
     if (!calls.length) {
       if (!content.trim()) throw new Failure("模型回了一条空的");
-      return { text: content.trim(), links: collectedLinks };
+      const note = callbacks.onFinish?.(content.trim());
+      if (!note) return { text: content.trim(), links: collectedLinks };
+      messages.push({ role: "assistant", content }, { role: "user", content: note });
+      continue;
     }
 
     messages.push({

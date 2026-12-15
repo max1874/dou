@@ -5,7 +5,7 @@ import type { HarnessCallbacks, HarnessTurn, Link, Part, Step } from "./harness.
 import { attachments, type Images, type SavedFile } from "./images.ts";
 import { asked, changeReceipt, changeRevision, dayOf, displayCommit, inputParts, timedInputs, type AddedInput, type Memory, type Quote, type Said, type SavedTurn } from "./memory.ts";
 import type { PluginHost, PluginReply } from "./plugins.ts";
-import { scheduleNote, when } from "./schedule.ts";
+import { isSilentReply, scheduledReply, scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import type { State, Store, Topic } from "./state.ts";
 import { StateError } from "./state.ts";
@@ -47,6 +47,16 @@ export function sanitizeReply(text: string): string {
     .replace(/(?:\n*(?:（这次(?:搜了|看了|查了|回想了|读了|运行了|停下了|改了|写了|删了|记了|动了|更新了|执行了|调用了)[^）\n]*）|改动：[^\n]*|（改动了[^）\n]*）|（没有改动笔记）)\s*)+$/gu, "")
     .trim();
 }
+
+// Whether a reply promises, in Dou's own voice, to tell Max something later. Only a scheduled job or a mail watch can keep
+// that: on 2026-12-15 (#354) "再收到新邮件时，我会告诉你发件人和主题" was said with neither, and nothing would ever have spoken.
+// Narrow on purpose: a question ("要不要我到时候提醒你？"), a reminder given now ("明天降温，提醒你多穿点") or what someone
+// else said ("当时他告诉你的") promises nothing.
+const later = /(?:我(?:会|就|再)|(?:到时候?|到点|届时|一有[^，,。\n]{0,10}|一旦[^，,。\n]{0,10})(?:我)?(?:会|就|再)?)[^，,。！？?!\n]{0,12}?(?:(?:提醒|通知|告诉|叫)(?:你|您)|跟(?:你|您)说)|我(?:会|来)?(?:帮你)?(?:盯着|留意着)/u;
+export function promisesLater(text: string) {
+  return text.split(/(?<=[。！!？?\n])/u).some(sentence => !/[？?]\s*$/u.test(sentence) && !/不(?:会|再)/u.test(sentence) && later.test(sentence));
+}
+const unbacked = `（这是 Dou 程序的检查，不是用户说的话）你的回复像是答应了之后再提醒或告诉用户，但这件事没有改 ${scheduleNote}，也没有开启邮件提醒。如果确实答应了：到点的事在 ${scheduleNote} 加一条（「发」或「做」），等新邮件就开启 mail 插件的 watch；${scheduleNote} 里已经有对应的一条，就照实说是哪一条；做不到就直说做不到。如果只是现在顺带说的话，什么都不用加。然后重新给出完整的回复。`;
 
 function briefPrompt(prompt: string, max = 120): string {
   const oneLine = prompt.replace(/\s+/gu, " ").trim();
@@ -211,6 +221,8 @@ type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed
 type Running = {
   controller: AbortController; done: Promise<void>; again?: boolean; asked?: boolean;
   writing?: Set<string>;
+  // The program has said once that a promise to speak later had nothing behind it.
+  pressed?: boolean;
   presentations?: { text: string; version?: string }[];
 };
 
@@ -236,7 +248,7 @@ function committed(verb: string, done: { hash: string; added: number; removed: n
 }
 
 export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result">): boolean {
-  return entrance(task) === "schedule" && task.status === "已完成" && /^`?NO_ALERT`?\b/u.test(task.result.trim());
+  return entrance(task) === "schedule" && task.status === "已完成" && isSilentReply(task.result);
 }
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
@@ -1017,6 +1029,18 @@ export class Agent {
           }
           this.#trace.write({ task: task.id, kind: "tool", ...event });
         },
+        // Once per attempt: a promise repeated after the program's note stands as the model's answer.
+        onFinish: text => {
+          // A shell command that edited the schedule shows only in its own summary until the turn's reconciliation.
+          const scheduled = task.changes.includes(scheduleNote) || task.effects?.some(effect => effect.includes(scheduleNote));
+          if (run.presentations || run.pressed || entrance(task) === "schedule" || scheduled || !promisesLater(text)) return;
+          run.pressed = true;
+          this.#trace.write({ task: task.id, kind: "unbacked", text: text.slice(0, 300) });
+          // The promise streamed to the apps is not the answer; nor is it what a stop or failure from here would leave.
+          task.result = "";
+          this.#events.changed(task);
+          return unbacked;
+        },
         onSideEffect: effect => {
           // An attempt being stopped or started over writes and runs nothing more.
           signal.throwIfAborted();
@@ -1030,7 +1054,7 @@ export class Agent {
         },
       });
       if (onlyRefused()) throw new Error([...refused].map(([path, reason]) => `${path}：${reason}`).join("\n"));
-      if (!run.presentations) task.result = sanitizeReply(text);
+      if (!run.presentations) task.result = entrance(task) === "schedule" ? scheduledReply(sanitizeReply(text)) : sanitizeReply(text);
     } finally {
       dispose();
     }

@@ -203,13 +203,24 @@ public enum Markdown {
 
     /// Strips inline Markdown syntax (`**bold**`, `*italic*`, `` `code` ``, `[text](url)`, `~~del~~`) for single-line previews.
     public static func inlinePlain(_ text: String) -> String {
-        let plain: String
-        if let parsed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            plain = String(parsed.characters)
-        } else {
-            plain = text
-        }
+        let plain = inline(text).map { String($0.characters) } ?? text
         return plain.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Inline Markdown as Foundation reads it, except that only `~~` strikes through. Foundation also strikes a pair of single
+    /// tildes, so a range written "15~20℃，风 3~4 级" lost the words between them in five weather replies (2026-12-05 to 12-09).
+    public static func inline(_ text: String) -> AttributedString? {
+        // Outside code spans (the odd pieces between backticks), where a backslash would show.
+        let escaped = text.split(separator: "`", omittingEmptySubsequences: false).enumerated()
+            .map { piece in
+                guard piece.offset.isMultiple(of: 2) else { return String(piece.element) }
+                // A tilde the text already escapes (after an odd run of backslashes) stays as it is.
+                return String(piece.element.replacing(/(\\*)(~+)/) { run -> Substring in
+                    run.output.1.count.isMultiple(of: 2) && run.output.2.count == 1 ? run.output.1 + "\\~" : run.output.0
+                })
+            }
+            .joined(separator: "`")
+        return try? AttributedString(markdown: escaped, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
     }
 
     /// One line of a note as it reads, not as it is typed: Markdown's marks are left out and a table row reads as its cells,

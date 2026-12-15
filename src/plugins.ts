@@ -56,8 +56,8 @@ export type PluginContext = {
   readonly name: string;
   readonly dataDir: string;
   readonly workspace: string;
-  // The running Core's channels. `notify` says `text` in a channel's conversation once per `key`, in the apps and on Feishu.
-  readonly channels?: { stateDir: string; hasTopic(id: string): boolean; notify(topic: string, key: string, text: string): void };
+  // The running Core. `notify` says `text` in the owner's conversation once per `key`, in the apps and on Feishu.
+  readonly core?: { stateDir: string; notify(key: string, text: string): void };
   action(name: string, spec: PluginActionSpec): void;
   matchReply(match: ReplyMatcher): void;
   route(method: "GET" | "POST" | "DELETE", path: string, handler: PluginRouteHandler): void;
@@ -205,16 +205,16 @@ export class PluginHost {
   readonly root: string;
   readonly configFile: string;
   readonly #workspace: string;
-  readonly #channels?: PluginContext["channels"];
+  readonly #core?: PluginContext["core"];
   readonly #mounted = new Map<string, MountedPlugin>();
   #stored: StoredPluginsFile = { plugins: {} };
   #updating = Promise.resolve();
 
-  constructor(root: string, workspace: string, channels?: PluginContext["channels"]) {
+  constructor(root: string, workspace: string, core?: PluginContext["core"]) {
     this.root = root;
     this.configFile = join(root, "plugins.json");
     this.#workspace = workspace;
-    this.#channels = channels;
+    this.#core = core;
   }
 
   register<T extends Record<string, unknown>>(plugin: DouPlugin<T>): void {
@@ -307,7 +307,7 @@ export class PluginHost {
         name,
         dataDir,
         workspace: this.#workspace,
-        channels: this.#channels,
+        core: this.#core,
         matchReply: match => { entry.matchReply = match; },
         action: (actionName, spec) => {
           if (!/^[a-z][a-z0-9-]{0,31}$/u.test(actionName)) throw new Error(`invalid plugin action name: ${actionName}`);

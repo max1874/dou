@@ -31,7 +31,7 @@ Products close to Dou, recorded so a later design choice can be checked against 
 
 ### Tell me when mail arrives
 
-- **Dou now:** a channel subscribes to a named Gmail or IMAP mailbox, and each new message is posted into that channel's conversation as a notice with sender and subject, without a model call. Restarts, an offline provider when subscribing, and expired Gmail history and page tokens were each recovered with every message once and none in other channels. A pause skips its interval. [Plugins](plugins.md#new-mail-in-a-channel)
+- **Dou now:** Max names a Gmail mailbox from any entrance, and each new message is posted into his conversation as a notice with sender and subject, without a model call (a channel owned the watch until 2026-12-15, and no entrance in use could name one). A pause skips its interval. [Plugins](plugins.md#new-mail)
 - **Others:** Perplexity, Lindy, Notion, Grok, Gemini and Manus offer mail triggers with a chosen destination and a pause; none documents catch-up or a duplicate count. Linger skips the lost interval when Gmail history expires; Dou rescans the inbox from the subscription's start.
 - **Gap:** mail removed from the inbox during an outage can be missing (Dou posts a gap notice), and no real personal mailbox has been watched yet.
 

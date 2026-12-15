@@ -113,6 +113,8 @@ export type SdkCallbacks = {
   /** Called with a file's new content before it is saved; throwing refuses the write. */
   beforeFileWrite?: (path: string, content: string) => Promise<void>;
   onSideEffect?: (effect: SideEffect) => void;
+  /** Called with what would be the final answer. A returned note is said to the model as the program's, and the turn goes on. */
+  onFinish?: (text: string) => string | undefined;
 };
 
 export type SdkResult = {

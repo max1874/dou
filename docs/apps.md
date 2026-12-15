@@ -34,7 +34,7 @@ Windows onto Max's one Dou, which runs on the Mac mini, his cloud (`AGENTS.md`, 
 An **item** is one entry of the conversation, with these fields always present: `{ id, task, kind, entrance, at, prompt, status, text, steps, citations, changes, commit, background, events, undoable, retryable, took, endedAt, images, files, thread }`.
 
 - `id` is a string unique in the conversation; `task` is the task number, or null for a notice.
-- `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message, a warning about the schedule note or notes changed and not committed (entrance `schedule`), a job paused, resumed or deleted from an app (entrance `app`), or new mail in a channel.
+- `kind` is `task` (a message Dou works on) or `notice`: a scheduled `发` message, a warning about the schedule note or notes changed and not committed (entrance `schedule`), a job paused, resumed or deleted from an app (entrance `app`), or new mail in a watched mailbox.
 - `entrance` names the app, Feishu or the scheduler (`terminal` on records from before 2026-12-08); `entranceKnown: false` marks an old record with no known place, shown with its time alone.
 - `status` is 排队中, 进行中, 已完成, 已停止 or 未完成. A task `进行中` with `background` false is the one in the conversation now.
 - `text` is the reply so far, or the reason it did not finish. When `verbatim` is a string, show and copy it literally: the exact text a tool supplied, such as an email's addresses, links and blank lines.

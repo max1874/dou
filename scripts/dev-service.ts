@@ -62,7 +62,8 @@ const tasks = [
     steps: [{ name: "read", subject: "Decisions.md" }, { name: "edit", subject: "Decisions.md" }],
     changes: ["Decisions.md"], commit: "已提交 4f2a9c1" }),
   task(3, 2 * hour, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我",
-    "明天北京晴，-3 到 6 度，北风二三级，早上出门多穿一件。"),
+    // Ranges in tildes, as the weather job writes them: only `~~` may strike through (five replies lost words to it in December).
+    "明天北京晴，-3~6 度，北风 2~3 级，早上出门多穿一件。"),
   task(6, 30 * 60_000, "app", "每月 5 号提醒我换视频会员", "加好了，下次是 12 月 5 日 08:00，发到飞书。", {
     steps: [{ name: "read", subject: "定时任务.md" }, { name: "edit", subject: "定时任务.md" }], changes: ["定时任务.md"],
     commit: "已提交 a1b2c3d", events: ["已加定时任务 · 每月 5 日 08:00 · 该换视频会员了"], took: 13700 }),

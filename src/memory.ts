@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { when } from "./schedule.ts";
+import { isSilentReply, when } from "./schedule.ts";
 
 // The message a reply quotes: who said it, its words, when, and how many pictures it had (they lead the task's images). `id`
 // is the item of the conversation it is in, which Dou looked it up by; for an answer of Dou's, `to` is what Max had said that
@@ -345,7 +345,7 @@ export class Memory {
   entries(day?: string): ArchiveRow[] {
     if (day && !/^\d{4}-\d\d-\d\d$/u.test(day)) return [];
     return (day ? [day] : this.days().reverse()).flatMap(date => this.#day(date))
-      .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !/^`?NO_ALERT`?\b/u.test(said.reply.trim())));
+      .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !isSilentReply(said.reply)));
   }
 
   // The cursor pins the day file's length, so a message or undo appended between pages cannot shift them.

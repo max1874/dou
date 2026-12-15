@@ -2,6 +2,15 @@ import { createHash } from "node:crypto";
 
 // The scheduled jobs live in this note at the workspace root, one top-level list item per job.
 export const scheduleNote = "定时任务.md";
+// A 做 job with nothing to report answers NO_ALERT, perhaps with a note on the same line ("NO_ALERT（仍是 1.3.1）"), and nothing
+// is sent (the note says so). What it writes on the lines after is meant for Max and goes without the token: on 2026-12-05
+// (#232) "NO_ALERT\n\n顺带一句：原来那个抓取脚本取不到数了…" was silenced whole.
+const silent = /^(`?)NO_ALERT\1(?!\w)[^\n]*/u;
+export const isSilentReply = (text: string) => silent.test(text.trim()) && !text.trim().includes("\n");
+export function scheduledReply(text: string) {
+  const rest = text.trim().replace(silent, "").trim();
+  return silent.test(text.trim()) && rest ? rest : text;
+}
 
 // Times are Beijing time, which has no daylight saving.
 const offset = 8 * 3600_000;

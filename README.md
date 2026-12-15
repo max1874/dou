@@ -43,7 +43,7 @@ To add another Mac, choose **连接已有的 Dou** there. In the primary Mac's D
 
 To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you can import your own Google Desktop app JSON file and authorize the account in your browser. The same mailbox is then available through Dou's other entrances. [Connect your own Gmail account](docs/plugins.md#connect-your-own-gmail-account)
 
-For new-mail reminders, tell Dou in a channel which connected mailbox to watch. Each new message's sender and subject then appear in that channel until you ask Dou to pause. [Channel mail reminders](docs/plugins.md#new-mail-in-a-channel)
+For new-mail reminders, tell Dou which connected mailbox to watch. Each new message's sender and subject then appear in the conversation and on Feishu until you ask Dou to pause. [New mail](docs/plugins.md#new-mail)
 
 ## In a conversation
 

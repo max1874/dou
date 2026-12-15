@@ -179,11 +179,10 @@ export async function serve(location: Location) {
   });
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
     stateDir: location.state,
-    hasTopic: id => store.value.topics.some(topic => topic.id === id),
-    notify: (topic, key, text) => {
+    notify: (key, text) => {
       if (store.value.notices.some(notice => notice.key === key) || store.value.outbox.some(item => item.key === key)) return;
       // No entrance: a plugin is not the schedule, and the apps label the notice by nothing but its text.
-      notify(key, text, "（插件提醒）", null, topic);
+      notify(key, text, "（插件提醒）", null);
       store.save();
       flush();
     },
@@ -329,10 +328,10 @@ export async function serve(location: Location) {
       }).catch(fail).finally(() => flushing.delete(item.key));
     }
   };
-  // A scheduled message, or one a plugin says in a channel, is recorded for sending and kept for the apps' view of the
+  // A scheduled message, or one a plugin says, is recorded for sending and kept for the apps' view of the
   // conversation; a change made to the schedule from an app is only kept.
-  const notify = (key: string, text: string, prompt?: string, entrance?: "app" | null, topic?: string) => {
-    const notice = { key, at: Date.now(), text, ...entrance !== undefined ? { entrance } : {}, ...topic ? { topic } : {} };
+  const notify = (key: string, text: string, prompt?: string, entrance?: "app" | null) => {
+    const notice = { key, at: Date.now(), text, ...entrance !== undefined ? { entrance } : {} };
     if (!entrance && !feishuOff) store.value.outbox.push({ key, text });
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
     agent.recordNotice(notice, prompt);
