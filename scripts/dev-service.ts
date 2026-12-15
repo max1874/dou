@@ -3,8 +3,9 @@
 // Usage: node scripts/dev-service.ts <port> <directory> [host]   (0.0.0.0 lets a phone on the home network reach it)
 // Prints the account file to point an app at (DOU_ACCOUNT_FILE for the macOS app). Messages: anything is looked up and
 // answered with a citation; one containing 记 edits a note; one containing 提醒 adds a scheduled job; one containing 慢 runs
-// 45 s, still in the conversation until another message arrives; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as
-// `lark-cli auth login --device-code` does.
+// 45 s, still in the conversation until another message arrives; one containing 长 streams a long answer fast, as a real
+// model does; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as `lark-cli auth login --device-code`
+// does.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -107,6 +108,10 @@ const queued = { status: "排队中", delivered: false, result: "", sources: [],
 if (process.env.DOU_DEV_QUEUE) tasks.push(
   task(14, 2000, "app", "慢慢想一下", "", queued),
   task(15, 1000, "s-queue", "定时任务到点了（每天 22:00）：慢慢查一下明天北京的天气，一句话告诉我", "", queued));
+// DOU_DEV_MANY=<n>: n more finished exchanges over the past days, for a conversation as long as Max's (60 or so live).
+const answer = (n: number) => `## 第 ${n} 件\n\n` + Array.from({ length: 1 + n % 6 }, (_, line) =>
+  `- **要点 ${line + 1}**：去年 11 月定下的做法是先查 \`Guides/Mac快捷键.md\`，再对一遍 [Decisions](Decisions.md)，金额 1,299.00 元。`).join("\n");
+for (let n = 0; n < Number(process.env.DOU_DEV_MANY ?? 0); n++) tasks.push(task(100 + n, (30 + n * 3) * hour, "app", `第 ${n} 个问题：这件事当时怎么定的？`, answer(n)));
 // DOU_DEV_EMPTY=1: a Dou nobody has spoken to yet.
 if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
@@ -121,7 +126,7 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({
-  version: 1, workspace: real, afterID: 0, nextID: 16, tasks, schedule, outbox: [],
+  version: 1, workspace: real, afterID: 0, nextID: Math.max(16, ...tasks.map(({ id }) => id + 1)), tasks, schedule, outbox: [],
   history: tasks.filter(({ status }) => status !== "排队中").map(({ prompt, result }) => ({ prompt, reply: result, size: Buffer.byteLength(prompt + result) })),
   notices: process.env.DOU_DEV_EMPTY ? [] : [{ key: "o-seed", at: now - 3 * hour, text: "该换视频会员了" },
     { key: "a-seed", at: now - 20 * 60_000, text: "已暂停定时任务 · 每天 23:00 · 该读书了", entrance: "app" }],
@@ -176,6 +181,8 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
   // One containing 想想 looks something up, then thinks for 80 s before it says anything: long, but still in the conversation, and inside the 90 s a
   // request to the stand-in may take.
   if (said.includes("想想")) return step === 0 ? { calls: [call("grep", { phrase: "东京" })] } : { text: [...Array.from({ length: 80 }, () => ""), "带一个转换插头就够：日本是 A 型两脚，电压 100V，手机和电脑的充电器都能直接用。"], pause: 1000 };
+  // One containing 长 streams a long answer the way a real model does: two characters at a time, 40 times a second.
+  if (said.includes("长")) return { text: (answer(5) + "\n\n" + answer(11) + "\n\n" + answer(17)).repeat(2).match(/[\s\S]{1,2}/gu)!, pause: 25 };
   if (said.includes("慢")) return { text: Array.from({ length: 45 }, (_, index) => `第 ${index + 1} 秒。`), pause: 1000 };
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };
