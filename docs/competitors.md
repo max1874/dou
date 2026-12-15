@@ -94,16 +94,16 @@ Products close to Dou, recorded so a later design choice can be checked against 
 
 | Product | What it is, and the point that matters for Dou |
 | --- | --- |
-| [ChatGPT dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) | One assistant across ChatGPT and Messages with its own cloud computer; a send needs approval per message. |
+| [ChatGPT dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) | One dot per person across ChatGPT, Slack, Messages and its own mailbox, with its own cloud computer; one main conversation with a thread per task; below. |
 | [Perplexity Personal Computer](https://www.perplexity.ai/en-GB/hub/academy/personal-computer-for-mac) | An always-on Mac with authorized folders, approved from an iPhone; Brain links each memory to its source; mail automations post to Slack. |
 | [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory) | The agent Dou replaces for Max: its own memory beside the notes, session search, cron with a two-minute grace, optional file checkpoints. |
 | [Linger](https://github.com/simplexai-labs/linger) | SimplexAI's resident desktop agent, below. |
 | [Cindy](https://github.com/makecindy/cindy) | XD Inc.'s local-first agent, below. |
-| [Meta Muse](https://www.meta.com/en-gb/help/superintelligence/1149305437517250/), [Hark](https://hark.com/using-hark) | Hosted agents with their own email address or cloud computer; Muse revises a draft by deny-and-describe. |
+| [Meta Muse](https://www.meta.com/en-gb/help/superintelligence/1149305437517250/), [Hark](https://hark.com/using-hark) | Hosted agents with their own email address or cloud computer; Muse revises a draft by deny-and-describe; Muse below. |
 | [Claude with Cowork](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile) | Cloud sessions on every device; local folders only while the desktop app runs; cites past chats. |
 | [Google Gemini](https://blog.google/innovation-and-ai/products/gemini-app/personal-intelligence/), [Gemini Notebook](https://support.google.com/gemininotebook/answer/16215270?hl=en) | Personal Intelligence and Tasks with Gmail monitors; a notebook whose Drive sources refresh. |
 | [Microsoft Copilot / Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork) | Tasks synced across devices; send approval per message, recipient or domain. |
-| [Manus](https://www.manus.im/features/automations) | Automations on mail events; an editable Gmail card with send, draft-only or cancel. |
+| [Manus](https://www.manus.im/features/automations), [Cue](https://manus.im/blog/introducing-manus-2-0) | Automations on mail events; an editable Gmail card with send, draft-only or cancel. Cue (Manus 2.0, 2026-09-28) is a team of agents, below. Manus is independent: Beijing blocked Meta's purchase, and it has run on its own since 2026-09-01. |
 | [Lindy](https://www.lindy.ai/docs/teammate/routines), [Poke](https://poke.com/docs) | Messaging-first assistants; Lindy versions its memory files, Poke keeps a dated journal. Poke (March 2026) started the texting-assistant wave; Cognition bought its maker in July. |
 | [Instinct](https://theagentlog.com/updates/2026-12-10-instinct-app-whatsapp-exit/) | Invite-only assistant reached by text (iMessage, RCS, Signal, Telegram) that books and buys for its user; its own app from 2026-12-10, when Meta closed WhatsApp to outside assistants from 12-14 outside Europe, Brazil and Turkey. |
 | [Tomo](https://www.tomo.ai/blog/tomo-acquires-fae), [Town, Tab, Wajo, Folk, Caddy, Martin, Iris, Underdog](https://techcrunch.com/2026/11/21/all-the-ai-agents-that-can-live-in-your-text-messages/) | Text-message assistants: Tomo joins group chats, Town handles work mail, calendar and Slack, Wajo's Fo has its own email, phone number and card, Folk its own cloud computer, Iris runs on Hermes; Underdog is a desktop app with an on-device model. |
@@ -142,6 +142,29 @@ Recorded 2026-11-20 from an article Max shared. "Your personal agent, on your ow
 - Its memory is extracted for you: a nightly wiki from mail, chats and meetings, and a pass that rewrites its own rules. Dou's memory is `~/AI`, notes Max keeps in Git, quoted by line. That is the arrangement Max left Hermes over.
 - It watches mail, calendar and Slack and operates the user's apps and browser. Possible directions for Dou: calendar watches, and a nightly pass proposing settled-but-unwritten facts for the notes ([super-agent](super-agent.md)).
 - Gmail (read 2026-11-29): through Composio's hosted sign-in; mail passes Composio's servers.
+
+### Muse, dot and Cue
+
+Compared 2026-12-14 from their own pages (Max: "来看看 muse dot 和 cue"); none was used. Cue's site `cue.im` did not open, so its memory and initiative are unknown.
+
+| | Meta Muse | ChatGPT dot | Manus Cue |
+| --- | --- | --- | --- |
+| How many per person | One | One | A team of agents dividing work in a group chat |
+| Where you talk to it | Muse app, web, WhatsApp; glasses announced | ChatGPT apps, Slack, iMessage/RCS (Pro in the US, Canada, Mexico, beta), its own mailbox; you can call it, it cannot call you | Its own app (web, desktop, phone); it answers calls for you and leaves a summary |
+| Conversation | Not documented | One main conversation, a thread per task; a task does not see the whole conversation | The agents' group chat; you set direction and decide |
+| Memory | Remembers details mentioned once; "forget it" forgets | ChatGPT's memory plus what it learns and reads from connected apps; single memories cannot be seen, edited or deleted | Not documented |
+| Initiative | Suggests, and comes back on a change or for approval | Background read-only research, scheduled reminders, mails you | Not documented |
+| Background work | A dedicated cloud computer per person (Muse Secure VM) that keeps going with the app closed, with a full record of what it did and plans | Its own cloud computer; a stuck task waits for you; its browser can be watched and taken over | A computer per agent |
+| Its own identity | A Muse email address; pays with Stripe Link single-use cards | Its own `@dotmail.com` address, fixed once set | Its own email, phone number and wallet per agent |
+| Outside actions | A separate agent, Sentinel, gates the network; asks before sending or paying | Three tiers: the most sensitive (passwords, transfers) only by you, deletions asked each time, recurring messages pre-approved; one approved send is not a standing one; user rules | Pays within a budget you set |
+| Price and reach | Mostly free plus a subscription; US 2026-09-08, Singapore 10-27, EU 12-07 | In Plus and Pro, EU, UK and Switzerland included; business plans billed from 2027-01-14 | Invite code, free; iOS in review |
+
+For Dou (discussion, nothing decided):
+
+- Muse and dot have reached Dou's direction: one agent per person, running in the cloud, working with the app closed, keeping a record of what it did. dot's main conversation with a thread per task is Dou's conversation with task threads (Max, 2026-12-14: "这个观点和我们的还挺像的").
+- Memory is the widest difference: dot's cannot be seen or edited, Muse's only told to forget. Dou's is `~/AI`, quoted by line, corrected by a commit and undone by Git, which is why Max left Hermes.
+- An identity of its own (an address, a number, a card) is what Dou lacks; Dou sends only as Max's Gmail, each message approved.
+- Cue's team of agents in a group chat is the shape Dou rules out: one person, one Dou.
 
 ## References that are not competitors
 
