@@ -171,7 +171,7 @@ Recorded 2026-12-15 from Google's [post](https://blog.google/innovation-and-ai/p
 - Initiative: a morning rundown (weather, Gmail and Calendar clashes, priorities), background checks during the day (flight delays, an unpaid invoice, a double booking), up to five commitments followed to the end; muted in plain words ("Don't send me updates about package deliveries"); arrives in the thread or by text, never both.
 - Acting: Gmail, Calendar and Drive without setup; web work in Google Cloud VMs whose browser can be watched and taken over; calls businesses (US, Canada, Australia), pays with Google Pay (US). Each send, calendar change or site action asks Don't allow, Allow once or Always allow.
 - Memory: "remembers where you left off" when Memory is on; what it keeps, whether it can be seen or edited, and any citation in answers are not documented.
-- For Dou: the third large company, after Muse and dot, to settle on one ongoing conversation with tasks inside it and an assistant that speaks first. Its "Always allow" for sends is the standing permission Dou refuses, and nothing it remembers is shown as a source.
+- For Dou: the third large company, after Muse and dot, to settle on one ongoing conversation with tasks inside it and an assistant that speaks first. Its "Always allow" for sends is a standing permission Dou does not have yet (Max, 2026-12-15: "也可以加"), and nothing it remembers is shown as a source.
 
 ### Muse, dot and Cue
 
