@@ -5,7 +5,8 @@
 // answered with a citation; one containing 记 edits a note; one containing 提醒 adds a scheduled job; one containing 慢 runs
 // 45 s, still in the conversation until another message arrives; one containing 长 streams a long answer fast, as a real
 // model does; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as `lark-cli auth login --device-code`
-// does.
+// does. DOU_DEV_CORE=<an app's Contents/Resources/DouCore/src/client.js> serves that packaged Core instead of this
+// repository's, run by this same Node (the app's own is Contents/Helpers/dou-node).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -80,6 +81,16 @@ const tasks = [
     steps: [{ name: "搜索", subject: "GTA 6 Metacritic score" }, { name: "打开", subject: "https://www.metacritic.com/game/grand-theft-auto-vi/" }],
     links: [{ url: "https://www.metacritic.com/game/grand-theft-auto-vi/", title: "Grand Theft Auto VI Reviews - Metacritic" },
       { url: "https://www.aa.com.tr/en/life/gta-vi", title: "GTA VI ties Metacritic record" }] }),
+  task(9, 2 * 60_000, "app", "20:00 我还在公司呢\n周一到周五 9-21 是我的上班时间",
+    "GT赛车7 那条提醒已改到每天 21:30 发（今晚第一次）；12-21 那条医院提醒原来也是 20:00，一并挪到了 21:30。你的上班时间（周一到周五 9–21）我也记下了，以后提醒不再排在傍晚这个时段。", {
+    steps: [{ name: "read", subject: "定时任务.md" }, { name: "edit", subject: "定时任务.md" }],
+    changes: ["定时任务.md", "Guides/个人常查资料.md"],
+    commit: "+4 −3 行 · 已提交 5fc41f0 · 已推送",
+    revision: "5fc41f0000000000000000000000000000000000",
+    events: [
+      "已改定时任务 · 2026-12-21 20:00 → 2026-12-21 21:30 · 🏥 明天要去医院，别忘了。",
+      "已改定时任务 · 2026-12-16 起每天 20:00 → 2026-12-16 起每天 21:30 · 🎮 小黑盒 GT赛车7 登陆有礼还没弄：点击就送、不用跑比赛（第一阶段到 12-26，第二阶段 12-26 至 1-05）。https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?h_camp=link&h_session_id=QR1jkMlx",
+    ] }),
 ];
 // DOU_DEV_THREAD=1: two tasks that went to the background and asked Max something, one answered in the conversation and done,
 // one waiting on him; and one that went there and finished with nothing said in its thread.
@@ -221,7 +232,7 @@ const model = createServer(async (request, response) => {
 await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
 const modelPort = (model.address() as { port: number }).port;
 
-const service = spawn(process.execPath, [join(repo, "src/client.ts"), "--serve", "--workspace", workspace], {
+const service = spawn(process.execPath, [process.env.DOU_DEV_CORE ?? join(repo, "src/client.ts"), "--serve", "--workspace", workspace], {
   stdio: ["pipe", "inherit", "inherit"],
   env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base,
     DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `${host}:${port}`,

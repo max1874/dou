@@ -64,15 +64,41 @@ function nextRun(job: Job, now: number) {
 }
 
 // What a change to the schedule note did, in the words the conversation shows.
+// Pairs an added and removed job that share the same label (or the same timing when edited in place) into one reschedule
+// event instead of emitting separate add + delete lines.
 function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
-  const describe = (job: Job) => `${job.when} · ${job.name ?? job.text}`;
+  const label = (job: Job) => job.name ?? job.text;
+  const describe = (job: Job) => `${job.when} · ${label(job)}`;
   const old = new Map(before.map(job => [job.key, job]));
   const now = new Map(after.map(job => [job.key, job]));
+  const added = after.filter(job => !old.has(job.key));
+  const removed = before.filter(job => !now.has(job.key));
+  const matchedOld = new Set<string>();
+  const matchedNew = new Set<string>();
+  const edited: string[] = [];
+
+  for (const job of added) {
+    const prev = removed.find(item => !matchedOld.has(item.key) && item.action === job.action && label(item) === label(job));
+    if (!prev) continue;
+    matchedOld.add(prev.key);
+    matchedNew.add(job.key);
+    edited.push(`已改定时任务 · ${prev.when} → ${job.when} · ${label(job)}`);
+  }
+  for (const job of added) {
+    if (matchedNew.has(job.key)) continue;
+    const prev = removed.find(item => !matchedOld.has(item.key) && item.action === job.action && item.when === job.when);
+    if (!prev) continue;
+    matchedOld.add(prev.key);
+    matchedNew.add(job.key);
+    edited.push(`已改定时任务 · ${job.when} · ${label(job)}`);
+  }
+
   return [
-    ...after.filter(job => !old.has(job.key)).map(job => "已加定时任务 · " + describe(job)),
+    ...edited,
+    ...added.filter(job => !matchedNew.has(job.key)).map(job => "已加定时任务 · " + describe(job)),
     ...after.filter(job => old.has(job.key) && old.get(job.key)!.paused !== job.paused)
       .map(job => (job.paused ? "已暂停定时任务 · " : "已恢复定时任务 · ") + describe(job)),
-    ...before.filter(job => !now.has(job.key)).map(job => "已删定时任务 · " + describe(job)),
+    ...removed.filter(job => !matchedOld.has(job.key)).map(job => "已删定时任务 · " + describe(job)),
   ];
 }
 

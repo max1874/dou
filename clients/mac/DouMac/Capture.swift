@@ -203,8 +203,9 @@ private struct CaptureModifier: ViewModifier {
         guard Capture.mode != "stay" else { return }
         window.alphaValue = 1
         window.attachedSheet?.alphaValue = 1
-        try? await Task.sleep(for: .milliseconds(100))
-        if let path = environment["DOU_CAPTURE_CONTENT"], let view = (window.attachedSheet ?? window).contentView {
+        for child in window.childWindows ?? [] { child.alphaValue = 1 }
+        try? await Task.sleep(for: .milliseconds(150))
+        if let path = environment["DOU_CAPTURE_CONTENT"], let view = (window.attachedSheet ?? window.childWindows?.last ?? window).contentView {
             view.displayIfNeeded()
             if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: bitmap)

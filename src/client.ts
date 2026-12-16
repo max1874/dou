@@ -59,6 +59,14 @@ async function main() {
     return;
   }
   if (!values.serve) throw new Error("usage: client.ts --serve | --prepare-workspace [--workspace DIR]");
+  const stamp = () => {
+    const d = new Date(Date.now() + 8 * 3_600_000);
+    return `[${d.toISOString().slice(0, 19).replace("T", " ")}]`;
+  };
+  for (const method of ["log", "warn", "error"] as const) {
+    const original = console[method].bind(console);
+    console[method] = (...items: unknown[]) => original(stamp(), ...items);
+  }
   const { serve } = await import("./service.ts");
   await serve(await serveLocation(values.workspace ?? "."));
 }

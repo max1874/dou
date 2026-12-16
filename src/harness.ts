@@ -50,6 +50,7 @@ export type HarnessModelEvent = {
   ms: number;
   usage?: Record<string, unknown>;
   content: string;
+  reasoning?: string;
   calls: unknown[];
   links: Link[];
 };

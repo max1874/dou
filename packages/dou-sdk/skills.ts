@@ -91,12 +91,22 @@ export function discoverSkills(roots: readonly string[]): SkillMeta[] {
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function compactSkillSummary(description: string, limit = 84): string {
+  const clean = description.replace(/\s+/gu, " ").trim();
+  if (clean.length <= limit) return clean;
+  // Prefer the first sentence/clause when it fits cleanly inside the compact index budget.
+  const clause = clean.slice(0, limit);
+  const cut = Math.max(clause.lastIndexOf("。"), clause.lastIndexOf(". "), clause.lastIndexOf("；"), clause.lastIndexOf("; "));
+  if (cut >= 24) return clause.slice(0, cut + (clause[cut] === "。" ? 1 : 0)).trim();
+  return clause.trimEnd() + "…";
+}
+
 /** Formats discovered skills as a compact prompt index; full instructions are loaded on demand via the `skill` tool. */
 export function formatSkillsPrompt(skills: readonly SkillMeta[]): string {
   if (!skills.length) return "";
-  const lines = skills.map(s => `- ${s.name}: ${s.description}`);
+  const lines = skills.map(s => `- ${s.name}: ${compactSkillSummary(s.description)}`);
   return [
-    "Available skills (call the `skill` tool with the skill name to load its full instructions before using it):",
+    "Available skills (call `skill` with the name to load full instructions when needed):",
     ...lines,
   ].join("\n");
 }

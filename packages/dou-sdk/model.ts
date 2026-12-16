@@ -44,15 +44,18 @@ const searchStep = ({ type, queries, url, pattern }: Action): Step | undefined =
   : undefined;
 
 export class Model {
+  readonly #baseUrl: string;
   readonly #endpoint: string;
   readonly #name: string;
   readonly #key: string;
   readonly #deepseek: boolean;
-  // The provider's own web search exists only on deepseek-flash: deepseek-v4-pro refuses every request that carries it (2026-11-26).
-  readonly #searches: boolean;
 
   // The model's name as the provider knows it, e.g. deepseek-flash.
   get name() { return this.#name; }
+  // DeepSeek's standalone Search & Fetch APIs (/v1/tools/search, /v1/tools/fetch) keep tool execution inside dou-sdk's
+  // own loop instead of handing control to the chatbot server tool `deepseek_web_search` (which hijacked step 1 and
+  // dropped workspace tools on 4/4 turns on 2026-12-16; DeepSeek's Web Tools docs explicitly reserve it for chatbots).
+  get webToolsEnabled() { return this.#deepseek && Boolean(this.#key); }
 
   constructor(base = "", name = "", key = "") {
     let url: URL;
@@ -72,10 +75,10 @@ export class Model {
     }
     this.#deepseek = host === "api.deepseek.com";
     this.#name = name || (this.#deepseek ? "deepseek-flash" : "");
-    this.#searches = this.#deepseek && this.#name === "deepseek-flash";
     if (!this.#name) throw new Error("set DOU_MODEL for your model endpoint");
     if (!key && !local) throw new Error("set DOU_API_KEY or select a local model endpoint");
-    this.#endpoint = url.href.replace(/\/+$/u, "") + "/chat/completions";
+    this.#baseUrl = url.href.replace(/\/+$/u, "");
+    this.#endpoint = this.#baseUrl + "/chat/completions";
     this.#key = key;
   }
 
@@ -124,14 +127,79 @@ export class Model {
     }
   }
 
-  // On DeepSeek the model also searches the web and opens pages itself, within the same request; it allows that next to the
-  // program's tools only with thinking on (checked live, 2026-11-19). `searched` reports each of those steps.
+  async #toolRequest(signal: AbortSignal, path: string, payload: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+    let attempts = 0;
+    for (;;) {
+      const request = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+      const response = await fetch(`${this.#baseUrl}${path}`, {
+        method: "POST",
+        signal: request,
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + this.#key,
+        },
+        body: JSON.stringify(payload),
+      });
+      if ([408, 429].includes(response.status) || response.status >= 500) {
+        await response.body?.cancel();
+        if (attempts >= retryDelays.length) throw new Error(`web tool failed (${response.status})`);
+        await pause(retryDelays[attempts++]!, signal);
+        continue;
+      }
+      const text = await response.text().catch(() => "");
+      let json: Record<string, unknown> = {};
+      try { json = JSON.parse(text) as Record<string, unknown>; } catch {}
+      if (response.status !== 200) {
+        const msg = (json.error as { message?: string } | undefined)?.message || text.slice(0, 200) || `HTTP ${response.status}`;
+        throw new Error(`web tool error (${response.status}): ${msg}`);
+      }
+      return json;
+    }
+  }
+
+  /** DeepSeek Search API (`POST /v1/tools/search`): returns compact, context-bounded search results. */
+  async search(signal: AbortSignal, query: string, count = 5, oriQuestion?: string): Promise<{
+    results: { title: string; url: string; site_name?: string; date?: string; summary: string }[];
+  }> {
+    const clamped = Math.min(Math.max(Math.trunc(count) || 5, 1), 10);
+    const body: Record<string, unknown> = { query, count: clamped, need_content: false };
+    if (oriQuestion?.trim()) body.ori_question = oriQuestion.trim().slice(0, 128);
+    const data = await this.#toolRequest(signal, "/v1/tools/search", body, 20_000);
+    const raw = Array.isArray(data.results) ? data.results as Record<string, unknown>[] : [];
+    const results = raw.slice(0, clamped).map(item => {
+      const summary = String(item.summary || item.snippet || "").trim();
+      return {
+        title: String(item.title || ""),
+        url: String(item.url || ""),
+        ...(typeof item.site_name === "string" && item.site_name ? { site_name: item.site_name } : {}),
+        ...(typeof item.date === "string" && item.date ? { date: item.date.slice(0, 10) } : {}),
+        summary: summary.length > 480 ? summary.slice(0, 480) + "…" : summary,
+      };
+    }).filter(item => item.url);
+    return { results };
+  }
+
+  /** DeepSeek Fetch API (`POST /v1/tools/fetch`): fetches one URL as bounded Markdown text. */
+  async fetchPage(signal: AbortSignal, url: string): Promise<{ title: string; url: string; content: string; truncated?: boolean }> {
+    const data = await this.#toolRequest(signal, "/v1/tools/fetch", { url }, 30_000);
+    const title = typeof data.title === "string" ? data.title.trim() : "";
+    const full = typeof data.content === "string" ? data.content.trim() : "";
+    const cap = 12_000;
+    const truncated = full.length > cap;
+    return {
+      title,
+      url,
+      content: truncated ? full.slice(0, cap) + `\n…（网页正文过长，已截断 ${full.length - cap} 字）` : full,
+      ...(truncated ? { truncated: true } : {}),
+    };
+  }
+
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200,
     searched: (step: Step) => void = () => {}, waiting: (reason?: string) => void = () => {}) {
-    // A deep search can take a few minutes inside one request; the limit runs from each try, not across a wait for the network.
-    const { response, request } = await this.#send(signal, this.#deepseek ? 300_000 : 90_000, JSON.stringify({
+    const { response, request } = await this.#send(signal, this.#deepseek ? 180_000 : 90_000, JSON.stringify({
       model: this.#name, messages, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
-      tools: this.#searches ? [...tools, { type: "deepseek_web_search" }] : tools,
+      tools,
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }), waiting);
     if (response.status !== 200 || !response.body) {
@@ -186,7 +254,7 @@ export class Model {
       }
       for (const delta of choice.delta?.tool_calls ?? []) {
         const index = delta.index;
-        if (!Number.isInteger(index) || index < 0 || index >= 8) throw failed(garbled, `invalid tool call index ${index}`);
+        if (!Number.isInteger(index) || index < 0 || index >= 64) throw failed(garbled, `invalid tool call index ${index}`);
         while (calls.length <= index) calls.push({ id: "", type: "function", function: { name: "", arguments: "" } });
         const call = calls[index]!;
         call.id = delta.id || call.id;

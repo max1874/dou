@@ -2,11 +2,32 @@ import { classifyCommand, execToolDefinition, runExec, splitShellSegments } from
 import { executeFsTool, fsToolDefinitions, isFsTool } from "./fs.ts";
 import type { Model } from "./model.ts";
 import { formatSkillsPrompt, loadSkillFile, skillToolDefinition } from "./skills.ts";
-import { errorMessage, Failure } from "./types.ts";
+import { errorMessage, Failure, tool } from "./types.ts";
 import type { ExecMode, Link, Message, SdkCallbacks, SdkRequest, SdkResult, SkillMeta, Tool } from "./types.ts";
 
 const defaultMaxTokens = 16_384;
 const maxToolOutputChars = 48_000;
+const maxTraceReasoningChars = 12_000;
+
+const webSearchToolDefinition: Tool = tool(
+  "web_search",
+  "Search the live web for public, changing information (news, versions, prices, docs, events). Supports site:, after:, before:, lang: operators. Never use this for the user's personal notes, schedules, or past conversations — use grep/read or dou-tool recall instead.",
+  ["query"],
+  {
+    query: { type: "string", description: "Search query (supports site:, after:YYYY-MM-DD, lang:zh,en)" },
+    count: { type: "integer", minimum: 1, maximum: 10, description: "Number of results (default 5)" },
+    ori_question: { type: "string", description: "Optional short original question for better relevance" },
+  },
+);
+
+const webFetchToolDefinition: Tool = tool(
+  "web_fetch",
+  "Fetch a specific public HTTP/HTTPS web page and return its readable Markdown content (bounded to 12,000 chars).",
+  ["url"],
+  {
+    url: { type: "string", description: "HTTP or HTTPS URL to fetch" },
+  },
+);
 
 export type LoopConfig = {
   execMode?: ExecMode;
@@ -66,8 +87,11 @@ export async function runLoop(
   const protectedFiles = new Set((config.protectedFiles ?? []).map(name => name.toLowerCase()));
   const readPaths = new Set<string>();
 
+  const webEnabled = model.webToolsEnabled;
+
   const tools: Tool[] = [
     ...fsToolDefinitions,
+    ...(webEnabled ? [webSearchToolDefinition, webFetchToolDefinition] : []),
     ...(skillsEnabled ? [skillToolDefinition] : []),
     ...(execEnabled ? [execToolDefinition] : []),
   ];
@@ -169,6 +193,52 @@ export async function runLoop(
   };
 
   const collectedLinks: Link[] = [];
+  const recordLink = (link: Link) => {
+    if (!/^https?:\/\//u.test(link.url) || !URL.canParse(link.url)) return;
+    if (!collectedLinks.some(({ url }) => url === link.url)) {
+      collectedLinks.push(link);
+      callbacks.onLink?.(link);
+    }
+  };
+
+  const runWebSearch = async (rawArgs: string) => {
+    const started = performance.now();
+    const args = parseJson(rawArgs);
+    const query = typeof args.query === "string" ? args.query.trim() : "";
+    const count = typeof args.count === "number" ? args.count : 5;
+    const oriQuestion = typeof args.ori_question === "string" ? args.ori_question : undefined;
+    if (!query) return { output: "query is required", failed: true, ms: 0 };
+    callbacks.onStep?.({ name: "搜索", subject: query });
+    try {
+      const value = await model.search(signal, query, count, oriQuestion);
+      for (const item of value.results.slice(0, 3)) {
+        recordLink({ url: item.url, title: item.title || item.url });
+      }
+      return { output: JSON.stringify(value), ms: Math.round(performance.now() - started) };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { output: errorMessage(error), failed: true, ms: Math.round(performance.now() - started) };
+    }
+  };
+
+  const runWebFetch = async (rawArgs: string) => {
+    const started = performance.now();
+    const args = parseJson(rawArgs);
+    const url = typeof args.url === "string" ? args.url.trim() : "";
+    if (!/^https?:\/\//iu.test(url) || !URL.canParse(url)) {
+      return { output: "url must be a valid HTTP or HTTPS URL", failed: true, ms: 0 };
+    }
+    callbacks.onStep?.({ name: "打开", subject: url });
+    try {
+      const value = await model.fetchPage(signal, url);
+      recordLink({ url: value.url, title: value.title || value.url });
+      return { output: JSON.stringify(value), ms: Math.round(performance.now() - started) };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { output: errorMessage(error), failed: true, ms: Math.round(performance.now() - started) };
+    }
+  };
+
   // No step cap (Max, 2026-11-25: "先不要设置上限"); the caller's signal bounds a task.
   for (let step = 1; ; step++) {
     signal.throwIfAborted();
@@ -184,15 +254,13 @@ export async function runLoop(
       search => callbacks.onStep?.(search),
       reason => callbacks.onWaiting?.(reason),
     );
-    callbacks.onModel?.({ step, ms: Math.round(performance.now() - asked), usage, content, calls, links });
+    const tracedReasoning = reasoning
+      ? (reasoning.length > maxTraceReasoningChars ? reasoning.slice(0, maxTraceReasoningChars) + "…" : reasoning)
+      : undefined;
+    callbacks.onModel?.({ step, ms: Math.round(performance.now() - asked), usage, content, ...(tracedReasoning ? { reasoning: tracedReasoning } : {}), calls, links });
     signal.throwIfAborted();
 
-    for (const link of links) {
-      if (!collectedLinks.some(({ url }) => url === link.url)) {
-        collectedLinks.push(link);
-        callbacks.onLink?.(link);
-      }
-    }
+    for (const link of links) recordLink(link);
 
     // The final answer is the last step's text; intermediate pre-tool text was streamed live.
     if (!calls.length) {
@@ -216,11 +284,15 @@ export async function runLoop(
       const { name, arguments: rawArgs } = call.function;
       const { output, failed, ms } = isFsTool(name)
         ? await runFs(name, rawArgs)
-        : name === "skill" && skillsEnabled
-          ? await runSkill(rawArgs)
-          : name === "exec" && execEnabled
-            ? await runCommand(rawArgs)
-            : { output: `unknown tool: ${name}`, failed: true, ms: 0 };
+        : name === "web_search" && webEnabled
+          ? await runWebSearch(rawArgs)
+          : name === "web_fetch" && webEnabled
+            ? await runWebFetch(rawArgs)
+            : name === "skill" && skillsEnabled
+              ? await runSkill(rawArgs)
+              : name === "exec" && execEnabled
+                ? await runCommand(rawArgs)
+                : { output: `unknown tool: ${name}`, failed: true, ms: 0 };
       const bounded = boundToolOutput(output);
       callbacks.onTool?.({ step, name, arguments: rawArgs, ms, ...(failed ? { error: bounded } : { result: bounded }) });
       messages.push({ role: "tool", tool_call_id: call.id, content: bounded });

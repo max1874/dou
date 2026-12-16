@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 /// What a row of the conversation asks of the app around it: each platform opens a note or a picture in its own way.
@@ -20,12 +21,36 @@ public extension EnvironmentValues {
     @Entry var conversationActions = ConversationActions()
 }
 
-/// A picture of the conversation, decoded once: its thumbnail and the viewer show the same bytes.
+/// A picture of the conversation: the whole of it for the viewer, decoded only when drawn, and its tile decoded at the tile's
+/// size. Drawn from the whole picture, each tile held a full-size bitmap, about 4 MB a photo (2026-12-15).
 public struct ConversationPhoto: Identifiable, @unchecked Sendable {
     public let name: String
     public let data: Data
     public let image: PlatformImage
+    let thumbnail: PlatformImage
     public var id: String { name }
+
+    init?(name: String, data: Data) {
+        guard let image = PlatformImage(data: data), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // Its shorter side fills the tile's height, in pixels of the platform's screens.
+        let pixels = Tokens.thumbnail * Self.scale * max(image.size.width, image.size.height) / max(min(image.size.width, image.size.height), 1)
+        guard let tile = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary) else { return nil }
+        (self.name, self.data, self.image) = (name, data, image)
+        #if os(macOS)
+        thumbnail = NSImage(cgImage: tile, size: .zero)
+        #else
+        thumbnail = UIImage(cgImage: tile)
+        #endif
+    }
+
+    #if os(macOS)
+    private static let scale: CGFloat = 2
+    #else
+    private static let scale: CGFloat = 3
+    #endif
 }
 
 /// One exchange: what Max said in a bubble on the right; what Dou answered as text to read on the left, and under it the
@@ -111,18 +136,122 @@ private struct Said<Content: View>: View {
 struct ScheduleChange: View {
     let line: String
 
-    private static let kinds: [(prefix: String, icon: Icon.Kind)] = [
-        ("已加定时任务 · ", .clock), ("已恢复定时任务 · ", .clock), ("已暂停定时任务 · ", .pause), ("已删定时任务 · ", .close),
+    var body: some View {
+        let parsed = ScheduleReceipt.single(line)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Icon(parsed.icon, size: 11)
+            Text(parsed.summary)
+        }
+        .accessibilityLabel(line)
+    }
+}
+
+/// Structured, noise-free representation of schedule events: pairs legacy add+delete reschedules, strips current-year
+/// prefixes and raw URLs so receipts stay scannable in one glance.
+struct ScheduleReceipt: Identifiable, Hashable {
+    enum Kind: Hashable { case edited, added, paused, resumed, removed, other }
+
+    let id: String
+    let kind: Kind
+    let timing: String
+    let title: String
+    let rawTitle: String
+
+    var icon: Icon.Kind {
+        switch kind {
+        case .edited, .added, .resumed, .other: .clock
+        case .paused: .pause
+        case .removed: .close
+        }
+    }
+
+    var summary: String {
+        switch (timing.isEmpty, title.isEmpty) {
+        case (false, false): "\(timing) · \(title)"
+        case (false, true): timing
+        case (true, false): title
+        case (true, true): ""
+        }
+    }
+
+    private static let prefixes: [(String, Kind)] = [
+        ("已改定时任务 · ", .edited),
+        ("已加定时任务 · ", .added),
+        ("已恢复定时任务 · ", .resumed),
+        ("已暂停定时任务 · ", .paused),
+        ("已删定时任务 · ", .removed),
     ]
 
-    var body: some View {
-        if let kind = Self.kinds.first(where: { line.hasPrefix($0.prefix) }) {
-            Label { Text(line.dropFirst(kind.prefix.count)).strikethrough(kind.icon == .close) } icon: { Icon(kind.icon, size: 11) }
-                .labelStyle(Compact())
-                .accessibilityLabel(line)
-        } else {
-            Text(line)
+    static func single(_ line: String) -> ScheduleReceipt {
+        for (prefix, kind) in prefixes where line.hasPrefix(prefix) {
+            let body = String(line.dropFirst(prefix.count))
+            let parts = body.components(separatedBy: " · ")
+            if parts.count >= 2 {
+                let rawTiming = parts[0]
+                let rawTitle = parts.dropFirst().joined(separator: " · ")
+                return ScheduleReceipt(
+                    id: line,
+                    kind: kind,
+                    timing: compactTiming(rawTiming, prefix: kind == .removed ? "已取消 · " : kind == .paused ? "已暂停 · " : ""),
+                    title: cleanTitle(rawTitle),
+                    rawTitle: rawTitle
+                )
+            }
+            return ScheduleReceipt(id: line, kind: kind, timing: "", title: cleanTitle(body), rawTitle: body)
         }
+        return ScheduleReceipt(id: line, kind: .other, timing: "", title: cleanTitle(line), rawTitle: line)
+    }
+
+    /// Parses and merges schedule events from one task: pairs legacy `已加` + `已删` of the same reminder into one
+    /// reschedule entry (`oldWhen → newWhen`) so old conversation history renders just as cleanly as new turns.
+    static func parse(_ events: [String]) -> [ScheduleReceipt] {
+        let parsed = events.map(single)
+        var used = Set<Int>()
+        var merged: [ScheduleReceipt] = []
+
+        for (i, item) in parsed.enumerated() where item.kind == .added && !used.contains(i) {
+            if let j = parsed.indices.first(where: { !used.contains($0) && parsed[$0].kind == .removed && parsed[$0].rawTitle == item.rawTitle }) {
+                used.insert(i)
+                used.insert(j)
+                let oldTime = parsed[j].timing.replacingOccurrences(of: "已取消 · ", with: "")
+                let combinedTiming = oldTime.isEmpty || oldTime == item.timing ? item.timing : compactTiming("\(oldTime) → \(item.timing)")
+                merged.append(ScheduleReceipt(
+                    id: "\(parsed[j].id)->\(item.id)",
+                    kind: .edited,
+                    timing: combinedTiming,
+                    title: item.title,
+                    rawTitle: item.rawTitle
+                ))
+            }
+        }
+        for (i, item) in parsed.enumerated() where !used.contains(i) {
+            merged.append(item)
+        }
+        return merged
+    }
+
+    private static func compactTiming(_ raw: String, prefix: String = "") -> String {
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date.now)
+        var text = raw.replacingOccurrences(of: "\(year)-", with: "")
+        // Drop redundant "MM-DD 起" when it's today's recurring rule so "12-16 起每天 21:30" reads "每天 21:30".
+        text = text.replacingOccurrences(of: #"\b\d{2}-\d{2}\s*起(?=(?:每|周))"#, with: "", options: .regularExpression)
+        // Compress "12-21 20:00 → 12-21 21:30" to "12-21 20:00 → 21:30" and "每天 20:00 → 每天 21:30" to "每天 20:00 → 21:30".
+        let arrow = text.components(separatedBy: " → ")
+        if arrow.count == 2 {
+            let lhs = arrow[0].split(separator: " ")
+            let rhs = arrow[1].split(separator: " ")
+            if lhs.count >= 2 && rhs.count >= 2 && lhs.dropLast() == rhs.dropLast() {
+                text = "\(arrow[0]) → \(rhs.last!)"
+            }
+        }
+        return prefix + text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func cleanTitle(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        text = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "。.,;；")))
+        return text.isEmpty ? raw : text
     }
 }
 
@@ -258,8 +387,9 @@ private struct Thumbnail: View {
         // then, or over a connection that dropped, stayed 图片不可用 for good (2026-12-11).
         .task(id: conversation.connection == .online ? name : nil) {
             guard photo == nil, conversation.connection == .online else { return }
-            if let data = await conversation.imageData(name), let image = PlatformImage(data: data) {
-                photo = ConversationPhoto(name: name, data: data, image: image)
+            if let data = await conversation.imageData(name),
+               let decoded = await Task.detached(operation: { ConversationPhoto(name: name, data: data) }).value {
+                photo = decoded
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["DOU_SHOW"] == "photo", let photo { actions.viewPhoto(photo) }
                 #endif
@@ -277,8 +407,8 @@ struct PhotoTile: View {
 
     var body: some View {
         let height = Tokens.thumbnail
-        let size = photo.image.size
-        Image(platformImage: photo.image)
+        let size = photo.thumbnail.size
+        Image(platformImage: photo.thumbnail)
             .resizable()
             .scaledToFill()
             .frame(width: size.height > 0 ? min(height * 1.5, max(height * 0.56, height * size.width / size.height)) : height * 0.75, height: height)
@@ -300,12 +430,15 @@ struct Answer: View {
             content
             if !item.citations.isEmpty { Quotes(citations: item.citations) }
             if item.status != .running, !item.events.isEmpty || !item.changes.isEmpty || !item.links.isEmpty {
-                // One run of quiet lines, so 撤销 follows what it undoes instead of standing on a line of its own.
-                Flow(spacing: 16, rowSpacing: 6) {
-                    // What a change to the schedule did: nothing else confirms a schedule was read right.
-                    ForEach(item.events, id: \.self) { ScheduleChange(line: $0).lineLimit(2) }
-                    Changes(item: item)
-                    if !item.links.isEmpty { WebSources(links: item.links) }
+                // Restrained single-line pills (after Dot / Cue / Muse): keep the chat stream clean, open full details
+                // and scoped undo in a popover / sheet.
+                Flow(spacing: 8, rowSpacing: 6) {
+                    if !item.events.isEmpty || !item.changes.isEmpty {
+                        ReceiptPill(item: item)
+                    }
+                    if !item.links.isEmpty {
+                        WebSources(links: item.links)
+                    }
                 }
                 .text(.footnote)
                 .foregroundStyle(.secondary)
@@ -468,40 +601,195 @@ struct Quiet: ButtonStyle {
     }
 }
 
-/// The notes Dou changed, each opening the note, and 撤销 while the change can still be undone.
-private struct Changes: View {
+/// Translucent single-line capsule under a reply (after Dot's `Source >` and Cue's `Memory updated >`).
+private struct QuietPill: ButtonStyle {
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(hovered && enabled ? .primary : .secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Tokens.bubble.opacity(hovered || configuration.isPressed ? 0.95 : 0.62), in: .capsule)
+            .opacity(configuration.isPressed || !enabled ? 0.65 : 1)
+            .contentShape(.capsule)
+            .onHover { hovered = $0 }
+            .motion(.press, value: hovered)
+    }
+}
+
+/// One quiet capsule summarizing everything a turn changed (merged reminders + edited notes), opening a clean popover
+/// (macOS) or sheet (iOS) with individual links and a clearly scoped undo for the whole commit.
+private struct ReceiptPill: View {
+    @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
     let item: Item
+    @State private var isPresented = false
     @State private var confirmsUndo = false
     @State private var undoing = false
+    @State private var sheetHeight: CGFloat = 0
 
-    // The agent words an undone change's commit "已撤销，提交 …".
     private var undone: Bool { item.commit.hasPrefix("已撤销") }
+    private var scheduleItems: [ScheduleReceipt] { ScheduleReceipt.parse(item.events) }
+    private var notes: [String] { item.listedChanges }
+
+    private var icon: Icon.Kind {
+        if undone { return .undo }
+        if !scheduleItems.isEmpty { return .clock }
+        return .pencil
+    }
+
+    private var summaryText: String {
+        if undone { return "已撤销" }
+        var parts: [String] = []
+        if !scheduleItems.isEmpty {
+            parts.append("\(scheduleItems.count) 条提醒")
+        }
+        if let first = notes.first {
+            parts.append(notes.count == 1 ? first.noteName : "\(first.noteName) 等 \(notes.count) 篇")
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
-        ForEach(item.listedChanges, id: \.self) { path in
-            Button { actions.open(.note(NoteReference(path: path))) } label: {
-                Label(path.noteName, icon: undone ? .undo : .pencil)
-                    .accessibilityLabel(undone ? "已撤销对 \(path.noteName) 的改动" : "改了 \(path.noteName)")
+        Button { isPresented = true } label: {
+            HStack(spacing: 5) {
+                Icon(icon, size: 11)
+                Text(summaryText).lineLimit(1)
+                Icon(.forward, size: 9).foregroundStyle(.tertiary)
             }
-            .buttonStyle(Quiet())
-            .help(item.commit.isEmpty ? path : "\(path)\n\(item.commit)")
         }
-        if item.undoable && !undone {
-            Button("撤销") { confirmsUndo = true }
-                .buttonStyle(Quiet())
-                .disabled(undoing)
-                .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
-                    Button("撤销", role: .destructive) {
-                        undoing = true
-                        Task {
-                            await actions.undo(item)
-                            undoing = false
+        .buttonStyle(QuietPill())
+        .accessibilityLabel(summaryText)
+        .popover(isPresented: $isPresented) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !scheduleItems.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(scheduleItems) { entry in
+                                Button {
+                                    isPresented = false
+                                    if let job = matchingJob(for: entry) {
+                                        actions.open(.job(job.id))
+                                    } else {
+                                        actions.open(.schedule)
+                                    }
+                                } label: {
+                                    HStack(alignment: .center, spacing: 8) {
+                                        HStack(alignment: .top, spacing: 9) {
+                                            Icon(entry.icon, size: 13)
+                                                .foregroundStyle(entry.kind == .removed ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.secondary))
+                                                .padding(.top, 2)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                if !entry.timing.isEmpty {
+                                                    Text(entry.timing)
+                                                        .text(.caption, weight: .medium)
+                                                        .foregroundStyle(.secondary)
+                                                        .monospacedDigit()
+                                                }
+                                                if !entry.title.isEmpty {
+                                                    Text(entry.title)
+                                                        .text(.footnote)
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(3)
+                                                        .multilineTextAlignment(.leading)
+                                                }
+                                            }
+                                        }
+                                        Spacer(minLength: 4)
+                                        Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                } message: {
-                    Text("\(item.changes.map(\.noteName).joined(separator: "、")) 会回到 Dou 改之前的样子。")
+
+                    if !scheduleItems.isEmpty && !notes.isEmpty {
+                        Divider()
+                    }
+
+                    if !notes.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(notes, id: \.self) { path in
+                                Button {
+                                    isPresented = false
+                                    actions.open(.note(NoteReference(path: path)))
+                                } label: {
+                                    HStack(spacing: 9) {
+                                        Icon(undone ? .undo : .pencil, size: 13).foregroundStyle(.secondary)
+                                        Text(path.noteName).text(.footnote, weight: .medium).foregroundStyle(.primary).lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if item.undoable && !undone {
+                        Divider()
+                        Button { confirmsUndo = true } label: {
+                            HStack(spacing: 8) {
+                                Icon(.undo, size: 13)
+                                Text("撤销这次改动").text(.footnote, weight: .medium)
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(Tokens.danger)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(undoing)
+                    } else if undone {
+                        Divider()
+                        HStack(spacing: 6) {
+                            Icon(.undo, size: 12)
+                            Text(item.commit.isEmpty ? "已撤销" : item.commit).text(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                    }
                 }
+                #if os(iOS)
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+                .padding(.bottom, 20)
+                #else
+                .padding(14)
+                #endif
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { sheetHeight = $0 }
+            }
+            #if os(macOS)
+            .frame(width: 320)
+            .frame(maxHeight: 380)
+            #else
+            .presentationCompactAdaptation(.sheet)
+            .presentationDetents(sheetHeight > 0 ? [.height(min(max(sheetHeight + 12, 160), 460)), .large] : [.medium])
+            .presentationDragIndicator(.visible)
+            #endif
+            .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
+                Button("撤销", role: .destructive) {
+                    undoing = true
+                    Task {
+                        await actions.undo(item)
+                        undoing = false
+                        isPresented = false
+                    }
+                }
+            } message: {
+                Text("\(item.changes.map(\.noteName).joined(separator: "、")) 会回到 Dou 改之前的样子。")
+            }
+        }
+    }
+
+    private func matchingJob(for entry: ScheduleReceipt) -> Schedule.Job? {
+        guard let jobs = conversation.schedule?.jobs else { return nil }
+        return jobs.first { job in
+            let label = job.name ?? job.text
+            return label == entry.rawTitle || job.text == entry.rawTitle || (!entry.title.isEmpty && label.contains(entry.title))
         }
     }
 }
@@ -509,14 +797,19 @@ private struct Changes: View {
 private struct WebSources: View {
     let links: [WebLink]
     @State private var isPresented = false
+    @State private var sheetHeight: CGFloat = 0
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         let first = links[0].site
         Button { isPresented = true } label: {
-            Label(links.count == 1 ? first : "\(first) +\(links.count - 1)", icon: .globe)
+            HStack(spacing: 5) {
+                Icon(.globe, size: 11)
+                Text(links.count == 1 ? first : "\(first) +\(links.count - 1)").lineLimit(1)
+                Icon(.forward, size: 9).foregroundStyle(.tertiary)
+            }
         }
-        .buttonStyle(Quiet())
+        .buttonStyle(QuietPill())
         .accessibilityLabel("查看 \(links.count) 个网页来源")
         .popover(isPresented: $isPresented) {
             ScrollView {
@@ -536,10 +829,23 @@ private struct WebSources: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(16)
+                #if os(iOS)
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+                .padding(.bottom, 20)
+                #else
+                .padding(14)
+                #endif
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { sheetHeight = $0 }
             }
-            .frame(idealWidth: 320, maxHeight: 360)
+            #if os(macOS)
+            .frame(width: 320)
+            .frame(maxHeight: 360)
+            #else
             .presentationCompactAdaptation(.sheet)
+            .presentationDetents(sheetHeight > 0 ? [.height(min(max(sheetHeight + 12, 140), 420)), .large] : [.medium])
+            .presentationDragIndicator(.visible)
+            #endif
         }
     }
 }

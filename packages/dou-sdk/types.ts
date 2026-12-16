@@ -107,7 +107,7 @@ export type SdkCallbacks = {
   // The model service cannot be reached and the run waits for it, with the reason in the user's words; no reason once it is back.
   onWaiting?: (reason?: string) => void;
   onLink?: (link: Link) => void;
-  onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; calls: unknown[]; links: Link[] }) => void;
+  onModel?: (event: { step: number; ms: number; usage?: Record<string, unknown>; content: string; reasoning?: string; calls: unknown[]; links: Link[] }) => void;
   onTool?: (event: { step: number; name: string; arguments: string; ms: number; result?: string; error?: string }) => void;
   beforeCommand?: () => Promise<() => Promise<void>>;
   /** Called with a file's new content before it is saved; throwing refuses the write. */
