@@ -23,9 +23,7 @@ public struct Outgoing: Identifiable, Sendable {
 
     init(text: String, attachments: [Attachment], quote: Quote?) {
         words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        photos = attachments.filter(\.isImage).compactMap { attachment in
-            PlatformImage(data: attachment.data).map { ConversationPhoto(name: attachment.id.uuidString, data: attachment.data, image: $0) }
-        }
+        photos = attachments.filter(\.isImage).compactMap { ConversationPhoto(name: $0.id.uuidString, data: $0.data) }
         files = attachments.filter { !$0.isImage }.map { SentFile(name: $0.name, size: $0.data.count) }
         self.quote = quote
     }
