@@ -9,40 +9,59 @@ final class VoiceRecorder {
     enum Mode { case send, edit, cancel }
 
     /// The finger is on the button. Starting is asynchronous, so a press can lift before recording begins.
-    private var held = false
+    private(set) var held = false
+    /// A tap on the mic records with the finger off, until the clip is sent, kept for editing or dropped.
+    private(set) var handsFree = false
     private(set) var recording = false
     private(set) var transcribing = false
     private(set) var elapsed: TimeInterval = 0
     private(set) var mode: Mode = .send
+    /// The loudness of the last moments, 0 to 1, oldest first.
+    private(set) var levels: [CGFloat] = []
     var error: String?
 
     private var recorder: AVAudioRecorder?
     private var fileURL: URL?
     private var startedAt: Date?
+    private var pressedAt: Date?
     private var tick: Task<Void, Never>?
 
     func press() {
-        guard !held, !transcribing else { return }
+        guard !held, !handsFree, !transcribing else { return }
         held = true
+        pressedAt = .now
+        mode = .send
         error = nil
         Task { await start() }
     }
 
-    /// The finger lifted: the clip to send or edit, or nil when there is none.
-    func release() -> (data: Data, mode: Mode)? {
+    /// The finger lifted: the clip to send or edit, or nil when there is none. A lift that `locks` and comes this soon was a
+    /// tap, and recording goes on without the finger.
+    func release(locks: Bool = false) -> (data: Data, mode: Mode)? {
         guard held else { return nil }
         held = false
+        if locks, mode == .send, let pressedAt, Date.now.timeIntervalSince(pressedAt) < 0.3 {
+            handsFree = true
+            return nil
+        }
+        return finish()
+    }
+
+    /// Ends a hands-free recording as `chosen`: the clip to send or edit, or nil.
+    func stop(_ chosen: Mode) -> (data: Data, mode: Mode)? {
+        guard handsFree else { return nil }
+        mode = chosen
         return finish()
     }
 
     private func start() async {
         guard await requestPermission() else {
-            held = false
+            (held, handsFree) = (false, false)
             error = "请在系统设置里允许 Dou 使用麦克风。"
             return
         }
         // Lifted while the permission prompt or the hop to this task was pending, or pressed again meanwhile.
-        guard held, recorder == nil else { return }
+        guard held || handsFree, recorder == nil else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -58,30 +77,35 @@ final class VoiceRecorder {
                 AVLinearPCMIsBigEndianKey: false,
             ]
             let rec = try AVAudioRecorder(url: url, settings: settings)
+            rec.isMeteringEnabled = true
             guard rec.record() else { throw NSError(domain: "DouVoice", code: 1) }
             recorder = rec
             fileURL = url
             startedAt = .now
             elapsed = 0
-            mode = .send
+            levels = []
             recording = true
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             tick?.cancel()
             tick = Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(200))
-                    guard let self, let startedAt = self.startedAt, self.recording else { return }
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard let self, let startedAt = self.startedAt, let recorder = self.recorder else { return }
                     self.elapsed = Date.now.timeIntervalSince(startedAt)
+                    recorder.updateMeters()
+                    // Speech sits roughly between -50 dB (quiet room) and 0 dB.
+                    let level = CGFloat(max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50)))
+                    self.levels = Array((self.levels + [level]).suffix(64))
                 }
             }
         } catch {
-            held = false
+            (held, handsFree) = (false, false)
             self.error = "没能开始录音，请再试一次。"
         }
     }
 
     func update(translation: CGSize) {
-        guard recording else { return }
+        guard held, recording else { return }
         let next: Mode
         if translation.width < -60 {
             next = .cancel
@@ -104,7 +128,9 @@ final class VoiceRecorder {
         recorder?.stop()
         recorder = nil
         recording = false
+        handsFree = false
         startedAt = nil
+        levels = []
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         defer {
             if let fileURL { try? FileManager.default.removeItem(at: fileURL) }

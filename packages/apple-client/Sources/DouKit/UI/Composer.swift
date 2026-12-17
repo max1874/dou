@@ -54,33 +54,32 @@ public struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 #if os(iOS)
                 let talking = voice.recording || voice.transcribing
-                if attaches && !talking { AttachMenu { attachments += $0 } }
+                if voice.handsFree {
+                    RoundButton(icon: .close, label: "不发了", prominent: false) { stopTalking(.cancel) }
+                } else if attaches && !talking {
+                    AttachMenu { attachments += $0 }
+                }
                 // The field stays while Max talks, only hidden: a hold that began on it must outlive the recording it starts.
                 ZStack(alignment: .leading) {
-                    MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: hold) { attachments += $0 }
+                    MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: { hold($0) }) { attachments += $0 }
                         .padding(.vertical, 5)
                         .frame(minHeight: 30)
                         .opacity(talking ? 0 : 1)
+                        .allowsHitTesting(!voice.handsFree)
                     if voice.recording {
-                        HStack(spacing: 8) {
-                            Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
+                        HStack(spacing: 10) {
+                            Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 7, height: 7)
                             Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
-                            Spacer()
-                            Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
-                                .text(.footnote)
-                                .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
-                                .lineLimit(1)
+                            Waveform(levels: voice.levels, color: voice.mode == .cancel ? .secondary : .primary)
+                                .frame(height: 22)
+                                .frame(maxWidth: .infinity)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                         .frame(minHeight: 36)
                     } else if voice.transcribing {
-                        HStack(spacing: 8) {
-                            Typing(dot: 4, relativeTo: .callout)
-                            Text("转写中").text(.footnote).foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 36)
+                        Typing(dot: 4, relativeTo: .callout)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 36)
                     }
                 }
                 #else
@@ -103,7 +102,10 @@ public struct Composer: View {
                     .help("停止 Dou 正在做的事（⌘.）")
                 }
                 #if os(iOS)
-                if current == nil && attaches && !canSend {
+                if voice.handsFree {
+                    RoundButton(icon: .pencil, label: "放进输入框", prominent: false) { stopTalking(.edit) }
+                    RoundButton(icon: .send, label: "发送", prominent: true) { stopTalking(.send) }
+                } else if current == nil && attaches && !canSend {
                     voiceButton
                 } else if current == nil || canSend {
                     RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
@@ -129,6 +131,13 @@ public struct Composer: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 14)
         #else
+        .overlay(alignment: .top) {
+            if voice.held && voice.recording {
+                HoldTargets(mode: voice.mode).offset(y: -66).transition(.opacity)
+            }
+        }
+        .motion(.presence, value: voice.held && voice.recording)
+        .motion(.swap, value: voice.handsFree)
         .frame(maxWidth: Tokens.column)
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
@@ -169,17 +178,22 @@ public struct Composer: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { hold(.moved($0.translation)) }
-                    .onEnded { _ in hold(.lifted) }
+                    .onEnded { _ in hold(.lifted, locks: true) }
             )
     }
 
-    /// A finger held on the mic, or on the field while it has no keyboard: talking until it lifts.
-    private func hold(_ phase: Hold) {
+    /// A finger held on the mic, or on the field while it has no keyboard: talking until it lifts. A tap that `locks` (on
+    /// the mic) goes on recording without the finger.
+    private func hold(_ phase: Hold, locks: Bool = false) {
         switch phase {
         case .moved(let translation) where voice.recording: voice.update(translation: translation)
         case .moved: voice.press()
-        case .lifted: if let captured = voice.release() { talked(captured) }
+        case .lifted: if let captured = voice.release(locks: locks) { talked(captured) }
         }
+    }
+
+    private func stopTalking(_ mode: VoiceRecorder.Mode) {
+        if let captured = voice.stop(mode) { talked(captured) }
     }
 
     private func talked(_ captured: (data: Data, mode: VoiceRecorder.Mode)) {
@@ -209,6 +223,53 @@ public struct Composer: View {
     }
     #endif
 }
+
+#if os(iOS)
+/// The last moments' loudness as bars, newest at the trailing end; before there is any, a row of dots.
+private struct Waveform: View {
+    let levels: [CGFloat]
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let (bar, gap): (CGFloat, CGFloat) = (3, 3)
+            let count = Int((size.width + gap) / (bar + gap))
+            let shown = Array(repeating: 0, count: max(0, count - levels.count)) + levels.suffix(count)
+            for (index, level) in shown.enumerated() {
+                let height = max(bar, level * size.height)
+                let rect = CGRect(x: CGFloat(index) * (bar + gap), y: (size.height - height) / 2, width: bar, height: height)
+                context.fill(Path(roundedRect: rect, cornerRadius: bar / 2), with: .color(color))
+            }
+        }
+    }
+}
+
+/// Where a held press can go instead of sending: off to the left drops it, up keeps the words in the field. The one the
+/// finger is headed for grows and fills.
+private struct HoldTargets: View {
+    let mode: VoiceRecorder.Mode
+
+    var body: some View {
+        HStack {
+            target(.close, label: "不发了", active: mode == .cancel, tint: Tokens.danger)
+            Spacer()
+            target(.pencil, label: "放进输入框", active: mode == .edit, tint: .primary)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func target(_ icon: Icon.Kind, label: String, active: Bool, tint: Color) -> some View {
+        Icon(icon, size: 18, filled: active)
+            .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+            .frame(width: 52, height: 52)
+            // Filled, not tinted glass: glass washes a fill and the mark on it out to grey.
+            .background { if active { Circle().fill(tint) } else { Color.clear.glassEffect(.regular, in: .circle) } }
+            .scaleEffect(active ? 1.18 : 1)
+            .accessibilityLabel(label)
+            .motion(.press, value: active)
+    }
+}
+#endif
 
 /// The round buttons' side, the + included, so the field's two ends match.
 #if os(macOS)
