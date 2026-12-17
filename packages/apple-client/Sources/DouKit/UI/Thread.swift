@@ -71,7 +71,12 @@ struct Later: View {
                 .text(.footnote)
                 .foregroundStyle(.secondary)
             }
-            if let entry { ReplyText(entry.text) } else { Answer(item: item) }
+            if let entry {
+                DouBubble { ReplyText(entry.text, fillsWidth: false) }
+                    .padding(.trailing, 52)
+            } else {
+                Answer(item: item)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -138,7 +143,7 @@ public struct ThreadView: View {
                             Speaker(dou: entry.from == .dou, at: entry.at) { ReplyText(entry.text) }
                         case .end:
                             if !item.isActive {
-                                Speaker(dou: true, at: item.ended) { Answer(item: item) }
+                                Speaker(dou: true, at: item.ended) { Answer(item: item, bubbled: false) }
                             } else if item.asking == nil {
                                 Speaker(dou: true, at: nil) {
                                     HStack(spacing: 12) {

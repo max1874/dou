@@ -5,10 +5,12 @@ import SwiftUI
 public struct ReplyText: View {
     let text: String
     var verbatim = false
+    var fillsWidth = true
 
-    public init(_ text: String, verbatim: Bool = false) {
+    public init(_ text: String, verbatim: Bool = false, fillsWidth: Bool = true) {
         self.text = text
         self.verbatim = verbatim
+        self.fillsWidth = fillsWidth
     }
 
     public var body: some View {
@@ -22,7 +24,7 @@ public struct ReplyText: View {
         .text(.body)
         .lineSpacing(5)
         .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
     }
 }
 
@@ -97,7 +99,7 @@ private struct Blocks: View {
     for run in attributed.runs {
         if run.inlinePresentationIntent?.contains(.code) == true {
             attributed[run.range].font = .system(.callout, design: .monospaced)
-            attributed[run.range].backgroundColor = Tokens.code
+            attributed[run.range].backgroundColor = Color.primary.opacity(0.07)
         }
         if run.link != nil { attributed[run.range].underlineStyle = .single }
     }
@@ -161,7 +163,8 @@ private struct CodeBlock: View {
                 .padding(14)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.code, in: .rect(cornerRadius: 10))
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .overlay(alignment: .topTrailing) {
             Button {
                 Pasteboard.copy(code)

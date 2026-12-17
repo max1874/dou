@@ -8,6 +8,8 @@ object Tokens {
     class Pair(val light: Color, val dark: Color)
 
     val bubble = Pair(Color(0xFFF0F0F2), Color(0xFF2C2C2E))
+    val userBubble = Pair(Color(0xFFDDECFF), Color(0xFF1E3650))
+    val replyBubble = Pair(Color(0xFFF2F2F4), Color(0xFF252527))
     val marked = Pair(Color(0xFFFFEFA6), Color(0xFF5C4B14))
     val field = Pair(Color(0xFFFFFFFF), Color(0xFF2A2A2C))
     val code = Pair(Color(0xFFF5F5F7), Color(0xFF242426))

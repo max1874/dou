@@ -1,24 +1,34 @@
 import SwiftUI
 
-extension View {
-    /// 回复 and 复制 for one message, on a right-click or a long press anywhere on it; none when it has nothing to answer.
-    func messageMenu(_ replying: Replying) -> some View { modifier(MessageMenu(replying: replying)) }
+struct MenuAction {
+    let title: String
+    var destructive = false
+    var separated = false
+    let run: @MainActor () -> Void
 }
 
-private struct MenuAction {
-    let title: String
-    let run: @MainActor () -> Void
+extension View {
+    /// 回复 and 复制 (plus optional turn actions such as 查看改动 / 撤销) on a right-click or a long press anywhere on a message.
+    func messageMenu(_ replying: Replying, extra: [MenuAction] = []) -> some View {
+        modifier(MessageMenu(replying: replying, extra: extra))
+    }
 }
 
 private struct MessageMenu: ViewModifier {
     @Environment(Conversation.self) private var conversation
     let replying: Replying
+    let extra: [MenuAction]
 
     private var actions: [MenuAction] {
-        guard !replying.text.isEmpty || !replying.images.isEmpty else { return [] }
-        let reply = MenuAction(title: "回复") { [conversation, replying] in conversation.replying = replying }
-        let copy = MenuAction(title: "复制") { [text = replying.text] in Pasteboard.copy(text) }
-        return replying.text.isEmpty ? [reply] : [reply, copy]
+        var list: [MenuAction] = []
+        if !replying.text.isEmpty || !replying.images.isEmpty {
+            list.append(MenuAction(title: "回复") { [conversation, replying] in conversation.replying = replying })
+            if !replying.text.isEmpty {
+                list.append(MenuAction(title: "复制") { [text = replying.text] in Pasteboard.copy(text) })
+            }
+        }
+        list.append(contentsOf: extra)
+        return list
     }
 
     func body(content: Content) -> some View {
@@ -29,7 +39,10 @@ private struct MessageMenu: ViewModifier {
         content.overlay { SecondaryClick(actions: actions) }
         #else
         content.contextMenu {
-            ForEach(actions, id: \.title) { action in Button(action.title, action: action.run) }
+            ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
+                if action.separated && index > 0 { Divider() }
+                Button(action.title, role: action.destructive ? .destructive : nil, action: action.run)
+            }
         }
         #endif
     }
@@ -53,7 +66,10 @@ private struct SecondaryClick: NSViewRepresentable {
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let menu = NSMenu()
-            for action in actions { menu.addItem(ActionItem(action)) }
+            for (index, action) in actions.enumerated() {
+                if action.separated && index > 0 { menu.addItem(.separator()) }
+                menu.addItem(ActionItem(action))
+            }
             return menu
         }
 

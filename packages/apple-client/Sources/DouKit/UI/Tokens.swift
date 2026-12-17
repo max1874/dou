@@ -3,6 +3,8 @@ import SwiftUI
 
 public enum Tokens {
     public static let bubble = Color(light: 0xF0F0F2, dark: 0x2C2C2E)
+    public static let userBubble = Color(light: 0xDDECFF, dark: 0x1E3650)
+    public static let replyBubble = Color(light: 0xF2F2F4, dark: 0x252527)
     public static let marked = Color(light: 0xFFEFA6, dark: 0x5C4B14)
     public static let field = Color(light: 0xFFFFFF, dark: 0x2A2A2C)
     public static let code = Color(light: 0xF5F5F7, dark: 0x242426)
