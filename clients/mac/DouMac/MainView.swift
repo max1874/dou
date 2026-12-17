@@ -145,7 +145,7 @@ private struct IconRail: View {
 
             Spacer(minLength: 0)
 
-            RailAvatarButton(online: model.conversation.connection == .online, chosen: model.modal == .profile) {
+            RailAvatarButton(chosen: model.modal == .profile) {
                 withMotion(.presence) { model.modal = .profile }
             }
         }
@@ -208,7 +208,6 @@ private struct RailButton: View {
 }
 
 private struct RailAvatarButton: View {
-    let online: Bool
     let chosen: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -216,7 +215,7 @@ private struct RailAvatarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Face(size: 28, online: online)
+            Face(size: 28)
                 .frame(width: 38, height: 38)
                 .background(
                     .primary.opacity(chosen ? 0.11 : hovered ? 0.065 : 0),

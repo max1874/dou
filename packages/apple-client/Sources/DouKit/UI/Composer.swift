@@ -2,9 +2,9 @@ import PhotosUI
 import SwiftUI
 
 /// Where Max talks to Dou: one field floating over the foot of the conversation, growing with what he types, holding what
-/// he pasted, dropped or added with its + above the words. Its button sends; with nothing to send while Dou works on
-/// something here, the same button stops that, and with a draft the stop stays beside it, so stopping never costs what is
-/// typed.
+/// he pasted, dropped or added with its + below the words. One action slot at the trailing foot: sends when there is a
+/// draft (moving any running task to the background), stops when Dou is working and the field is empty, and talks by voice
+/// on iPhone when idle.
 public struct Composer: View {
     @Environment(Conversation.self) private var conversation
     @Binding var draft: String
@@ -35,7 +35,14 @@ public struct Composer: View {
         // What goes with the words spans the field above them; the + stays at the foot beside the words, as the send does.
         // Only the conversation's own field answers a message; a thread's field answers what its task asked.
         let replying = attaches ? conversation.replying : nil
-        VStack(alignment: .leading, spacing: 8) {
+        #if os(iOS)
+        let talking = voice.recording || voice.transcribing
+        let fieldRadius: CGFloat = 23
+        #else
+        let talking = false
+        let fieldRadius: CGFloat = Tokens.fieldRadius
+        #endif
+        VStack(alignment: .leading, spacing: 4) {
             if let replying { ReplyingLine(quote: replying.quote) { conversation.replying = nil } }
             #if os(iOS)
             if let error = voice.error {
@@ -49,49 +56,53 @@ public struct Composer: View {
             }
             #endif
             if !attachments.isEmpty {
-                Pending(attachments: $attachments).padding(.top, 6).padding(.horizontal, -8)
+                Pending(attachments: $attachments).padding(.top, 4).padding(.horizontal, -8)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                #if os(iOS)
-                let talking = voice.recording || voice.transcribing
-                if attaches && !talking { AttachMenu { attachments += $0 } }
-                // The field stays while Max talks, only hidden: a hold that began on it must outlive the recording it starts.
-                ZStack(alignment: .leading) {
-                    MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: hold) { attachments += $0 }
-                        .padding(.vertical, 5)
-                        .frame(minHeight: 30)
-                        .opacity(talking ? 0 : 1)
-                    if voice.recording {
-                        HStack(spacing: 8) {
-                            Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
-                            Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
-                            Spacer()
-                            Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
-                                .text(.footnote)
-                                .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 36)
-                    } else if voice.transcribing {
-                        HStack(spacing: 8) {
-                            Typing(dot: 4, relativeTo: .callout)
-                            Text("转写中").text(.footnote).foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 36)
+            // Full-width text area on top (Plan A: ChatGPT / Claude / Muse style) so multiline drafts never get squeezed
+            // into a narrow column between the leading + and trailing action button.
+            #if os(iOS)
+            ZStack(alignment: .leading) {
+                MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: hold) { attachments += $0 }
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 32)
+                    .opacity(talking ? 0 : 1)
+                if voice.recording {
+                    HStack(spacing: 8) {
+                        Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
+                        Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
+                        Spacer()
+                        Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
+                            .text(.footnote)
+                            .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
+                            .lineLimit(1)
                     }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                } else if voice.transcribing {
+                    HStack(spacing: 8) {
+                        Typing(dot: 4, relativeTo: .callout)
+                        Text("转写中").text(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
                 }
-                #else
-                if attaches { AttachMenu { attachments += $0 } }
-                // No placeholder: an empty field beside Dou needs no words saying what it is for.
-                MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
-                    .padding(.vertical, 5)
-                    .frame(minHeight: 30)
-                #endif
-                if let current {
-                    RoundButton(icon: .stop, label: "停止", prominent: !canSend) {
+            }
+            #else
+            // No placeholder: an empty field beside Dou needs no words saying what it is for.
+            MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+                .frame(minHeight: 26)
+            #endif
+            HStack(spacing: 8) {
+                if attaches && !talking { AttachMenu { attachments += $0 } }
+                Spacer(minLength: 0)
+                if canSend {
+                    RoundButton(icon: .send, label: "发送", prominent: true, action: submit)
+                } else if let current {
+                    RoundButton(icon: .stop, label: "停止", prominent: true) {
                         stopping = true
                         Task {
                             await stop(current)
@@ -101,27 +112,31 @@ public struct Composer: View {
                     .disabled(stopping)
                     .keyboardShortcut(".", modifiers: .command)
                     .help("停止 Dou 正在做的事（⌘.）")
+                } else {
+                    #if os(iOS)
+                    if attaches {
+                        voiceButton
+                    } else {
+                        RoundButton(icon: .send, label: "发送", prominent: false, action: submit).disabled(true)
+                    }
+                    #else
+                    RoundButton(icon: .send, label: "发送", prominent: false, action: submit).disabled(true)
+                    #endif
                 }
-                #if os(iOS)
-                if current == nil && attaches && !canSend {
-                    voiceButton
-                } else if current == nil || canSend {
-                    RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
-                }
-                #else
-                if current == nil || canSend {
-                    RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
-                }
-                #endif
             }
         }
-        .padding(.leading, attaches ? 8 : 16)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: Tokens.fieldRadius, style: .continuous))
+        .padding(.horizontal, 8)
+        #if os(macOS)
+        .padding(.top, 8)
+        .padding(.bottom, 7)
+        #else
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        #endif
+        .glassEffect(.regular, in: .rect(cornerRadius: fieldRadius, style: .continuous))
         #if os(macOS)
         .overlay(
-            RoundedRectangle(cornerRadius: Tokens.fieldRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: fieldRadius, style: .continuous)
                 .strokeBorder(.primary.opacity(0.075), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
@@ -130,7 +145,7 @@ public struct Composer: View {
         .padding(.bottom, 14)
         #else
         .frame(maxWidth: Tokens.column)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.bottom, 6)
         #endif
         .padding(.top, 6)
@@ -158,9 +173,9 @@ public struct Composer: View {
             .frame(width: buttonSide, height: buttonSide)
             .overlay {
                 Icon(.mic, size: 16, filled: active)
-                    .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(active ? Color.white : ButtonTone.quietInk)
                     .frame(width: buttonSide, height: buttonSide)
-                    .background(active ? AnyShapeStyle(voice.mode == .cancel ? Color.secondary : Tokens.danger) : AnyShapeStyle(.quaternary), in: .circle)
+                    .background(active ? (voice.mode == .cancel ? Color.secondary : Tokens.danger) : ButtonTone.quietFill, in: .circle)
                     .scaleEffect(active ? 1.12 : 1)
                     .allowsHitTesting(false)
             }
@@ -214,8 +229,18 @@ public struct Composer: View {
 #if os(macOS)
 private let buttonSide: CGFloat = 30
 #else
-private let buttonSide: CGFloat = 36
+private let buttonSide: CGFloat = 34
 #endif
+
+/// Concrete colors for composer buttons: semantic `.primary`/`.background` inside `.glassEffect` get muted by
+/// Liquid Glass vibrancy in dark mode, making prominent Send/Stop buttons look disabled.
+private enum ButtonTone {
+    static let prominentFill = Color(light: 0x111111, dark: 0xFFFFFF)
+    static let prominentInk = Color(light: 0xFFFFFF, dark: 0x111111)
+    static let quietFill = Color(light: 0x000000, dark: 0xFFFFFF).opacity(0.09)
+    static let quietInk = Color(light: 0x111111, dark: 0xFFFFFF).opacity(0.55)
+    static let plusInk = Color(light: 0x111111, dark: 0xFFFFFF).opacity(0.68)
+}
 
 private struct RoundButton: View {
     let icon: Icon.Kind
@@ -226,11 +251,11 @@ private struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: icon == .stop ? 12 : 15, filled: true)
-                .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+            Icon(icon, size: icon == .stop ? 13 : 15, filled: true)
+                .foregroundStyle(prominent ? ButtonTone.prominentInk : ButtonTone.quietInk)
                 .frame(width: buttonSide, height: buttonSide)
-                .background(prominent ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
-                .opacity(enabled || !prominent ? 1 : 0.5)
+                .background(prominent ? ButtonTone.prominentFill : ButtonTone.quietFill, in: .circle)
+                .opacity(enabled || !prominent ? 1 : 0.45)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -258,8 +283,8 @@ private struct AttachMenu: View {
             Button("文件…") { opening = .files }
             #endif
         } label: {
-            Icon(.plus, size: 18)
-                .foregroundStyle(.secondary)
+            Icon(.plus, size: 17)
+                .foregroundStyle(ButtonTone.plusInk)
                 .frame(width: buttonSide, height: buttonSide)
                 .contentShape(.circle)
         }
@@ -437,7 +462,7 @@ struct MessageField: NSViewRepresentable {
         let textView = scrollView.documentView as! AttachingTextView
         textView.onAttach = onAttach
         if textView.font != font { textView.font = font }
-        if textView.string != text { textView.string = text }
+        if !textView.hasMarkedText(), textView.string != text { textView.string = text }
         if context.coordinator.focused != focus {
             context.coordinator.focused = focus
             if focus != nil { DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) } }
@@ -532,8 +557,13 @@ struct MessageField: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
-        view.textContainerInset = .zero
+        // Built-in vertical inset widens the UITextView hit area cleanly for both tap-to-focus and hold-to-talk,
+        // and keeps bottom-line descenders clear when scrolled to the end.
+        view.textContainerInset = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
         view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = true
+        view.alwaysBounceVertical = false
+        view.showsVerticalScrollIndicator = false
         view.accessibilityLabel = "消息"
         return view
     }
@@ -542,7 +572,23 @@ struct MessageField: UIViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.onHold = onHold
         view.onAttach = onAttach
-        if view.text != text { view.text = text }
+        if text.isEmpty, !view.text.isEmpty {
+            // Submitting while a word is still marked (e.g. Pinyin or English predictive underline) must still clear the field
+            // without letting `unmarkText()`'s synchronous `textViewDidChange` bounce the old text back into `draft`.
+            context.coordinator.syncing = true
+            view.unmarkText()
+            view.text = ""
+            context.coordinator.syncing = false
+            view.invalidateIntrinsicContentSize()
+            view.setContentOffset(.zero, animated: false)
+        } else if view.markedTextRange == nil, view.text != text {
+            // Never overwrite text while an IME (e.g. Chinese Pinyin) is composing marked text.
+            context.coordinator.syncing = true
+            view.text = text
+            context.coordinator.syncing = false
+            view.invalidateIntrinsicContentSize()
+            view.scheduleCaretScroll()
+        }
         if context.coordinator.focused != focus {
             context.coordinator.focused = focus
             if focus != nil { DispatchQueue.main.async { view.becomeFirstResponder() } }
@@ -551,9 +597,16 @@ struct MessageField: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 300
-        let limit = ceil((view.font?.lineHeight ?? 20) * 6)
-        let height = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        view.isScrollEnabled = height > limit
+        let lineHeight = view.font?.lineHeight ?? 20
+        let insetV = view.textContainerInset.top + view.textContainerInset.bottom
+        let limit = ceil(lineHeight * 6 + insetV)
+        let measured = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        let height = max(ceil(lineHeight + insetV), measured)
+        let overflows = height > limit
+        if view.showsVerticalScrollIndicator != overflows {
+            view.showsVerticalScrollIndicator = overflows
+            if overflows { view.scheduleCaretScroll() }
+        }
         return CGSize(width: width, height: min(height, limit))
     }
 
@@ -561,13 +614,27 @@ struct MessageField: UIViewRepresentable {
         var text: Binding<String>
         var focused: Replying?
         var onHold: (Hold) -> Void
+        var syncing = false
         private var origin = CGPoint.zero
         init(text: Binding<String>, onHold: @escaping (Hold) -> Void) {
             self.text = text
             self.onHold = onHold
         }
 
-        func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }
+        func textViewDidChange(_ view: UITextView) {
+            guard !syncing else { return }
+            // Always sync to SwiftUI so Send activates immediately (even while iOS marks the current English/Pinyin word);
+            // updateUIView protects active markedTextRange from being overwritten back into UITextView.
+            if text.wrappedValue != view.text {
+                text.wrappedValue = view.text
+            }
+            view.invalidateIntrinsicContentSize()
+            (view as? PastingTextView)?.scheduleCaretScroll()
+        }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            (view as? PastingTextView)?.scheduleCaretScroll()
+        }
 
         @objc func held(_ hold: UILongPressGestureRecognizer) {
             let point = hold.location(in: hold.view)
@@ -596,6 +663,41 @@ enum Hold {
 
 final class PastingTextView: UITextView {
     var onAttach: ([Attachment]) -> Void = { _ in }
+    private var needsCaretScroll = false
+
+    func scheduleCaretScroll() {
+        needsCaretScroll = true
+        setNeedsLayout()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.needsCaretScroll else { return }
+            self.ensureCaretVisible()
+            self.needsCaretScroll = false
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if needsCaretScroll {
+            ensureCaretVisible()
+        } else if contentSize.height <= bounds.height, contentOffset.y != 0 {
+            contentOffset.y = 0
+        }
+    }
+
+    private func ensureCaretVisible() {
+        guard !isTracking, !isDragging, !isDecelerating, bounds.height > 0 else { return }
+        if let manager = textLayoutManager {
+            manager.ensureLayout(for: manager.documentRange)
+        }
+        guard contentSize.height > bounds.height else {
+            if contentOffset.y != 0 { setContentOffset(.zero, animated: false) }
+            return
+        }
+        guard let position = markedTextRange?.end ?? selectedTextRange?.end else { return }
+        let rect = caretRect(for: position)
+        guard !rect.isNull, !rect.isInfinite else { return }
+        scrollRectToVisible(rect.insetBy(dx: 0, dy: -textContainerInset.bottom), animated: false)
+    }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         action == #selector(paste(_:)) ? UIPasteboard.general.numberOfItems > 0 : super.canPerformAction(action, withSender: sender)

@@ -22,13 +22,13 @@ struct MainView: View {
             ConversationList(lines: lines, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
                 Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
             }
-            .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
+            .background { Tokens.canvas.ignoresSafeArea(.all) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showsAccount = true } label: {
                         HStack(spacing: 8) {
-                            Face(size: 30, online: conversation.connection == .online)
+                            Face(size: 30)
                             if let trouble { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
                         }
                     }

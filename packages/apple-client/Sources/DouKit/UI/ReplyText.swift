@@ -6,11 +6,13 @@ public struct ReplyText: View {
     let text: String
     var verbatim = false
     var fillsWidth = true
+    var streaming = false
 
-    public init(_ text: String, verbatim: Bool = false, fillsWidth: Bool = true) {
+    public init(_ text: String, verbatim: Bool = false, fillsWidth: Bool = true, streaming: Bool = false) {
         self.text = text
         self.verbatim = verbatim
         self.fillsWidth = fillsWidth
+        self.streaming = streaming
     }
 
     public var body: some View {
@@ -18,7 +20,7 @@ public struct ReplyText: View {
             if verbatim {
                 Text(verbatim: text)
             } else {
-                Blocks(blocks: Markdown.parse(text))
+                Blocks(blocks: Markdown.parse(text), streaming: streaming)
             }
         }
         .text(.body)
@@ -31,11 +33,13 @@ public struct ReplyText: View {
 private struct Blocks: View {
     let blocks: [MarkdownBlock]
     var quoted = false
+    var streaming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                view(block).padding(.top, index == 0 ? 0 : gap(before: block, after: blocks[index - 1]))
+                let isLast = streaming && index == blocks.count - 1
+                view(block, streaming: isLast).padding(.top, index == 0 ? 0 : gap(before: block, after: blocks[index - 1]))
             }
         }
     }
@@ -48,20 +52,21 @@ private struct Blocks: View {
         return 14
     }
 
-    @ViewBuilder private func view(_ block: MarkdownBlock) -> some View {
+    @ViewBuilder private func view(_ block: MarkdownBlock, streaming: Bool) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(inline(text)).fixedSize(horizontal: false, vertical: true)
+            Text(inline(streaming ? Markdown.closeStreamingInline(text) : text)).fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
-            Text(inline(text))
+            Text(inline(streaming ? Markdown.closeStreamingInline(text) : text))
                 .text(level == 1 ? .title : .headline)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let items):
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(items.enumerated()), id: \.offset) { itemIndex, item in
+                    let itemStreaming = streaming && itemIndex == items.count - 1
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         marker(item).frame(minWidth: 14, alignment: .trailing)
-                        Text(inline(item.text)).fixedSize(horizontal: false, vertical: true)
+                        Text(inline(itemStreaming ? Markdown.closeStreamingInline(item.text) : item.text)).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(item.depth) * 20)
                 }
@@ -69,7 +74,7 @@ private struct Blocks: View {
         case .table(let table):
             TableBlock(table: table)
         case .blockquote(let inner):
-            Blocks(blocks: inner, quoted: true)
+            Blocks(blocks: inner, quoted: true, streaming: streaming)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }

@@ -41,22 +41,17 @@ public struct ConversationList<Header: View, Composer: View>: View {
     private let header: Header
     private let composer: Composer
 
-    @State private var position = ScrollPosition(edge: .bottom)
-    @State private var viewport = CGFloat.zero
     /// The height of the bottom composer bar so the scroll-to-bottom droplet always rests cleanly above it.
-    @State private var composerHeight: CGFloat = 68
-    /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
-    @State private var newest: String?
+    @State private var composerHeight: CGFloat = 82
     /// Whether the column keeps to its end: until Max scrolls up away from it.
     @State private var following = true
     @State private var atEnd = true
     /// New rows that arrived while scrolled away from the bottom.
     @State private var unread = 0
-    /// Finishes following once the thread stops changing: a scroll asked for while rows and pictures still arrive can stop short.
-    @State private var settle: Task<Void, Never>?
 
     /// Every 频道 at once: there is one Dou, and one conversation with him.
     private let everywhere = Conversation.everywhere
+    private let bottomID = "dou-conversation-bottom"
 
     public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in },
                 @ViewBuilder header: () -> Header, @ViewBuilder composer: () -> Composer) {
@@ -126,6 +121,100 @@ public struct ConversationList<Header: View, Composer: View>: View {
 
     public var body: some View {
         let rows = rows
+        ScrollViewReader { proxy in
+            scrollContainer(rows)
+                // Let messages scroll underneath the floating Liquid Glass header and composer so real glass refraction shows,
+                // softened at both edges by the system's progressive scroll edge effect instead of an opaque erase mask.
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                .modifier(TopSafeAreaBar(header: header))
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    composer
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                }
+                .onScrollGeometryChange(for: Extent.self) {
+                    // `visibleRect` spans behind the floating top/bottom safeAreaBars; adjust by `contentInsets` so `end`
+                    // tracks the real visible bottom above the composer rather than 80+ pt hidden underneath it.
+                    Extent(content: $0.contentSize.height,
+                           top: $0.visibleRect.minY + $0.contentInsets.top,
+                           end: $0.visibleRect.maxY - $0.contentInsets.bottom,
+                           viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
+                } action: { old, new in
+                    handleGeometryChange(old: old, new: new, proxy: proxy)
+                }
+                #if DEBUG
+                // `DOU_CAPTURE_SCROLL=<text>`: rest on the first message that contains it, for a capture.
+                .task {
+                    guard let text = ProcessInfo.processInfo.environment["DOU_CAPTURE_SCROLL"] else { return }
+                    while true {
+                        if let row = self.rows.first(where: { if case .item(let item) = $0 { item.words.contains(text) } else { false } }) {
+                            try? await Task.sleep(for: .milliseconds(600))
+                            following = false
+                            proxy.scrollTo(row.id, anchor: .top)
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(200))
+                    }
+                }
+                #endif
+                .onAppear {
+                    if !rows.isEmpty { proxy.scrollTo(bottomID, anchor: .bottom) }
+                }
+                .onChange(of: rows.last?.id) { old, new in
+                    guard let new, new != old else { return }
+                    if following {
+                        if old == nil {
+                            proxy.scrollTo(bottomID, anchor: .bottom)
+                        } else {
+                            withMotion(.panel) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                        }
+                    } else if !atEnd {
+                        unread += 1
+                    }
+                }
+                .overlay(alignment: .bottom) { scrollToBottomButton(rows: rows, proxy: proxy) }
+                .overlay { emptyOverlay(rows: rows) }
+        }
+    }
+
+    @ViewBuilder private func scrollContainer(_ rows: [Row]) -> some View {
+        #if os(iOS)
+        // UICollectionView-backed List on iOS: immune to LazyVStack blank-screen culling when bottom-anchored
+        // with 60–100 variable-height Markdown messages and keyboard/streaming size changes (2026-12-17).
+        List {
+            if conversation.loadingOlder {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                VStack(alignment: .leading, spacing: Tokens.exchangeGap) {
+                    if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
+                        TimeLine(at: row.at, entrance: row.entrance)
+                    }
+                    rowContent(row, index: index, in: rows)
+                }
+                .frame(maxWidth: Tokens.column, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: Tokens.exchangeGap / 2, leading: 20, bottom: Tokens.exchangeGap / 2, trailing: 20))
+            }
+            Color.clear
+                .frame(height: 12)
+                .id(bottomID)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.immediately)
+        #else
         ScrollView {
             // Lazy, so a change lays out only what is on screen: a plain stack measured every row of a long conversation
             // for each piece of a streaming reply, and held most of a core and twice the memory (2026-12-15).
@@ -135,139 +224,94 @@ public struct ConversationList<Header: View, Composer: View>: View {
                     if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
                         TimeLine(at: row.at, entrance: row.entrance)
                     }
-                    switch row {
-                    case .item(let item): ItemView(item: item)
-                    // Under its own card or its last line, a task's words need not be quoted again.
-                    case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
-                    case .line(let line): Failure(line: line) { dismiss(line) }
-                    case .outgoing(let message): OutgoingView(message: message)
-                    }
+                    rowContent(row, index: index, in: rows)
                 }
+                Color.clear.frame(height: 1).id(bottomID)
             }
-            .scrollTargetLayout()
-            #if os(macOS)
             .frame(maxWidth: 740)
             .padding(.horizontal, 28)
             .padding(.top, 10)
             .padding(.bottom, 12)
-            #else
-            .frame(maxWidth: Tokens.column)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            #endif
             .frame(maxWidth: .infinity)
-            .frame(minHeight: viewport, alignment: .bottom)
         }
-        .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        // Let messages scroll underneath the floating Liquid Glass header and composer so real glass refraction shows,
-        // softened at both edges by the system's progressive scroll edge effect instead of an opaque erase mask.
-        .scrollEdgeEffectStyle(.soft, for: .all)
-        .modifier(TopSafeAreaBar(header: header))
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            composer
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-        }
-        .onScrollGeometryChange(for: Extent.self) {
-            Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
-                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
-        } action: { old, new in
-            viewport = new.viewport
-            atEnd = new.end >= new.content - 24
-            if new.content == old.content && new.viewport == old.viewport {
-                // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
-                // back at the end follows again.
-                if atEnd {
-                    following = true
-                    unread = 0
-                } else if new.end < old.end {
-                    following = false
-                }
-            } else if following {
-                follow(rows)
-            }
-            // Near the top, or a thread too short to scroll, which would otherwise never ask for what came before.
-            let nearTop = new.content > new.viewport + 80 && new.top < 80 && old.top >= 80
-            if nearTop || (new.content > 0 && new.content <= new.viewport),
-               conversation.hasMoreHistory(in: everywhere), !conversation.loadingOlder {
-                Task { await conversation.loadOlder(in: everywhere) }
-            }
-        }
-        #if DEBUG
-        // `DOU_CAPTURE_SCROLL=<text>`: rest on the first message that contains it, for a capture.
-        .task {
-            guard let text = ProcessInfo.processInfo.environment["DOU_CAPTURE_SCROLL"] else { return }
-            while true {
-                if let row = self.rows.first(where: { if case .item(let item) = $0 { item.words.contains(text) } else { false } }) {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    following = false
-                    position.scrollTo(id: row.id, anchor: .top)
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(200))
-            }
-        }
+        .scrollDismissesKeyboard(.immediately)
         #endif
-        .onChange(of: rows.last?.id) { old, new in
-            guard let new, new != old else { return }
-            if !following && !atEnd { unread += 1 }
-        }
-        .overlay(alignment: .bottom) {
-            if !atEnd && !rows.isEmpty {
-                Button {
-                    unread = 0
-                    following = true
-                    follow(rows)
-                } label: {
-                    HStack(spacing: 5) {
-                        Icon(.down, size: 13)
-                        if unread > 0 {
-                            Text("\(unread)").text(.caption, weight: .medium).monospacedDigit()
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, unread > 0 ? 11 : 10)
-                    .frame(height: 34)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    #if os(macOS)
-                    .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-                    #endif
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, composerHeight + 10)
-                .accessibilityLabel("回到底部")
-                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+    }
+
+    private func handleGeometryChange(old: Extent, new: Extent, proxy: ScrollViewProxy) {
+        let nowAtEnd = new.end >= new.content - 24
+        if atEnd != nowAtEnd { atEnd = nowAtEnd }
+        if new.content == old.content && new.viewport == old.viewport {
+            // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
+            // back at the end follows again.
+            if nowAtEnd {
+                following = true
+                unread = 0
+            } else if new.end < old.end {
+                following = false
             }
+        } else if following && new.end < new.content - 2 {
+            proxy.scrollTo(bottomID, anchor: .bottom)
         }
-        .overlay {
-            if rows.isEmpty {
-                if conversation.connection == .online {
-                    VStack(spacing: 6) {
-                        Face(size: 72).padding(.bottom, 10)
-                        Text("Dou").text(.title)
+        // Near the top, or a thread too short to scroll, which would otherwise never ask for what came before.
+        let nearTop = new.content > new.viewport + 80 && new.top < 80 && old.top >= 80
+        if nearTop || (new.content > 0 && new.content <= new.viewport),
+           conversation.hasMoreHistory(in: everywhere), !conversation.loadingOlder {
+            Task { await conversation.loadOlder(in: everywhere) }
+        }
+    }
+
+    @ViewBuilder private func scrollToBottomButton(rows: [Row], proxy: ScrollViewProxy) -> some View {
+        if !atEnd && !rows.isEmpty {
+            Button {
+                unread = 0
+                following = true
+                withMotion(.panel) { proxy.scrollTo(bottomID, anchor: .bottom) }
+            } label: {
+                HStack(spacing: 5) {
+                    Icon(.down, size: 13)
+                    if unread > 0 {
+                        Text("\(unread)").text(.caption, weight: .medium).monospacedDigit()
                     }
-                } else if conversation.connection == .connecting {
-                    // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only a spinner.
-                    ProgressView().controlSize(.small)
                 }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, unread > 0 ? 11 : 10)
+                .frame(height: 34)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                #if os(macOS)
+                .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+                #endif
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, composerHeight + 10)
+            .accessibilityLabel("回到底部")
+            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+        }
+    }
+
+    @ViewBuilder private func emptyOverlay(rows: [Row]) -> some View {
+        if rows.isEmpty {
+            if conversation.connection == .online {
+                VStack(spacing: 6) {
+                    Face(size: 72).padding(.bottom, 10)
+                    Text("Dou").text(.title)
+                }
+            } else if conversation.connection == .connecting {
+                // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only a spinner.
+                ProgressView().controlSize(.small)
             }
         }
     }
 
-    /// Rows arrived, a reply grew, or the composer grew: keep to the end.
-    private func follow(_ rows: [Row]) {
-        let last = rows.last?.id
-        let glide = last != newest && rows.contains { $0.id == newest }
-        newest = last
-        Task { @MainActor in
-            if glide { withMotion(.panel) { position.scrollTo(edge: .bottom) } } else { position.scrollTo(edge: .bottom) }
-        }
-        settle?.cancel()
-        settle = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            // Even within `atEnd`'s slack: a thread shown before the composer's height was known stops that much short.
-            if !Task.isCancelled, following { position.scrollTo(edge: .bottom) }
+    @ViewBuilder private func rowContent(_ row: Row, index: Int, in rows: [Row]) -> some View {
+        switch row {
+        case .item(let item): ItemView(item: item)
+        // Under its own card or its last line, a task's words need not be quoted again.
+        case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
+        case .line(let line): Failure(line: line) { dismiss(line) }
+        case .outgoing(let message): OutgoingView(message: message)
         }
     }
 
