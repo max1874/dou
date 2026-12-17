@@ -14,7 +14,8 @@ struct DouApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
+                Tokens.canvas.ignoresSafeArea(.all)
                 if account != nil {
                     MainView(account: $account)
                 } else {

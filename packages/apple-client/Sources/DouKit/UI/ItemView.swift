@@ -534,7 +534,7 @@ struct Answer: View {
         case .running:
             if !item.text.isEmpty {
                 let body = VStack(alignment: .leading, spacing: 8) {
-                    ReplyText(item.text, verbatim: item.verbatim, fillsWidth: !bubbled)
+                    ReplyText(item.text, verbatim: item.verbatim, fillsWidth: !bubbled, streaming: true)
                     Typing().padding(.vertical, 2)
                 }
                 if bubbled { DouBubble { body } } else { body }

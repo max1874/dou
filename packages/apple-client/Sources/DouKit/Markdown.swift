@@ -207,6 +207,36 @@ public enum Markdown {
         return plain.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Balances unclosed inline Markdown delimiters (`**`, `~~`, `` ` ``) at the end of a streaming reply so raw syntax
+    /// markers never flash while words are still arriving.
+    public static func closeStreamingInline(_ text: String) -> String {
+        var result = text
+        // Drop a bare trailing opener (e.g. "大概亏 **") before any characters arrive inside it.
+        if result.hasSuffix("**") && countOccurrences(of: "**", in: result) % 2 == 1 {
+            result = String(result.dropLast(2))
+        } else if result.hasSuffix("~~") && countOccurrences(of: "~~", in: result) % 2 == 1 {
+            result = String(result.dropLast(2))
+        } else if result.hasSuffix("`") && !result.hasSuffix("``") && countOccurrences(of: "`", in: result) % 2 == 1 {
+            result = String(result.dropLast(1))
+        }
+        // Close an already-started inline span (e.g. "`Guides/Mac") so it renders styled while streaming.
+        if countOccurrences(of: "`", in: result) % 2 == 1 { result.append("`") }
+        if countOccurrences(of: "**", in: result) % 2 == 1 { result.append("**") }
+        if countOccurrences(of: "~~", in: result) % 2 == 1 { result.append("~~") }
+        return result
+    }
+
+    private static func countOccurrences(of token: String, in text: String) -> Int {
+        guard !token.isEmpty else { return 0 }
+        var count = 0
+        var start = text.startIndex
+        while let range = text.range(of: token, range: start..<text.endIndex) {
+            count += 1
+            start = range.upperBound
+        }
+        return count
+    }
+
     /// Inline Markdown as Foundation reads it, except that only `~~` strikes through. Foundation also strikes a pair of single
     /// tildes, so a range written "15~20℃，风 3~4 级" lost the words between them in five weather replies (2026-12-05 to 12-09).
     public static func inline(_ text: String) -> AttributedString? {
