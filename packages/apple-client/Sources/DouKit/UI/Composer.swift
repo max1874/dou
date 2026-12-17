@@ -118,11 +118,13 @@ public struct Composer: View {
         .background(Tokens.field, in: .rect(cornerRadius: Tokens.fieldRadius))
         .overlay(RoundedRectangle(cornerRadius: Tokens.fieldRadius).strokeBorder(.separator, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-        .frame(maxWidth: Tokens.column)
-        .padding(.horizontal, 20)
         #if os(macOS)
+        .frame(maxWidth: 1080)
+        .padding(.horizontal, 28)
         .padding(.bottom, 14)
         #else
+        .frame(maxWidth: Tokens.column)
+        .padding(.horizontal, 20)
         .padding(.bottom, 6)
         #endif
         .padding(.top, 6)

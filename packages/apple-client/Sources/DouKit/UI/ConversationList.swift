@@ -135,8 +135,13 @@ public struct ConversationList<Composer: View>: View {
                 }
             }
             .scrollTargetLayout()
+            #if os(macOS)
+            .frame(maxWidth: 1080)
+            .padding(.horizontal, 28)
+            #else
             .frame(maxWidth: Tokens.column)
             .padding(.horizontal, 20)
+            #endif
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
             .frame(minHeight: viewport, alignment: .bottom)

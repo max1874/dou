@@ -1,15 +1,18 @@
 import DouKit
 import SwiftUI
 
-/// The one window: a rail of where to go at the leading edge (the conversation, the timetable, search, settings), the
-/// page chosen there, and beside it, when something is opened from a page, a job or a note.
+/// The one window: a native collapsible sidebar (Muse-style: Dou identity, pages, upcoming reminders, settings & search
+/// footer), the chosen page filling the detail pane cleanly without dead margins, and an optional trailing inspector.
 struct MainView: View {
     @Environment(Model.self) private var model
+    @State private var visibility = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 0) {
-            Rail()
+        NavigationSplitView(columnVisibility: $visibility) {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 280)
+        } detail: {
             Group {
                 switch model.page {
                 case .talk:
@@ -23,6 +26,7 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(.windowBackground))
             // Said over whatever page is open, and only when there is something to say: Dou cannot be reached.
             .overlay(alignment: .top) {
                 if !state.isEmpty {
@@ -36,8 +40,8 @@ struct MainView: View {
             }
             .motion(.presence, value: state)
         }
-        .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(.windowBackground))
-        .frame(minWidth: 520, minHeight: 420)
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 680, minHeight: 460)
         .toolbar(removing: .title)
         .toolbar {
             // What is open beside the page closes from the trailing edge of the toolbar, where a Mac keeps the button for
@@ -104,36 +108,170 @@ struct MainView: View {
     }
 }
 
-/// Where to go: Dou, then his pages, settings at the foot, as icons straight on the window under its three buttons with
-/// no panel behind them. The only shape is the one behind the chosen page. On 2026-12-02 Max turned down an 84-point band
-/// ("太宽了") and then a rounded strip floating on its own ("这种长条单独的不好看 而且圆角矩形的使用应该是有讲究的"): a panel
-/// here is either the system's sidebar, whose corners the system keeps concentric with the window's, or nothing.
-private struct Rail: View {
+/// Native macOS sidebar (after Meta Muse's large-screen layout): Dou identity at top, primary pages, upcoming scheduled
+/// reminders when present, and a quiet settings + search footer.
+private struct Sidebar: View {
     @Environment(Model.self) private var model
 
-    var body: some View {
-        VStack(spacing: 8) {
-            Face(size: 32, online: model.conversation.connection == .online).padding(.bottom, 12)
-            item(.talk, "对话", .talk)
-            item(.schedule, "定时任务", .clock)
-            item(.search, "搜索", .search)
-            Spacer(minLength: 0)
-            item(.settings, "设置", .settings)
-        }
-        .padding(.top, 6)
-        .padding(.bottom, 12)
-        .frame(width: 64)
-        .frame(maxHeight: .infinity)
+    private var upcomingJobs: [Schedule.Job] {
+        (model.conversation.schedule?.jobs ?? [])
+            .filter { !$0.paused }
+            .sorted { ($0.next ?? .distantFuture) < ($1.next ?? .distantFuture) }
     }
 
-    private func item(_ page: Model.Page, _ name: String, _ icon: Icon.Kind) -> some View {
-        RailItem(name: name, icon: icon, chosen: model.page == page) { model.page = page }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Face(size: 28, online: model.conversation.connection == .online)
+                Text("Dou")
+                    .font(.title3.weight(.semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 14)
+
+            VStack(spacing: 2) {
+                SidebarRow(name: "对话", icon: .talk, chosen: model.page == .talk) {
+                    model.page = .talk
+                }
+                SidebarRow(
+                    name: "定时任务",
+                    icon: .clock,
+                    badge: upcomingJobs.isEmpty ? nil : "\(upcomingJobs.count)",
+                    chosen: model.page == .schedule
+                ) {
+                    model.page = .schedule
+                }
+            }
+            .padding(.horizontal, 10)
+
+            if !upcomingJobs.isEmpty {
+                Divider()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+
+                Text("即将提醒")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(upcomingJobs.prefix(6)) { job in
+                            SidebarJobRow(
+                                job: job,
+                                selected: model.showsInspector && model.opened.last == .job(job.id)
+                            ) {
+                                model.open(.job(job.id))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .scrollIndicators(.never)
+            } else {
+                Spacer(minLength: 0)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                SidebarFooterIcon(name: "设置", icon: .settings, chosen: model.page == .settings) {
+                    model.page = .settings
+                }
+                SidebarSearchPill(chosen: model.page == .search) {
+                    model.page = .search
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
-/// One page in the rail. All four are Dou's own icons on one square; the chosen one is filled in and darker,
-/// and the pointer over another shows the square it would get.
-private struct RailItem: View {
+private struct SidebarRow: View {
+    let name: String
+    let icon: Icon.Kind
+    var badge: String? = nil
+    let chosen: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Icon(icon, size: 15, filled: chosen)
+                    .foregroundStyle(chosen ? .primary : .secondary)
+                    .frame(width: 18)
+                Text(name)
+                    .font(.body.weight(chosen ? .medium : .regular))
+                    .foregroundStyle(chosen ? .primary : .secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .motion(.press, value: chosen)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+private struct SidebarJobRow: View {
+    let job: Schedule.Job
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(job.title)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary.opacity(selected ? 1 : 0.88))
+                    .lineLimit(1)
+                if let next = job.next {
+                    Text(Self.coming(next))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.primary.opacity(selected ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
+    }
+
+    private static func coming(_ next: Date) -> String {
+        let day = next.beijingDay
+        if day == Date.now.beijingDay { return "今天 " + next.clock }
+        if day == Date.now.addingTimeInterval(86_400).beijingDay { return "明天 " + next.clock }
+        let date = Calendar.current.dateComponents([.month, .day], from: next)
+        return "\(date.month!) 月 \(date.day!) 日 \(next.clock)"
+    }
+}
+
+private struct SidebarFooterIcon: View {
     let name: String
     let icon: Icon.Kind
     let chosen: Bool
@@ -142,17 +280,44 @@ private struct RailItem: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 18, filled: chosen)
+            Icon(icon, size: 15, filled: chosen)
                 .foregroundStyle(chosen ? .primary : .secondary)
-                .frame(width: 40, height: 40)
-                .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 12, style: .continuous))
-                .contentShape(.rect)
+                .frame(width: 32, height: 32)
+                .background(.primary.opacity(chosen ? 0.10 : hovered ? 0.06 : 0.03), in: .circle)
+                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .motion(.presence, value: chosen)
         .help(name)
         .accessibilityLabel(name)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+private struct SidebarSearchPill: View {
+    let chosen: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Icon(.search, size: 13)
+                    .foregroundStyle(.secondary)
+                Text("搜索")
+                    .font(.subheadline)
+                    .foregroundStyle(chosen ? .primary : .secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(.primary.opacity(chosen ? 0.10 : hovered ? 0.06 : 0.04), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help("搜索说过的话（⌘F）")
+        .accessibilityLabel("搜索")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }

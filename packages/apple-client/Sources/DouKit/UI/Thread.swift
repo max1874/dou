@@ -73,6 +73,9 @@ struct Later: View {
             }
             if let entry {
                 DouBubble { ReplyText(entry.text, fillsWidth: false) }
+                    #if os(macOS)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    #endif
                     .padding(.trailing, 52)
             } else {
                 Answer(item: item)

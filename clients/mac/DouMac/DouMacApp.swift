@@ -41,7 +41,7 @@ struct DouMacApp: App {
                 Updater.shared.start(with: model)
             }
         }
-        .defaultSize(width: 960, height: 740)
+        .defaultSize(width: 1080, height: 740)
         .commands {
             // 设置 is a page of the one window, so ⌘, goes there instead of opening a window of its own.
             CommandGroup(replacing: .appSettings) {

@@ -70,6 +70,9 @@ public struct ItemView: View {
             Said(caption: scheduled.caption) {
                 DouBubble { ReplyText(scheduled.text, fillsWidth: false) }
                     .messageMenu(Replying(id: item.id, from: .dou, text: scheduled.text))
+                    #if os(macOS)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    #endif
                     .padding(.trailing, 52)
             }
         case (.notice, _):
@@ -277,6 +280,9 @@ private struct Prompt: View {
             if item.threaded { ThreadLine(item: item) }
         }
         .messageMenu(item.asked)
+        #if os(macOS)
+        .frame(maxWidth: 540, alignment: .trailing)
+        #endif
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -295,6 +301,9 @@ struct OutgoingView: View {
             }
         } after: {}
         .opacity(0.45)
+        #if os(macOS)
+        .frame(maxWidth: 540, alignment: .trailing)
+        #endif
         .padding(.leading, 64)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .transition(.opacity)
@@ -480,6 +489,9 @@ struct Answer: View {
                     .foregroundStyle(.secondary)
             }
         }
+        #if os(macOS)
+        .frame(maxWidth: bubbled ? 640 : .infinity, alignment: .leading)
+        #endif
         .padding(.trailing, bubbled ? 52 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
