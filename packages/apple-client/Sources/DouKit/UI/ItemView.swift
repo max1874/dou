@@ -434,6 +434,11 @@ struct DouBubble<Content: View>: View {
     }
 }
 
+private enum AnswerDetail: Identifiable {
+    case citations, links, receipt
+    var id: Self { self }
+}
+
 struct Answer: View {
     @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
@@ -441,7 +446,7 @@ struct Answer: View {
     var bubbled = true
     /// Sent again: the new attempt is its own message below, so the button goes away.
     @State private var retried = false
-    @State private var showsReceipt = false
+    @State private var detail: AnswerDetail?
     @State private var confirmsUndo = false
     @State private var undoing = false
 
@@ -449,10 +454,18 @@ struct Answer: View {
     private var hasReceipt: Bool { item.status != .running && (!item.events.isEmpty || !item.changes.isEmpty) }
 
     private var menuActions: [MenuAction] {
-        guard hasReceipt else { return [] }
-        var extra = [MenuAction(title: "查看改动", separated: true) { showsReceipt = true }]
-        if item.undoable && !undone {
-            extra.append(MenuAction(title: "撤销这次改动", destructive: true) { confirmsUndo = true })
+        var extra: [MenuAction] = []
+        if !item.citations.isEmpty {
+            extra.append(MenuAction(title: "查看出处", separated: extra.isEmpty) { detail = .citations })
+        }
+        if item.status != .running && !item.links.isEmpty {
+            extra.append(MenuAction(title: "网页来源", separated: extra.isEmpty) { detail = .links })
+        }
+        if hasReceipt {
+            extra.append(MenuAction(title: "查看改动", separated: extra.isEmpty) { detail = .receipt })
+            if item.undoable && !undone {
+                extra.append(MenuAction(title: "撤销这次改动", destructive: true) { confirmsUndo = true })
+            }
         }
         return extra
     }
@@ -460,12 +473,6 @@ struct Answer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             content
-            if !item.citations.isEmpty { Quotes(citations: item.citations) }
-            if item.status != .running && !item.links.isEmpty {
-                WebSources(links: item.links)
-                    .text(.footnote)
-                    .foregroundStyle(.secondary)
-            }
             if undone {
                 Label("已撤销", icon: .undo, size: 11)
                     .labelStyle(Compact())
@@ -477,8 +484,15 @@ struct Answer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
         .messageMenu(item.answered, extra: menuActions)
-        .popover(isPresented: $showsReceipt) {
-            ReceiptDetailView(item: item, isPresented: $showsReceipt, confirmsUndo: $confirmsUndo, undoing: $undoing)
+        .popover(item: $detail) { which in
+            switch which {
+            case .citations:
+                CitationsDetailView(citations: item.citations) { detail = nil }
+            case .links:
+                WebSourcesDetailView(links: item.links) { detail = nil }
+            case .receipt:
+                ReceiptDetailView(item: item, close: { detail = nil }, confirmsUndo: $confirmsUndo, undoing: $undoing)
+            }
         }
         .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
             Button("撤销", role: .destructive) {
@@ -486,7 +500,7 @@ struct Answer: View {
                 Task {
                     await actions.undo(item)
                     undoing = false
-                    showsReceipt = false
+                    detail = nil
                 }
             }
         } message: {
@@ -660,135 +674,15 @@ struct Quiet: ButtonStyle {
     }
 }
 
-/// Translucent single-line capsule under a reply (after Dot's `Source >` and Cue's `Memory updated >`).
-private struct QuietPill: ButtonStyle {
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(hovered && enabled ? .primary : .secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Tokens.bubble.opacity(hovered || configuration.isPressed ? 0.95 : 0.62), in: .capsule)
-            .opacity(configuration.isPressed || !enabled ? 0.65 : 1)
-            .contentShape(.capsule)
-            .onHover { hovered = $0 }
-            .motion(.press, value: hovered)
-    }
-}
-
-/// Turn change details opened from the message's context menu (`查看改动`): merged reminder edits, changed note links,
-/// and a clearly scoped undo for the whole commit.
-private struct ReceiptDetailView: View {
-    @Environment(Conversation.self) private var conversation
-    @Environment(\.conversationActions) private var actions
-    let item: Item
-    @Binding var isPresented: Bool
-    @Binding var confirmsUndo: Bool
-    @Binding var undoing: Bool
+/// Shared popover (macOS) / content-hugging sheet (iOS) container for message context-menu details.
+private struct DetailSheet<Content: View>: View {
+    @ViewBuilder var content: Content
     @State private var sheetHeight: CGFloat = 0
-
-    private var undone: Bool { item.commit.hasPrefix("已撤销") }
-    private var scheduleItems: [ScheduleReceipt] { ScheduleReceipt.parse(item.events) }
-    private var notes: [String] { item.listedChanges }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !scheduleItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(scheduleItems) { entry in
-                            Button {
-                                isPresented = false
-                                if let job = matchingJob(for: entry) {
-                                    actions.open(.job(job.id))
-                                } else {
-                                    actions.open(.schedule)
-                                }
-                            } label: {
-                                HStack(alignment: .center, spacing: 8) {
-                                    HStack(alignment: .top, spacing: 9) {
-                                        Icon(entry.icon, size: 13)
-                                            .foregroundStyle(entry.kind == .removed ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.secondary))
-                                            .padding(.top, 2)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            if !entry.timing.isEmpty {
-                                                Text(entry.timing)
-                                                    .text(.caption, weight: .medium)
-                                                    .foregroundStyle(.secondary)
-                                                    .monospacedDigit()
-                                            }
-                                            if !entry.title.isEmpty {
-                                                Text(entry.title)
-                                                    .text(.footnote)
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(3)
-                                                    .multilineTextAlignment(.leading)
-                                            }
-                                        }
-                                    }
-                                    Spacer(minLength: 4)
-                                    Icon(.forward, size: 10).foregroundStyle(.tertiary)
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if !scheduleItems.isEmpty && !notes.isEmpty {
-                    Divider()
-                }
-
-                if !notes.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(notes, id: \.self) { path in
-                            Button {
-                                isPresented = false
-                                actions.open(.note(NoteReference(path: path)))
-                            } label: {
-                                HStack(spacing: 9) {
-                                    Icon(undone ? .undo : .pencil, size: 13).foregroundStyle(.secondary)
-                                    Text(path.noteName).text(.footnote, weight: .medium).foregroundStyle(.primary).lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Icon(.forward, size: 10).foregroundStyle(.tertiary)
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if item.undoable && !undone {
-                    Divider()
-                    Button {
-                        isPresented = false
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(300))
-                            confirmsUndo = true
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Icon(.undo, size: 13)
-                            Text("撤销这次改动").text(.footnote, weight: .medium)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(Tokens.danger)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(undoing)
-                } else if undone {
-                    Divider()
-                    HStack(spacing: 6) {
-                        Icon(.undo, size: 12)
-                        Text(item.commit.isEmpty ? "已撤销" : item.commit).text(.caption)
-                    }
-                    .foregroundStyle(.secondary)
-                }
+                content
             }
             #if os(iOS)
             .padding(.horizontal, 20)
@@ -808,6 +702,119 @@ private struct ReceiptDetailView: View {
         .presentationDragIndicator(.visible)
         #endif
     }
+}
+
+/// Turn change details opened from the message's context menu (`查看改动`): merged reminder edits, changed note links,
+/// and a clearly scoped undo for the whole commit.
+private struct ReceiptDetailView: View {
+    @Environment(Conversation.self) private var conversation
+    @Environment(\.conversationActions) private var actions
+    let item: Item
+    let close: () -> Void
+    @Binding var confirmsUndo: Bool
+    @Binding var undoing: Bool
+
+    private var undone: Bool { item.commit.hasPrefix("已撤销") }
+    private var scheduleItems: [ScheduleReceipt] { ScheduleReceipt.parse(item.events) }
+    private var notes: [String] { item.listedChanges }
+
+    var body: some View {
+        DetailSheet {
+            if !scheduleItems.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(scheduleItems) { entry in
+                        Button {
+                            close()
+                            if let job = matchingJob(for: entry) {
+                                actions.open(.job(job.id))
+                            } else {
+                                actions.open(.schedule)
+                            }
+                        } label: {
+                            HStack(alignment: .center, spacing: 8) {
+                                HStack(alignment: .top, spacing: 9) {
+                                    Icon(entry.icon, size: 13)
+                                        .foregroundStyle(entry.kind == .removed ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.secondary))
+                                        .padding(.top, 2)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        if !entry.timing.isEmpty {
+                                            Text(entry.timing)
+                                                .text(.caption, weight: .medium)
+                                                .foregroundStyle(.secondary)
+                                                .monospacedDigit()
+                                        }
+                                        if !entry.title.isEmpty {
+                                            Text(entry.title)
+                                                .text(.footnote)
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(3)
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !scheduleItems.isEmpty && !notes.isEmpty {
+                Divider()
+            }
+
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(notes, id: \.self) { path in
+                        Button {
+                            close()
+                            actions.open(.note(NoteReference(path: path)))
+                        } label: {
+                            HStack(spacing: 9) {
+                                Icon(undone ? .undo : .pencil, size: 13).foregroundStyle(.secondary)
+                                Text(path.noteName).text(.footnote, weight: .medium).foregroundStyle(.primary).lineLimit(1)
+                                Spacer(minLength: 4)
+                                Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if item.undoable && !undone {
+                Divider()
+                Button {
+                    close()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        confirmsUndo = true
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Icon(.undo, size: 13)
+                        Text("撤销这次改动").text(.footnote, weight: .medium)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Tokens.danger)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(undoing)
+            } else if undone {
+                Divider()
+                HStack(spacing: 6) {
+                    Icon(.undo, size: 12)
+                    Text(item.commit.isEmpty ? "已撤销" : item.commit).text(.caption)
+                }
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
 
     private func matchingJob(for entry: ScheduleReceipt) -> Schedule.Job? {
         guard let jobs = conversation.schedule?.jobs else { return nil }
@@ -818,98 +825,78 @@ private struct ReceiptDetailView: View {
     }
 }
 
-private struct WebSources: View {
+/// Web sources opened from the message's context menu (`网页来源`).
+private struct WebSourcesDetailView: View {
     let links: [WebLink]
-    @State private var isPresented = false
-    @State private var sheetHeight: CGFloat = 0
+    let close: () -> Void
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let first = links[0].site
-        Button { isPresented = true } label: {
-            HStack(spacing: 5) {
-                Icon(.globe, size: 11)
-                Text(links.count == 1 ? first : "\(first) +\(links.count - 1)").lineLimit(1)
-                Icon(.forward, size: 9).foregroundStyle(.tertiary)
-            }
-        }
-        .buttonStyle(QuietPill())
-        .accessibilityLabel("查看 \(links.count) 个网页来源")
-        .popover(isPresented: $isPresented) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(links) { link in
-                        Button {
-                            if let url = URL(string: link.url) { openURL(url) }
-                            isPresented = false
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(link.title.isEmpty ? link.site : link.title).text(.footnote, weight: .medium).lineLimit(2)
-                                Text(link.site).text(.caption).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
+        DetailSheet {
+            ForEach(links) { link in
+                Button {
+                    if let url = URL(string: link.url) { openURL(url) }
+                    close()
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(link.title.isEmpty ? link.site : link.title)
+                                .text(.footnote, weight: .medium)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Text(link.site).text(.caption).foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        Spacer(minLength: 4)
+                        Icon(.forward, size: 10).foregroundStyle(.tertiary)
                     }
+                    .contentShape(.rect)
                 }
-                #if os(iOS)
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 20)
-                #else
-                .padding(14)
-                #endif
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { sheetHeight = $0 }
+                .buttonStyle(.plain)
             }
-            #if os(macOS)
-            .frame(width: 320)
-            .frame(maxHeight: 360)
-            #else
-            .presentationCompactAdaptation(.sheet)
-            .presentationDetents(sheetHeight > 0 ? [.height(min(max(sheetHeight + 12, 140), 420)), .large] : [.medium])
-            .presentationDragIndicator(.visible)
-            #endif
         }
     }
 }
 
-/// Where the answer came from: the note lines themselves, marked as Max would mark them. The first two show; the rest wait
-/// behind one line. Each opens its note at that line.
-private struct Quotes: View {
+/// Verified `~/AI` source excerpts opened from the message's context menu (`查看出处`), each jumping to its note line.
+private struct CitationsDetailView: View {
     @Environment(\.conversationActions) private var actions
     let citations: [Citation]
-    @State private var showsAll = false
+    let close: () -> Void
 
     var body: some View {
         let unique = citations.reduce(into: [Citation]()) { if !$0.contains($1) { $0.append($1) } }
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(showsAll ? unique : Array(unique.prefix(2))) { citation in
-                Button { actions.open(.note(NoteReference(citation))) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        let quote = Markdown.plainSummary(citation.quote)
-                        if !quote.isEmpty {
-                            Text(quote)
-                                .text(.body)
-                                .lineSpacing(5)
-                                .lineLimit(3)
-                                .multilineTextAlignment(.leading)
-                                .textRenderer(Marker())
-                                .padding(.horizontal, 3)
+        DetailSheet {
+            ForEach(unique) { citation in
+                Button {
+                    close()
+                    actions.open(.note(NoteReference(citation)))
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            let quote = Markdown.plainSummary(citation.quote)
+                            if !quote.isEmpty {
+                                Text(quote)
+                                    .text(.footnote)
+                                    .foregroundStyle(.primary)
+                                    .lineSpacing(4)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                                    .textRenderer(Marker())
+                                    .padding(.horizontal, 3)
+                            }
+                            Text("\(citation.path.noteName) · 第 \(citation.line) 行")
+                                .text(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        Text("\(citation.path.noteName) · 第 \(citation.line) 行").text(.footnote).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Icon(.forward, size: 10).foregroundStyle(.tertiary)
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .help(citation.path)
                 .accessibilityLabel("出处：\(citation.path) 第 \(citation.line) 行：\(citation.quote)")
-                .transition(.reveal)
-            }
-            if unique.count > 2 {
-                Button(showsAll ? "收起" : "还有 \(unique.count - 2) 处出处") { withMotion(.expand) { showsAll.toggle() } }
-                    .buttonStyle(Quiet())
-                    .text(.footnote)
             }
         }
     }
