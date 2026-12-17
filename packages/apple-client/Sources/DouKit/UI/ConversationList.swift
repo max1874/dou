@@ -136,13 +136,15 @@ public struct ConversationList<Composer: View>: View {
             }
             .scrollTargetLayout()
             #if os(macOS)
-            .frame(maxWidth: 1080)
+            .frame(maxWidth: 780)
             .padding(.horizontal, 28)
+            .padding(.top, 68)
+            .padding(.bottom, 16)
             #else
             .frame(maxWidth: Tokens.column)
             .padding(.horizontal, 20)
-            #endif
             .padding(.vertical, 16)
+            #endif
             .frame(maxWidth: .infinity)
             .frame(minHeight: viewport, alignment: .bottom)
         }
@@ -154,8 +156,13 @@ public struct ConversationList<Composer: View>: View {
         .scrollEdgeEffectHidden(true, for: .top)
         .mask {
             VStack(spacing: 0) {
+                #if os(macOS)
+                Color.clear.frame(height: 62)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                #else
                 Color.clear.frame(height: bar)
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                #endif
                 Color.black
             }
             .ignoresSafeArea()

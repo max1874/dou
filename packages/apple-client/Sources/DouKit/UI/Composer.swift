@@ -116,10 +116,10 @@ public struct Composer: View {
         .padding(.trailing, 8)
         .padding(.vertical, 8)
         .background(Tokens.field, in: .rect(cornerRadius: Tokens.fieldRadius))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.fieldRadius).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+        .overlay(RoundedRectangle(cornerRadius: Tokens.fieldRadius).strokeBorder(.separator.opacity(0.75), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.03), radius: 3, y: 1)
         #if os(macOS)
-        .frame(maxWidth: 1080)
+        .frame(maxWidth: 780)
         .padding(.horizontal, 28)
         .padding(.bottom, 14)
         #else

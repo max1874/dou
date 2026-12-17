@@ -1,18 +1,25 @@
 import DouKit
 import SwiftUI
 
-/// The one window: a native collapsible sidebar (Muse-style: Dou identity, pages, upcoming reminders, settings & search
-/// footer), the chosen page filling the detail pane cleanly without dead margins, and an optional trailing inspector.
+/// The one window: one seamless silk-white (or deep charcoal) canvas split by a single 0.5px hairline into a quiet,
+/// collapsible Muse-style sidebar and the active page, with Dou's floating avatar anchoring the top of the conversation.
 struct MainView: View {
     @Environment(Model.self) private var model
-    @State private var visibility = NavigationSplitViewVisibility.all
+    @State private var showsSidebar = true
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView(columnVisibility: $visibility) {
-            Sidebar()
-                .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 280)
-        } detail: {
+        HStack(spacing: 0) {
+            if showsSidebar {
+                Sidebar()
+                    .frame(width: 228)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Rectangle()
+                    .fill(.separator.opacity(0.6))
+                    .frame(width: 0.5)
+                    .ignoresSafeArea(edges: .top)
+            }
+
             Group {
                 switch model.page {
                 case .talk:
@@ -20,27 +27,41 @@ struct MainView: View {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
-                case .schedule: SchedulePage()
-                case .search: SearchPage()
-                case .settings: SettingsPage()
+                    .overlay(alignment: .top) {
+                        ChatHeader(showsSidebar: $showsSidebar, state: state, offline: offline)
+                    }
+                case .schedule:
+                    SchedulePage()
+                        .overlay(alignment: .topLeading) {
+                            if !showsSidebar {
+                                SidebarToggleButton(showsSidebar: $showsSidebar)
+                                    .padding(.leading, 18)
+                                    .padding(.top, 8)
+                            }
+                        }
+                case .search:
+                    SearchPage()
+                        .overlay(alignment: .topLeading) {
+                            if !showsSidebar {
+                                SidebarToggleButton(showsSidebar: $showsSidebar)
+                                    .padding(.leading, 18)
+                                    .padding(.top, 8)
+                            }
+                        }
+                case .settings:
+                    SettingsPage()
+                        .overlay(alignment: .topLeading) {
+                            if !showsSidebar {
+                                SidebarToggleButton(showsSidebar: $showsSidebar)
+                                    .padding(.leading, 18)
+                                    .padding(.top, 8)
+                            }
+                        }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(.windowBackground))
-            // Said over whatever page is open, and only when there is something to say: Dou cannot be reached.
-            .overlay(alignment: .top) {
-                if !state.isEmpty {
-                    Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                        .help(offline)
-                        .padding(.horizontal, 12).frame(height: 26)
-                        .background(Tokens.bubble, in: .capsule)
-                        .padding(.top, 6)
-                        .transition(.opacity)
-                }
-            }
-            .motion(.presence, value: state)
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(Tokens.canvas), ignoresSafeAreaEdges: .all)
         .frame(minWidth: 680, minHeight: 460)
         .toolbar(removing: .title)
         .toolbar {
@@ -66,6 +87,7 @@ struct MainView: View {
             }
         }
         .motion(.presence, value: model.viewing?.name)
+        .motion(.panel, value: showsSidebar)
         .toolbar(model.viewing == nil ? .automatic : .hidden, for: .windowToolbar)
         .environment(model.conversation)
         .environment(\.conversationActions, actions)
@@ -108,74 +130,31 @@ struct MainView: View {
     }
 }
 
-/// Native macOS sidebar (after Meta Muse's large-screen layout): Dou identity at top, primary pages, upcoming scheduled
-/// reminders when present, and a quiet settings + search footer.
+/// Quiet Muse-style sidebar on the same silk canvas: title, thin-line primary navigation, calm whitespace, and
+/// settings + search footer. Zero side-panel clutter.
 private struct Sidebar: View {
     @Environment(Model.self) private var model
 
-    private var upcomingJobs: [Schedule.Job] {
-        (model.conversation.schedule?.jobs ?? [])
-            .filter { !$0.paused }
-            .sorted { ($0.next ?? .distantFuture) < ($1.next ?? .distantFuture) }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Face(size: 28, online: model.conversation.connection == .online)
-                Text("Dou")
-                    .font(.title3.weight(.semibold))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 14)
+            Text("Dou")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
 
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 SidebarRow(name: "对话", icon: .talk, chosen: model.page == .talk) {
                     model.page = .talk
                 }
-                SidebarRow(
-                    name: "定时任务",
-                    icon: .clock,
-                    badge: upcomingJobs.isEmpty ? nil : "\(upcomingJobs.count)",
-                    chosen: model.page == .schedule
-                ) {
+                SidebarRow(name: "定时任务", icon: .clock, chosen: model.page == .schedule) {
                     model.page = .schedule
                 }
             }
             .padding(.horizontal, 10)
 
-            if !upcomingJobs.isEmpty {
-                Divider()
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-
-                Text("即将提醒")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(upcomingJobs.prefix(6)) { job in
-                            SidebarJobRow(
-                                job: job,
-                                selected: model.showsInspector && model.opened.last == .job(job.id)
-                            ) {
-                                model.open(.job(job.id))
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                }
-                .scrollIndicators(.never)
-            } else {
-                Spacer(minLength: 0)
-            }
-
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             HStack(spacing: 8) {
                 SidebarFooterIcon(name: "设置", icon: .settings, chosen: model.page == .settings) {
@@ -185,25 +164,82 @@ private struct Sidebar: View {
                     model.page = .search
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Floating conversation header anchored at top-center (after Meta Muse): collapsible sidebar button on the left,
+/// Dou's face and quiet name pill in the center so messages glide softly beneath it.
+private struct ChatHeader: View {
+    @Binding var showsSidebar: Bool
+    let state: String
+    let offline: String
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            HStack {
+                SidebarToggleButton(showsSidebar: $showsSidebar)
+                    .padding(.top, 2)
+                Spacer(minLength: 0)
+            }
+            VStack(spacing: -6) {
+                Face(size: 40)
+                Text(state.isEmpty ? "Dou" : state)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Tokens.canvas, in: .capsule)
+                    .overlay(Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.04), radius: 4, y: 1)
+                    .help(offline)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .ignoresSafeArea(edges: .top)
+    }
+}
+
+private struct SidebarToggleButton: View {
+    @Binding var showsSidebar: Bool
+    @State private var hovered = false
+
+    var body: some View {
+        Button {
+            withMotion(.panel) { showsSidebar.toggle() }
+        } label: {
+            Icon(.sidebar, size: 14)
+                .foregroundStyle(hovered ? .primary : .secondary)
+                .frame(width: 32, height: 32)
+                .background(Tokens.field.opacity(hovered ? 1 : 0.85), in: .circle)
+                .overlay(Circle().strokeBorder(.separator.opacity(0.65), lineWidth: 0.5))
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        .help(showsSidebar ? "收起侧栏（⌃⌘S）" : "展开侧栏（⌃⌘S）")
+        .accessibilityLabel(showsSidebar ? "收起侧栏" : "展开侧栏")
     }
 }
 
 private struct SidebarRow: View {
     let name: String
     let icon: Icon.Kind
-    var badge: String? = nil
     let chosen: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
-                Icon(icon, size: 15, filled: chosen)
+            HStack(spacing: 10) {
+                // Keep every sidebar icon in the same crisp outline weight (after Meta Muse).
+                Icon(icon, size: 16, filled: false)
                     .foregroundStyle(chosen ? .primary : .secondary)
                     .frame(width: 18)
                 Text(name)
@@ -211,63 +247,16 @@ private struct SidebarRow: View {
                     .foregroundStyle(chosen ? .primary : .secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let badge {
-                    Text(badge)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                }
             }
             .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(.primary.opacity(chosen ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .frame(height: 38)
+            .background(.primary.opacity(chosen ? 0.055 : hovered ? 0.03 : 0), in: .rect(cornerRadius: 10, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .motion(.press, value: chosen)
         .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-private struct SidebarJobRow: View {
-    let job: Schedule.Job
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(job.title)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary.opacity(selected ? 1 : 0.88))
-                    .lineLimit(1)
-                if let next = job.next {
-                    Text(Self.coming(next))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.primary.opacity(selected ? 0.08 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 8, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .motion(.press, value: hovered)
-    }
-
-    private static func coming(_ next: Date) -> String {
-        let day = next.beijingDay
-        if day == Date.now.beijingDay { return "今天 " + next.clock }
-        if day == Date.now.addingTimeInterval(86_400).beijingDay { return "明天 " + next.clock }
-        let date = Calendar.current.dateComponents([.month, .day], from: next)
-        return "\(date.month!) 月 \(date.day!) 日 \(next.clock)"
     }
 }
 
@@ -280,10 +269,11 @@ private struct SidebarFooterIcon: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 15, filled: chosen)
+            Icon(icon, size: 15, filled: false)
                 .foregroundStyle(chosen ? .primary : .secondary)
-                .frame(width: 32, height: 32)
-                .background(.primary.opacity(chosen ? 0.10 : hovered ? 0.06 : 0.03), in: .circle)
+                .frame(width: 34, height: 34)
+                .background(Tokens.field, in: .circle)
+                .overlay(Circle().strokeBorder(.separator.opacity(chosen ? 0.9 : hovered ? 0.8 : 0.6), lineWidth: 0.5))
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -309,9 +299,10 @@ private struct SidebarSearchPill: View {
                     .foregroundStyle(chosen ? .primary : .secondary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background(.primary.opacity(chosen ? 0.10 : hovered ? 0.06 : 0.04), in: .capsule)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Tokens.field, in: .capsule)
+            .overlay(Capsule().strokeBorder(.separator.opacity(chosen ? 0.9 : hovered ? 0.8 : 0.6), lineWidth: 0.5))
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
