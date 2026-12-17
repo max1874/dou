@@ -128,7 +128,7 @@ Counted once per product a person can enter; aliases count once. Left out: Mem (
 
 ### Cindy (XD Inc.)
 
-Recorded 2026-11-19, after a colleague of Max's said it looks much like Dou; its code was read on 2026-10-28 (`~/AI/2026/1028-cindy-读仓库/README.md`). An open-source local-first agent: Electron desktop, Expo phone app, tasks from Feishu and Slack, scheduled automations.
+Recorded 2026-11-19, after a colleague of Max's said it looks much like Dou; its code was read on 2026-10-28 (`~/AI/Research/Repos/2026-10-28-cindy-读仓库/README.md`). An open-source local-first agent: Electron desktop, Expo phone app, tasks from Feishu and Slack, scheduled automations.
 
 - It wraps existing harnesses (Claude Code, Codex, Pi). Dou is its own agent loop (Max, 2026-11-17: "不只是给 Codex 套个飞书入口").
 - It is built for many users, with accounts and memory synced through Cindy's service. Dou is one person, one Dou, with `~/AI` as its only memory.
@@ -158,7 +158,7 @@ Recorded 2026-12-15 (Max: "还有 cindy today.ai 之类的呢") from press and i
 
 ### naiwa
 
-Read 2026-12-08 (`~/AI/2026/1208-naiwa-读仓库/README.md`, commit `b7fbe16`): a friend of Max's open-source, multi-user Muse. A routing chat agent per user (a Durable Object) delegates long work to background workflows that can open a throwaway cloud computer (E2B and Chrome); memory is cards in a database tidied nightly ("dreaming"); every write asks for approval.
+Read 2026-12-08 (`~/AI/Projects/Dou/2026-12-08-naiwa-读仓库/README.md`, commit `b7fbe16`): a friend of Max's open-source, multi-user Muse. A routing chat agent per user (a Durable Object) delegates long work to background workflows that can open a throwaway cloud computer (E2B and Chrome); memory is cards in a database tidied nightly ("dreaming"); every write asks for approval.
 
 - Its shape is mostly what Dou rules out: routing then delegating (dropped by Dou on 2026-11-18), a clear-conversation menu item, an input box per task, a card for every write, memories without sources.
 - Worth taking, recorded in that note: evals with expected tool calls and repeats, background tasks saved step by step so a restart resumes mid-task, one place that wraps all third-party content as untrusted.

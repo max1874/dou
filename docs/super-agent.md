@@ -2,7 +2,7 @@
 
 Dou's background tasks come from DeepSeek's article *Super-agent 设计探索* and its public prototype, [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype). This page records what Dou adopted, what waits for a later capability, and what it leaves out, each with the reason, so a later session does not reopen these or copy the prototype wholesale. Read it with [Architecture](architecture.md) before adding a capability.
 
-The full readings live in `~/AI`: the article in `2026/1109-DeepSeek-Super-agent-精读/notes.md`, and the prototype at commit `8c32a9d`, read file by file against Dou on 2026-11-18, in `2026/1118-dsh-superagent-读仓库/README.md`. That reading covered the documents, prompts and all of `src` except the web panel; the tests were not read and nothing was run.
+The full readings live in `~/AI`: the article in `Projects/Dou/2026-11-09-DeepSeek-Super-agent-精读/notes.md`, and the prototype at commit `8c32a9d`, read file by file against Dou on 2026-11-18, in `Projects/Dou/2026-11-18-dsh-superagent-读仓库/README.md`. That reading covered the documents, prompts and all of `src` except the web panel; the tests were not read and nothing was run.
 
 ## What the two sources are
 
