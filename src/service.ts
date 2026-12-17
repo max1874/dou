@@ -16,6 +16,7 @@ import { createDshSdk } from "../packages/dsh-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
+import { consolidation } from "./consolidation.ts";
 import { digest, jobText, latest, next, scheduleNote, shown, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
@@ -425,7 +426,7 @@ export async function serve(location: Location) {
       const { jobs, errors } = await workspace.schedule();
       const now = Date.now();
       const records = store.value.schedule;
-      const current = jobsByKey(jobs);
+      const current = jobsByKey([...jobs, consolidation]);
       const ready: { job: Job; due: number }[] = [];
       const missed: { job: Job; due: number }[] = [];
       let since = now;
