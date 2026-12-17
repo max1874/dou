@@ -6,7 +6,8 @@
 // 45 s, still in the conversation until another message arrives; one containing 长 streams a long answer fast, as a real
 // model does; one containing 登录 says a sign-in link and waits 90 s for the sign-in, as `lark-cli auth login --device-code`
 // does. DOU_DEV_CORE=<an app's Contents/Resources/DouCore/src/client.js> serves that packaged Core instead of this
-// repository's, run by this same Node (the app's own is Contents/Helpers/dou-node).
+// repository's, run by this same Node (the app's own is Contents/Helpers/dou-node). Held-to-talk clips are transcribed for
+// real when DOU_ASR_API_KEY is given (`open-agent-keys run DOU_ASR_API_KEY=VOLC_SPEECH_API_KEY -- node …`).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -237,6 +238,7 @@ const service = spawn(process.execPath, [process.env.DOU_DEV_CORE ?? join(repo, 
   env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, DOU_STATE_DIR: base,
     DOU_BASE_URL: `http://127.0.0.1:${modelPort}`, DOU_MODEL: "stand-in", DOU_HTTP: `${host}:${port}`,
     ...process.env.DOU_RELAY ? { DOU_RELAY: process.env.DOU_RELAY, DOU_LAN: process.env.DOU_LAN ?? `http://${host}:${port}` } : {},
+    ...process.env.DOU_ASR_API_KEY ? { DOU_ASR_API_KEY: process.env.DOU_ASR_API_KEY } : {},
     GIT_AUTHOR_NAME: "Dou fixture", GIT_AUTHOR_EMAIL: "fixture@localhost", GIT_COMMITTER_NAME: "Dou fixture", GIT_COMMITTER_EMAIL: "fixture@localhost" },
 });
 console.log(`Dou for development on http://${host}:${port}; account file: ${join(state, "app.json")}`);

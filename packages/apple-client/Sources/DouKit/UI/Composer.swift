@@ -152,11 +152,18 @@ public struct Composer: View {
     #if os(iOS)
     private var voiceButton: some View {
         let active = voice.recording
-        return Icon(.mic, size: 16, filled: active)
-            .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+        // The press is held by a shape that stays put while the button turns into the recording one: a gesture whose view
+        // is redrawn under the finger is cancelled without ending, and the lift never reaches it.
+        return Color.clear
             .frame(width: buttonSide, height: buttonSide)
-            .background(active ? AnyShapeStyle(voice.mode == .cancel ? Color.secondary : Tokens.danger) : AnyShapeStyle(.quaternary), in: .circle)
-            .scaleEffect(active ? 1.12 : 1)
+            .overlay {
+                Icon(.mic, size: 16, filled: active)
+                    .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+                    .frame(width: buttonSide, height: buttonSide)
+                    .background(active ? AnyShapeStyle(voice.mode == .cancel ? Color.secondary : Tokens.danger) : AnyShapeStyle(.quaternary), in: .circle)
+                    .scaleEffect(active ? 1.12 : 1)
+                    .allowsHitTesting(false)
+            }
             .contentShape(.circle)
             .accessibilityLabel("按住说话")
             .gesture(
@@ -574,13 +581,10 @@ struct MessageField: UIViewRepresentable {
             }
         }
 
-        // Without the keyboard a held press talks, so the field's own taps and loupe wait to see it is not one; with the
-        // keyboard up the field keeps its long press for selecting and pasting.
+        // Without the keyboard a held press talks; with the keyboard up the field keeps its long press for selecting and
+        // pasting. Beginning at 0.3 s it wins over the field's loupe on its own. Making the field's recognizers wait for it
+        // deadlocked: among them are UIKit's relationship recognizers, which it waits for in turn, so it began only at the lift.
         func gestureRecognizerShouldBegin(_ hold: UIGestureRecognizer) -> Bool { hold.view?.isFirstResponder == false }
-
-        func gestureRecognizer(_ hold: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other.view === hold.view && hold.view?.isFirstResponder == false
-        }
     }
 }
 
