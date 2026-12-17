@@ -17,6 +17,10 @@ public struct Composer: View {
     @State private var stopping = false
     #if os(iOS)
     @State private var voice = VoiceRecorder()
+    /// Where ✕ and ■ sit on screen while recording, so a held finger lifted over one chooses it.
+    @State private var targets: [VoiceRecorder.Mode: CGRect] = [:]
+    /// The touch on ↑ began while recording hands-free: its lift sends.
+    @State private var tapSends = false
     #endif
 
     public init(draft: Binding<String>, attachments: Binding<[Attachment]>?,
@@ -61,33 +65,13 @@ public struct Composer: View {
             // Full-width text area on top (Plan A: ChatGPT / Claude / Muse style) so multiline drafts never get squeezed
             // into a narrow column between the leading + and trailing action button.
             #if os(iOS)
-            ZStack(alignment: .leading) {
-                MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: hold) { attachments += $0 }
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 32)
-                    .opacity(talking ? 0 : 1)
-                if voice.recording {
-                    HStack(spacing: 8) {
-                        Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
-                        Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
-                        Spacer()
-                        Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
-                            .text(.footnote)
-                            .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 34)
-                } else if voice.transcribing {
-                    HStack(spacing: 8) {
-                        Typing(dot: 4, relativeTo: .callout)
-                        Text("转写中").text(.footnote).foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 34)
-                }
-            }
+            // While Max talks the field folds away, kept only so a hold that began on it outlives the recording it starts.
+            MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: { hold($0) }) { attachments += $0 }
+                .padding(.horizontal, 8)
+                .frame(minHeight: talking ? 0 : 32)
+                .frame(height: talking ? 0 : nil, alignment: .top)
+                .opacity(talking ? 0 : 1)
+                .allowsHitTesting(voice.held || !talking)
             #else
             // No placeholder: an empty field beside Dou needs no words saying what it is for.
             MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
@@ -97,32 +81,26 @@ public struct Composer: View {
                 .frame(minHeight: 26)
             #endif
             HStack(spacing: 8) {
-                if attaches && !talking { AttachMenu { attachments += $0 } }
-                Spacer(minLength: 0)
-                if canSend {
-                    RoundButton(icon: .send, label: "发送", prominent: true, action: submit)
-                } else if let current {
-                    RoundButton(icon: .stop, label: "停止", prominent: true) {
-                        stopping = true
-                        Task {
-                            await stop(current)
-                            stopping = false
-                        }
-                    }
-                    .disabled(stopping)
-                    .keyboardShortcut(".", modifiers: .command)
-                    .help("停止 Dou 正在做的事（⌘.）")
+                #if os(iOS)
+                if voice.recording {
+                    // As Muse has it: ✕, the clock, the waveform, then ■ to keep the words in the field; the mic has
+                    // become ↑ to send them.
+                    target(.cancel, icon: .close, label: "取消", tint: Tokens.danger)
+                    Text(voice.clockText).text(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                    Waveform(levels: voice.levels).foregroundStyle(ButtonTone.prominentFill)
+                    target(.edit, icon: .stop, label: "停止，文字留在输入框")
+                } else if voice.transcribing {
+                    Typing(dot: 4, relativeTo: .callout).padding(.leading, 12)
+                    Spacer(minLength: 0)
                 } else {
-                    #if os(iOS)
-                    if attaches {
-                        voiceButton
-                    } else {
-                        RoundButton(icon: .send, label: "发送", prominent: false, action: submit).disabled(true)
-                    }
-                    #else
-                    RoundButton(icon: .send, label: "发送", prominent: false, action: submit).disabled(true)
-                    #endif
+                    if attaches { AttachMenu { attachments += $0 } }
+                    Spacer(minLength: 0)
                 }
+                #else
+                if attaches { AttachMenu { attachments += $0 } }
+                Spacer(minLength: 0)
+                #endif
+                action(current)
             }
         }
         .padding(.horizontal, 8)
@@ -155,6 +133,36 @@ public struct Composer: View {
         .motion(.press, value: [canSend, current != nil])
     }
 
+    /// The one slot at the trailing foot. The mic keeps its place while it turns into ↑, so a hold on it is never cut off.
+    @ViewBuilder private func action(_ current: Item?) -> some View {
+        #if os(iOS)
+        if voice.recording || (attaches && !canSend && current == nil && !voice.transcribing) {
+            voiceButton
+        } else {
+            sendOrStop(current)
+        }
+        #else
+        sendOrStop(current)
+        #endif
+    }
+
+    @ViewBuilder private func sendOrStop(_ current: Item?) -> some View {
+        if let current, !canSend {
+            RoundButton(icon: .stop, label: "停止", prominent: true) {
+                stopping = true
+                Task {
+                    await stop(current)
+                    stopping = false
+                }
+            }
+            .disabled(stopping)
+            .keyboardShortcut(".", modifiers: .command)
+            .help("停止 Dou 正在做的事（⌘.）")
+        } else {
+            RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+        }
+    }
+
     private func submit() {
         guard canSend else { return }
         let (words, attached) = (draft, attachments)
@@ -165,36 +173,58 @@ public struct Composer: View {
     }
 
     #if os(iOS)
+    /// The mic, which becomes ↑ while recording. A tap records hands-free; a hold records until the finger lifts, sending
+    /// unless it lifts over ✕ or ■.
     private var voiceButton: some View {
-        let active = voice.recording
-        // The press is held by a shape that stays put while the button turns into the recording one: a gesture whose view
-        // is redrawn under the finger is cancelled without ending, and the lift never reaches it.
-        return Color.clear
+        // The press is held by a shape that stays put while the mic turns into ↑: a gesture whose view is redrawn under the
+        // finger is cancelled without ending, and the lift never reaches it.
+        Color.clear
             .frame(width: buttonSide, height: buttonSide)
             .overlay {
-                Icon(.mic, size: 16, filled: active)
-                    .foregroundStyle(active ? Color.white : ButtonTone.quietInk)
-                    .frame(width: buttonSide, height: buttonSide)
-                    .background(active ? (voice.mode == .cancel ? Color.secondary : Tokens.danger) : ButtonTone.quietFill, in: .circle)
-                    .scaleEffect(active ? 1.12 : 1)
-                    .allowsHitTesting(false)
+                Group {
+                    if voice.recording {
+                        RoundFace(icon: .send, prominent: voice.mode == .send)
+                    } else {
+                        RoundFace(icon: .mic, prominent: false)
+                    }
+                }
+                .allowsHitTesting(false)
             }
             .contentShape(.circle)
-            .accessibilityLabel("按住说话")
+            .accessibilityLabel(voice.recording ? "发送" : "说话")
             .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { hold(.moved($0.translation)) }
-                    .onEnded { _ in hold(.lifted) }
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged {
+                        if voice.handsFree { tapSends = true } else { hold(.moved($0.location)) }
+                    }
+                    .onEnded { _ in
+                        if tapSends {
+                            tapSends = false
+                            end(.send)
+                        } else {
+                            hold(.lifted, locks: true)
+                        }
+                    }
             )
     }
 
+    private func target(_ mode: VoiceRecorder.Mode, icon: Icon.Kind, label: String, tint: Color? = nil) -> some View {
+        RoundButton(icon: icon, label: label, prominent: voice.mode == mode, tint: tint) { end(mode) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { targets[mode] = $0 }
+    }
+
     /// A finger held on the mic, or on the field while it has no keyboard: talking until it lifts.
-    private func hold(_ phase: Hold) {
+    private func hold(_ phase: Hold, locks: Bool = false) {
         switch phase {
-        case .moved(let translation) where voice.recording: voice.update(translation: translation)
+        case .moved(let point) where voice.recording:
+            voice.select(targets.first { $0.value.insetBy(dx: -8, dy: -8).contains(point) }?.key ?? .send)
         case .moved: voice.press()
-        case .lifted: if let captured = voice.release() { talked(captured) }
+        case .lifted: if let captured = voice.release(locks: locks) { talked(captured) }
         }
+    }
+
+    private func end(_ mode: VoiceRecorder.Mode) {
+        if let captured = voice.stop(mode) { talked(captured) }
     }
 
     private func talked(_ captured: (data: Data, mode: VoiceRecorder.Mode)) {
@@ -246,20 +276,33 @@ private struct RoundButton: View {
     let icon: Icon.Kind
     let label: String
     let prominent: Bool
+    var tint: Color?
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: icon == .stop ? 13 : 15, filled: true)
-                .foregroundStyle(prominent ? ButtonTone.prominentInk : ButtonTone.quietInk)
-                .frame(width: buttonSide, height: buttonSide)
-                .background(prominent ? ButtonTone.prominentFill : ButtonTone.quietFill, in: .circle)
+            RoundFace(icon: icon, prominent: prominent, tint: tint)
                 .opacity(enabled || !prominent ? 1 : 0.45)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// A round button's look: filled when it is what Max is about to do (with `tint` in place of ink, as ✕ has red), quiet
+/// otherwise.
+private struct RoundFace: View {
+    let icon: Icon.Kind
+    let prominent: Bool
+    var tint: Color?
+
+    var body: some View {
+        Icon(icon, size: icon == .stop ? 13 : 15, filled: true)
+            .foregroundStyle(prominent ? (tint == nil ? ButtonTone.prominentInk : .white) : ButtonTone.quietInk)
+            .frame(width: buttonSide, height: buttonSide)
+            .background(prominent ? tint ?? ButtonTone.prominentFill : ButtonTone.quietFill, in: .circle)
     }
 }
 
@@ -615,7 +658,6 @@ struct MessageField: UIViewRepresentable {
         var focused: Replying?
         var onHold: (Hold) -> Void
         var syncing = false
-        private var origin = CGPoint.zero
         init(text: Binding<String>, onHold: @escaping (Hold) -> Void) {
             self.text = text
             self.onHold = onHold
@@ -637,12 +679,9 @@ struct MessageField: UIViewRepresentable {
         }
 
         @objc func held(_ hold: UILongPressGestureRecognizer) {
-            let point = hold.location(in: hold.view)
+            let point = hold.location(in: nil)
             switch hold.state {
-            case .began:
-                origin = point
-                onHold(.moved(.zero))
-            case .changed: onHold(.moved(CGSize(width: point.x - origin.x, height: point.y - origin.y)))
+            case .began, .changed: onHold(.moved(point))
             case .ended, .cancelled: onHold(.lifted)
             default: break
             }
@@ -657,7 +696,7 @@ struct MessageField: UIViewRepresentable {
 
 /// A press held on the mic or the field: how far the finger has gone from where it began, then its lift.
 enum Hold {
-    case moved(CGSize)
+    case moved(CGPoint)
     case lifted
 }
 
