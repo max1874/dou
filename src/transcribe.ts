@@ -110,10 +110,11 @@ export async function transcribeAudio(
       model,
       input: {
         messages: [
-          { role: "user", content: [{ audio: dataUri }] },
+          { role: "user", content: [{ type: "input_audio", input_audio: { data: dataUri } }] },
         ],
       },
       parameters: {
+        format,
         asr_options: { enable_itn: true },
         ...(lexicon.hotwords.length ? { vocabulary: Object.fromEntries(lexicon.hotwords.map(word => [word, 4])) } : {}),
       },
