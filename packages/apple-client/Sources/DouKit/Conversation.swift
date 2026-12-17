@@ -83,6 +83,7 @@ public final class Conversation {
                     // The snapshot has every word said so far.
                     self.unshown = []
                     self.items = snapshot.items
+                    self.letGoOfTaken()
                     self.exhaustedTopics = []
                     self.olderCursors = [:]
                     self.topics = snapshot.topics
@@ -160,6 +161,7 @@ public final class Conversation {
         case .item(let item):
             let previous = items.first { $0.id == item.id }
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
+            letGoOfTaken()
             haptic(from: previous, to: item)
         case .historyItem(let item):
             // Only replaced where already loaded: an archived row does not belong at the end of today's conversation.
@@ -251,23 +253,33 @@ public final class Conversation {
     /// Sends a message with what was pasted or dropped beside it; returns a command's reply, or nil when it became a task.
     /// The message being answered goes with it and is let go once it has gone. Until Dou takes the message it is shown as
     /// said, faded: eight photos over a slow uplink took a minute, and with the composer emptied and nothing in the
-    /// conversation, the message looked lost (2026-12-15).
+    /// conversation, the message looked lost (2026-12-15). It stays until its task's item is here, not only until the send
+    /// answers: the answer and the item come by different ways, the answer often first, and the message vanished for a
+    /// moment before it stood again (2026-12-17).
     @discardableResult
     public func send(_ text: String, attachments: [Attachment] = [], topic: String? = nil) async throws -> String? {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         let quote = replying
         let message = Outgoing(text: text, attachments: attachments, quote: quote?.quote)
         outgoing.append(message)
-        defer { outgoing.removeAll { $0.id == message.id } }
+        let sent: (task: Int?, reply: String?)
         do {
-            let reply = try await client.send(text, attachments: attachments, topic: topic, quote: quote).reply
-            if replying == quote { replying = nil }
-            return reply
-        } catch let error as DouError {
-            throw error
+            sent = try await client.send(text, attachments: attachments, topic: topic, quote: quote)
         } catch {
-            throw DouError(message: "连接断了，没发出去。")
+            outgoing.removeAll { $0.id == message.id }
+            throw error as? DouError ?? DouError(message: "连接断了，没发出去。")
         }
+        if replying == quote { replying = nil }
+        if let index = outgoing.firstIndex(where: { $0.id == message.id }) {
+            if let task = sent.task { outgoing[index].task = task } else { outgoing.remove(at: index) }
+        }
+        letGoOfTaken()
+        return sent.reply
+    }
+
+    /// Lets go of sent messages whose items are now in the conversation, in the same change that shows them.
+    private func letGoOfTaken() {
+        outgoing.removeAll { message in message.task.map { task in items.contains { $0.task == task } } ?? false }
     }
 
     public func registerPush(token: String, env: String) {

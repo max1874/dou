@@ -20,6 +20,8 @@ public struct Outgoing: Identifiable, Sendable {
     let photos: [ConversationPhoto]
     let files: [SentFile]
     let quote: Quote?
+    /// The task Dou made of it, once the send has answered; the message stands here until that task's item arrives.
+    var task: Int?
 
     init(text: String, attachments: [Attachment], quote: Quote?) {
         words = text.trimmingCharacters(in: .whitespacesAndNewlines)
