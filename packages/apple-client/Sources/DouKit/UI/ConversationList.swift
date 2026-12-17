@@ -32,18 +32,15 @@ public struct Outgoing: Identifiable, Sendable {
 /// Dou's one conversation, everything said from every entrance: one reading column that keeps to its end as replies
 /// arrive, with the time centred above whatever was said after a while, on another day or from another entrance, and
 /// older pages loading as the top comes near. The composer floats over its foot.
-public struct ConversationList<Composer: View>: View {
+public struct ConversationList<Header: View, Composer: View>: View {
     @Environment(Conversation.self) private var conversation
     private let lines: [LocalLine]
     private let dismiss: (LocalLine) -> Void
+    private let header: Header
     private let composer: Composer
 
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var viewport = CGFloat.zero
-    /// The height of the bar the column scrolls under.
-    @State private var bar = CGFloat.zero
-    /// The bottom scroll inset (safe area + composer bar) so scrolled messages dissolve cleanly before reaching the composer.
-    @State private var foot = CGFloat.zero
     /// The height of the bottom composer bar so the scroll-to-bottom droplet always rests cleanly above it.
     @State private var composerHeight: CGFloat = 68
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
@@ -59,10 +56,17 @@ public struct ConversationList<Composer: View>: View {
     /// Every 频道 at once: there is one Dou, and one conversation with him.
     private let everywhere = Conversation.everywhere
 
-    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in }, @ViewBuilder composer: () -> Composer) {
+    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in },
+                @ViewBuilder header: () -> Header, @ViewBuilder composer: () -> Composer) {
         self.lines = lines
         self.dismiss = dismiss
+        self.header = header()
         self.composer = composer()
+    }
+
+    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in },
+                @ViewBuilder composer: () -> Composer) where Header == EmptyView {
+        self.init(lines: lines, dismiss: dismiss, header: { EmptyView() }, composer: composer)
     }
 
     private enum Row: Identifiable {
@@ -140,51 +144,33 @@ public struct ConversationList<Composer: View>: View {
             }
             .scrollTargetLayout()
             #if os(macOS)
-            .frame(maxWidth: 780)
+            .frame(maxWidth: 740)
             .padding(.horizontal, 28)
-            .padding(.top, 68)
-            .padding(.bottom, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
             #else
             .frame(maxWidth: Tokens.column)
             .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.vertical, 12)
             #endif
             .frame(maxWidth: .infinity)
             .frame(minHeight: viewport, alignment: .bottom)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        // What scrolls under the top header or bottom Liquid Glass composer fades out smoothly so sharp glyphs never
-        // cut across Dou's face or the composer controls.
-        .scrollEdgeEffectHidden(true, for: .top)
-        .scrollEdgeEffectHidden(true, for: .bottom)
-        .mask {
-            VStack(spacing: 0) {
-                #if os(macOS)
-                Color.clear.frame(height: 68)
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
-                #else
-                Color.clear.frame(height: bar)
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
-                #endif
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 24)
-                Color.clear.frame(height: max(foot - 6, 0))
-            }
-            .ignoresSafeArea()
-        }
+        // Let messages scroll underneath the floating Liquid Glass header and composer so real glass refraction shows,
+        // softened at both edges by the system's progressive scroll edge effect instead of an opaque erase mask.
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .modifier(TopSafeAreaBar(header: header))
         .safeAreaBar(edge: .bottom, spacing: 0) {
             composer
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .onScrollGeometryChange(for: Extent.self) {
             Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
-                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom,
-                   bar: $0.contentInsets.top, foot: $0.contentInsets.bottom)
+                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
         } action: { old, new in
             viewport = new.viewport
-            bar = new.bar
-            foot = new.foot
             atEnd = new.end >= new.content - 24
             if new.content == old.content && new.viewport == old.viewport {
                 // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
@@ -238,12 +224,12 @@ public struct ConversationList<Composer: View>: View {
                         }
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, unread > 0 ? 11 : 9)
-                    .frame(height: 32)
+                    .padding(.horizontal, unread > 0 ? 11 : 10)
+                    .frame(height: 34)
                     .glassEffect(.regular.interactive(), in: .capsule)
                     #if os(macOS)
                     .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
                     #endif
                 }
                 .buttonStyle(.plain)
@@ -294,13 +280,23 @@ public struct ConversationList<Composer: View>: View {
     }
 }
 
+private struct TopSafeAreaBar<Header: View>: ViewModifier {
+    let header: Header
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if Header.self == EmptyView.self {
+            content
+        } else {
+            content.safeAreaBar(edge: .top, spacing: 0) { header }
+        }
+    }
+}
+
 private struct Extent: Equatable {
     var content: CGFloat
     var top: CGFloat
     var end: CGFloat
     var viewport: CGFloat
-    var bar: CGFloat
-    var foot: CGFloat
 }
 
 /// When the conversation picked up again: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".
@@ -315,6 +311,8 @@ private struct TimeLine: View {
             .text(.caption)
             .foregroundStyle(.secondary)
             .monospacedDigit()
+            .padding(.top, 10)
+            .padding(.bottom, 2)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
     }

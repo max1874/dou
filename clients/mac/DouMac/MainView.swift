@@ -12,17 +12,16 @@ struct MainView: View {
         @Bindable var model = model
         NavigationSplitView(columnVisibility: $visibility) {
             Sidebar()
-                .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 272)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 280)
         } detail: {
             Group {
                 switch model.page {
                 case .talk:
                     ConversationList(lines: model.lines, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
+                        ChatHeader(state: state, offline: offline)
+                    } composer: {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
-                    }
-                    .overlay(alignment: .top) {
-                        ChatHeader(state: state, offline: offline)
                     }
                 case .schedule: SchedulePage()
                 case .search: SearchPage()
@@ -142,25 +141,28 @@ private struct Sidebar: View {
 }
 
 /// Floating conversation header anchored at top-center (after Meta Muse): Dou's face and Liquid Glass name pill
-/// in the center so messages glide softly beneath it.
+/// sitting in the top safeAreaBar so messages scroll and refract smoothly beneath it.
 private struct ChatHeader: View {
     let state: String
     let offline: String
 
     var body: some View {
-        VStack(spacing: -6) {
-            Face(size: 40)
+        VStack(spacing: -7) {
+            Face(size: 42)
             Text(state.isEmpty ? "Dou" : state)
-                .font(.caption.weight(.medium))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 11)
                 .padding(.vertical, 3)
                 .glassEffect(.regular, in: .capsule)
+                .overlay(Capsule().strokeBorder(.primary.opacity(0.075), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
                 .help(offline)
         }
-        .padding(.top, 10)
-        .ignoresSafeArea(edges: .top)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -173,20 +175,20 @@ private struct SidebarRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 11) {
                 // Keep every sidebar icon in the same crisp outline weight (after Meta Muse).
                 Icon(icon, size: 16, filled: false)
-                    .foregroundStyle(chosen ? .primary : .secondary)
+                    .foregroundStyle(.primary.opacity(chosen ? 1 : 0.75))
                     .frame(width: 18)
                 Text(name)
                     .font(.body.weight(chosen ? .medium : .regular))
-                    .foregroundStyle(chosen ? .primary : .secondary)
+                    .foregroundStyle(.primary.opacity(chosen ? 1 : 0.85))
                     .lineLimit(1)
                 Spacer(minLength: 4)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(.primary.opacity(chosen ? 0.055 : hovered ? 0.03 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(.primary.opacity(chosen ? 0.055 : hovered ? 0.03 : 0), in: .rect(cornerRadius: 12, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -206,9 +208,10 @@ private struct SidebarFooterIcon: View {
     var body: some View {
         Button(action: action) {
             Icon(icon, size: 15, filled: false)
-                .foregroundStyle(chosen ? .primary : .secondary)
-                .frame(width: 34, height: 34)
+                .foregroundStyle(.primary.opacity(chosen ? 1 : 0.78))
+                .frame(width: 38, height: 38)
                 .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .circle)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -226,7 +229,7 @@ private struct SidebarSearchPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Icon(.search, size: 13)
                     .foregroundStyle(.secondary)
                 Text("搜索")
@@ -235,8 +238,9 @@ private struct SidebarSearchPill: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .frame(height: 34)
+            .frame(height: 38)
             .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .capsule)
+            .overlay(Capsule().strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)

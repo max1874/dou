@@ -71,7 +71,7 @@ public struct ItemView: View {
                 DouBubble { ReplyText(scheduled.text, fillsWidth: false) }
                     .messageMenu(Replying(id: item.id, from: .dou, text: scheduled.text))
                     #if os(macOS)
-                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: 500, alignment: .leading)
                     #endif
                     .padding(.trailing, 52)
             }
@@ -332,10 +332,10 @@ private struct Asked<Pictures: View, After: View>: View {
             if !words.isEmpty {
                 Text(words)
                     .text(.body)
-                    .lineSpacing(4)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 10)
                     .background(Tokens.userBubble, in: .rect(cornerRadius: Tokens.bubbleRadius, style: .continuous))
             }
             after
@@ -437,7 +437,7 @@ struct DouBubble<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 15)
             .padding(.vertical, 10)
             .background(Tokens.replyBubble, in: .rect(cornerRadius: Tokens.bubbleRadius, style: .continuous))
     }
@@ -490,7 +490,7 @@ struct Answer: View {
             }
         }
         #if os(macOS)
-        .frame(maxWidth: bubbled ? 520 : .infinity, alignment: .leading)
+        .frame(maxWidth: bubbled ? 500 : .infinity, alignment: .leading)
         #endif
         .padding(.trailing, bubbled ? 52 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -554,12 +554,14 @@ struct Answer: View {
         case .stopped:
             if !item.text.isEmpty { replyBody(item.text) }
         case .unfinished:
-            // What Dou had written stays, and under it one outlined block says why he stopped and offers to send it again:
-            // the words in the reading ink, red only on the icon, the button an outline since `userBubble` is Max's words.
+            // What Dou had written stays, and under it a quiet inline row says why he stopped and offers to send again —
+            // no heavy outer box border competing with the conversation's bubbles.
             if item.failure != nil, !item.text.isEmpty { replyBody(item.text) }
             HStack(spacing: 12) {
-                Label { Text(item.failure ?? item.text) } icon: { Icon(.warning, size: 15).foregroundStyle(Tokens.danger) }
-                    .text(.callout)
+                Label { Text(item.failure ?? item.text) } icon: { Icon(.error, size: 14).foregroundStyle(Tokens.danger) }
+                    .labelStyle(Compact())
+                    .text(.footnote)
+                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if item.retryable && !retried {
@@ -568,15 +570,16 @@ struct Answer: View {
                         Task { if !(await actions.retry(item)) { retried = false } }
                     } label: {
                         Text("再试一次").text(.footnote, weight: .medium)
+                            .foregroundStyle(.primary)
                             .padding(.horizontal, 12).padding(.vertical, 5)
-                            .overlay(Capsule().strokeBorder(.separator))
+                            .background(Tokens.bubble, in: .capsule)
                             .contentShape(.capsule)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
         }
     }
 }

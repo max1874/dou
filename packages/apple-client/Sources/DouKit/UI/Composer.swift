@@ -118,10 +118,10 @@ public struct Composer: View {
         #if os(macOS)
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.fieldRadius, style: .continuous)
-                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                .strokeBorder(.primary.opacity(0.075), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.06), radius: 12, y: 3)
-        .frame(maxWidth: 780)
+        .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
+        .frame(maxWidth: 740)
         .padding(.horizontal, 28)
         .padding(.bottom, 14)
         #else

@@ -22,6 +22,7 @@ struct MainView: View {
             ConversationList(lines: lines, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
                 Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
             }
+            .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
