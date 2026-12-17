@@ -17,6 +17,18 @@ Dou has to deliver two outcomes. Instant chat replies are not one of them (Max, 
 
 **Dou is someone Max talks to, not a chat.** This is Max's core definition of a personal agent (Max, 2026-11-20: "我们不能有 chat 的概念，like 我们是在和人（Dou）讲话", then "这就是我对 personal agent 的核心定义"; earlier, 2026-11-19: "personal agent 就没有多 chat 的概念了"). Weigh every design, wording and fix against it. There are no conversations to start, clear or switch, and no fix of the form "start over" or "wait until it is forgotten": a person remembers what was said and when, and corrects a mistake instead of erasing it. Nor are there commands (Max, 2026-11-20: "还有「命令」思维感觉就很不 personal agent"): Max says what he wants in plain words, and Dou understands and acts.
 
+**When memory fails, fix the organization, not the retrieval.** How the notes are organized is part of the memory design, not a given to work around (Max, 2026-12-17: "那说明 ai 的组织有问题 / 你的 mindset 要转变一下", and he asked for this invariant). The occasion was an offline check of memory injection: picking a folder first and then a note lost to picking from a flat list of every note. I had recommended the flat pick because `~/AI`'s folders are not organized by topic.
+
+When Dou cannot find or use something it was told, first ask what in the folder made it hard:
+
+- a kind of thing with no place of its own;
+- a catch-all note;
+- records grouped by date instead of subject;
+- a folder without a summary;
+- a description that does not say what the note holds.
+
+Then change how Dou writes and consolidates. Never tune retrieval to fit the folder as it stands. Never treat `~/AI`'s current layout as the target either: it shows the kind of folder Dou should grow, and it has defects of its own. Changing the real `~/AI`'s layout is Max's decision, since his coding sessions and CI also write there.
+
 ## Where Dou runs
 
 **Dou runs in the cloud; every Mac is a window** (Max, 2026-12-04, choosing C of: the Mac in use runs Dou with the Mac mini taking over while it sleeps / one Mac runs Dou and catches up on waking / Dou in the cloud: "C：Dou 跑在云上，Mac 都只是窗口。然后我们自己用 Macmini == 云"; asked after the MacBook's Dou showed 连不上 while the Mac mini was down: "为什么我 mac 用 dou 还要连另一台 mac 吗"). For Max, the Mac mini is that cloud: it runs the one Dou Core, the Feishu bot, the mail plugin, the schedules and every write to `~/AI` (Max, 2026-11-19: "1. ok … 3. 是的 4. 是的"). One conversation is shared by every entrance, each answer going back where it was asked; Feishu serves only Max's private chat with the bot.
