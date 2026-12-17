@@ -1,25 +1,19 @@
 import DouKit
 import SwiftUI
 
-/// The one window: one seamless silk-white (or deep charcoal) canvas split by a single 0.5px hairline into a quiet,
-/// collapsible Muse-style sidebar and the active page, with Dou's floating avatar anchoring the top of the conversation.
+/// The one window: a native macOS Liquid Glass floating sidebar (quiet Muse-style: Dou title, primary pages, calm
+/// whitespace, settings & search footer), the active page on a silk-white (or deep charcoal) canvas, and Dou's floating
+/// avatar anchoring the top of the conversation.
 struct MainView: View {
     @Environment(Model.self) private var model
-    @State private var showsSidebar = true
+    @State private var visibility = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 0) {
-            if showsSidebar {
-                Sidebar()
-                    .frame(width: 228)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                Rectangle()
-                    .fill(.separator.opacity(0.6))
-                    .frame(width: 0.5)
-                    .ignoresSafeArea(edges: .top)
-            }
-
+        NavigationSplitView(columnVisibility: $visibility) {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 272)
+        } detail: {
             Group {
                 switch model.page {
                 case .talk:
@@ -28,40 +22,17 @@ struct MainView: View {
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
                     .overlay(alignment: .top) {
-                        ChatHeader(showsSidebar: $showsSidebar, state: state, offline: offline)
+                        ChatHeader(state: state, offline: offline)
                     }
-                case .schedule:
-                    SchedulePage()
-                        .overlay(alignment: .topLeading) {
-                            if !showsSidebar {
-                                SidebarToggleButton(showsSidebar: $showsSidebar)
-                                    .padding(.leading, 18)
-                                    .padding(.top, 8)
-                            }
-                        }
-                case .search:
-                    SearchPage()
-                        .overlay(alignment: .topLeading) {
-                            if !showsSidebar {
-                                SidebarToggleButton(showsSidebar: $showsSidebar)
-                                    .padding(.leading, 18)
-                                    .padding(.top, 8)
-                            }
-                        }
-                case .settings:
-                    SettingsPage()
-                        .overlay(alignment: .topLeading) {
-                            if !showsSidebar {
-                                SidebarToggleButton(showsSidebar: $showsSidebar)
-                                    .padding(.leading, 18)
-                                    .padding(.top, 8)
-                            }
-                        }
+                case .schedule: SchedulePage()
+                case .search: SearchPage()
+                case .settings: SettingsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(Tokens.canvas), ignoresSafeAreaEdges: .all)
         }
-        .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(Tokens.canvas), ignoresSafeAreaEdges: .all)
+        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 680, minHeight: 460)
         .toolbar(removing: .title)
         .toolbar {
@@ -87,7 +58,6 @@ struct MainView: View {
             }
         }
         .motion(.presence, value: model.viewing?.name)
-        .motion(.panel, value: showsSidebar)
         .toolbar(model.viewing == nil ? .automatic : .hidden, for: .windowToolbar)
         .environment(model.conversation)
         .environment(\.conversationActions, actions)
@@ -130,8 +100,8 @@ struct MainView: View {
     }
 }
 
-/// Quiet Muse-style sidebar on the same silk canvas: title, thin-line primary navigation, calm whitespace, and
-/// settings + search footer. Zero side-panel clutter.
+/// Quiet Muse-style sidebar inside macOS's floating Liquid Glass sidebar container: title, thin-line primary navigation,
+/// calm whitespace, and settings + search footer. Zero side-panel clutter and no nested glass-on-glass.
 private struct Sidebar: View {
     @Environment(Model.self) private var model
 
@@ -140,9 +110,9 @@ private struct Sidebar: View {
             Text("Dou")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 18)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 14)
 
             VStack(spacing: 4) {
                 SidebarRow(name: "对话", icon: .talk, chosen: model.page == .talk) {
@@ -164,67 +134,33 @@ private struct Sidebar: View {
                     model.page = .search
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
-/// Floating conversation header anchored at top-center (after Meta Muse): collapsible sidebar button on the left,
-/// Dou's face and quiet name pill in the center so messages glide softly beneath it.
+/// Floating conversation header anchored at top-center (after Meta Muse): Dou's face and Liquid Glass name pill
+/// in the center so messages glide softly beneath it.
 private struct ChatHeader: View {
-    @Binding var showsSidebar: Bool
     let state: String
     let offline: String
 
     var body: some View {
-        ZStack(alignment: .top) {
-            HStack {
-                SidebarToggleButton(showsSidebar: $showsSidebar)
-                    .padding(.top, 2)
-                Spacer(minLength: 0)
-            }
-            VStack(spacing: -6) {
-                Face(size: 40)
-                Text(state.isEmpty ? "Dou" : state)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Tokens.canvas, in: .capsule)
-                    .overlay(Capsule().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.04), radius: 4, y: 1)
-                    .help(offline)
-            }
+        VStack(spacing: -6) {
+            Face(size: 40)
+            Text(state.isEmpty ? "Dou" : state)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .glassEffect(.regular, in: .capsule)
+                .help(offline)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, 10)
         .ignoresSafeArea(edges: .top)
-    }
-}
-
-private struct SidebarToggleButton: View {
-    @Binding var showsSidebar: Bool
-    @State private var hovered = false
-
-    var body: some View {
-        Button {
-            withMotion(.panel) { showsSidebar.toggle() }
-        } label: {
-            Icon(.sidebar, size: 14)
-                .foregroundStyle(hovered ? .primary : .secondary)
-                .frame(width: 32, height: 32)
-                .background(Tokens.field.opacity(hovered ? 1 : 0.85), in: .circle)
-                .overlay(Circle().strokeBorder(.separator.opacity(0.65), lineWidth: 0.5))
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .keyboardShortcut("s", modifiers: [.command, .control])
-        .help(showsSidebar ? "收起侧栏（⌃⌘S）" : "展开侧栏（⌃⌘S）")
-        .accessibilityLabel(showsSidebar ? "收起侧栏" : "展开侧栏")
     }
 }
 
@@ -272,8 +208,7 @@ private struct SidebarFooterIcon: View {
             Icon(icon, size: 15, filled: false)
                 .foregroundStyle(chosen ? .primary : .secondary)
                 .frame(width: 34, height: 34)
-                .background(Tokens.field, in: .circle)
-                .overlay(Circle().strokeBorder(.separator.opacity(chosen ? 0.9 : hovered ? 0.8 : 0.6), lineWidth: 0.5))
+                .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -301,8 +236,7 @@ private struct SidebarSearchPill: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(Tokens.field, in: .capsule)
-            .overlay(Capsule().strokeBorder(.separator.opacity(chosen ? 0.9 : hovered ? 0.8 : 0.6), lineWidth: 0.5))
+            .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -335,7 +269,7 @@ private struct SearchPage: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 44)
-                .background(Tokens.bubble, in: .capsule)
+                .glassEffect(.regular, in: .capsule)
             }
             .frame(maxWidth: Tokens.column, alignment: .leading)
             .padding(.horizontal, 20)
@@ -424,7 +358,7 @@ private struct ImageViewer: View {
         .overlay(alignment: .topTrailing) {
             Button(action: close) {
                 Icon(.close, size: 14, filled: true).foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(.white.opacity(0.16), in: .circle).contentShape(.circle)
+                    .frame(width: 32, height: 32).glassEffect(.clear.interactive(), in: .circle).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)

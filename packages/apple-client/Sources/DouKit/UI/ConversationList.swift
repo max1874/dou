@@ -42,6 +42,8 @@ public struct ConversationList<Composer: View>: View {
     @State private var viewport = CGFloat.zero
     /// The height of the bar the column scrolls under.
     @State private var bar = CGFloat.zero
+    /// The height of the bottom composer bar so the scroll-to-bottom droplet always rests cleanly above it.
+    @State private var composerHeight: CGFloat = 68
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
     @State private var newest: String?
     /// Whether the column keeps to its end: until Max scrolls up away from it.
@@ -150,7 +152,11 @@ public struct ConversationList<Composer: View>: View {
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            composer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         // What scrolls up fades out under the bar: the system's edge leaves a blurred ghost of the words behind Dou's
         // face and the window's buttons.
         .scrollEdgeEffectHidden(true, for: .top)
@@ -228,13 +234,11 @@ public struct ConversationList<Composer: View>: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, unread > 0 ? 11 : 9)
                     .frame(height: 32)
-                    .background(Tokens.field, in: .capsule)
-                    .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 20)
-                .padding(.bottom, 12)
+                .padding(.trailing, 24)
+                .padding(.bottom, composerHeight + 8)
                 .accessibilityLabel("回到底部")
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }

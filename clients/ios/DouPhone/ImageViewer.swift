@@ -93,7 +93,7 @@ struct ImageViewer: View {
         Icon(icon, size: 18, filled: true)
             .foregroundStyle(.white)
             .frame(width: 44, height: 44)
-            .glassEffect(.regular, in: .circle)
+            .glassEffect(.regular.interactive(), in: .circle)
             .environment(\.colorScheme, .dark)
     }
 }
