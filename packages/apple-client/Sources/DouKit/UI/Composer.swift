@@ -53,31 +53,35 @@ public struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 #if os(iOS)
-                if voice.recording {
-                    HStack(spacing: 8) {
-                        Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
-                        Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
-                        Spacer()
-                        Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
-                            .text(.footnote)
-                            .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 36)
-                } else if voice.transcribing {
-                    HStack(spacing: 8) {
-                        Typing(dot: 4, relativeTo: .callout)
-                        Text("转写中").text(.footnote).foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 36)
-                } else {
-                    if attaches { AttachMenu { attachments += $0 } }
-                    MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
+                let talking = voice.recording || voice.transcribing
+                if attaches && !talking { AttachMenu { attachments += $0 } }
+                // The field stays while Max talks, only hidden: a hold that began on it must outlive the recording it starts.
+                ZStack(alignment: .leading) {
+                    MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: hold) { attachments += $0 }
                         .padding(.vertical, 5)
                         .frame(minHeight: 30)
+                        .opacity(talking ? 0 : 1)
+                    if voice.recording {
+                        HStack(spacing: 8) {
+                            Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 8, height: 8)
+                            Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
+                            Spacer()
+                            Text(voice.mode == .cancel ? "松开取消" : voice.mode == .edit ? "松开编辑" : "松开发送 · 上滑编辑 · 左滑取消")
+                                .text(.footnote)
+                                .foregroundStyle(voice.mode == .cancel ? Tokens.danger : .secondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                    } else if voice.transcribing {
+                        HStack(spacing: 8) {
+                            Typing(dot: 4, relativeTo: .callout)
+                            Text("转写中").text(.footnote).foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                    }
                 }
                 #else
                 if attaches { AttachMenu { attachments += $0 } }
@@ -157,37 +161,44 @@ public struct Composer: View {
             .accessibilityLabel("按住说话")
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if voice.recording { voice.update(translation: value.translation) } else { voice.press() }
-                    }
-                    .onEnded { _ in
-                        guard let captured = voice.release() else { return }
-                        Task {
-                            voice.setTranscribing(true)
-                            defer { voice.setTranscribing(false) }
-                            do {
-                                let text = try await conversation.transcribe(audio: captured.data)
-                                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !text.isEmpty else {
-                                    voice.error = "没听清刚才说了什么。"
-                                    return
-                                }
-                                if captured.mode == .edit {
-                                    draft = draft.isEmpty ? text : draft + " " + text
-                                } else {
-                                    let attached = attachments
-                                    attachments = []
-                                    if !(await send(text, attached)) {
-                                        draft = text
-                                        attachments = attached
-                                    }
-                                }
-                            } catch {
-                                voice.error = error.localizedDescription
-                            }
-                        }
-                    }
+                    .onChanged { hold(.moved($0.translation)) }
+                    .onEnded { _ in hold(.lifted) }
             )
+    }
+
+    /// A finger held on the mic, or on the field while it has no keyboard: talking until it lifts.
+    private func hold(_ phase: Hold) {
+        switch phase {
+        case .moved(let translation) where voice.recording: voice.update(translation: translation)
+        case .moved: voice.press()
+        case .lifted: if let captured = voice.release() { talked(captured) }
+        }
+    }
+
+    private func talked(_ captured: (data: Data, mode: VoiceRecorder.Mode)) {
+        Task {
+            voice.setTranscribing(true)
+            defer { voice.setTranscribing(false) }
+            do {
+                let text = try await conversation.transcribe(audio: captured.data).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else {
+                    voice.error = "没听清刚才说了什么。"
+                    return
+                }
+                if captured.mode == .edit {
+                    draft = draft.isEmpty ? text : draft + " " + text
+                } else {
+                    let attached = attachments
+                    attachments = []
+                    if !(await send(text, attached)) {
+                        draft = text
+                        attachments = attached
+                    }
+                }
+            } catch {
+                voice.error = error.localizedDescription
+            }
+        }
     }
     #endif
 }
@@ -499,13 +510,18 @@ struct MessageField: UIViewRepresentable {
     /// Takes the keyboard each time this becomes something new: the message chosen to answer.
     var focus: Replying?
     var onSubmit: () -> Void
+    var onHold: (Hold) -> Void
     var onAttach: ([Attachment]) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, onHold: onHold) }
 
     func makeUIView(context: Context) -> PastingTextView {
         let view = PastingTextView()
         view.delegate = context.coordinator
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+        hold.minimumPressDuration = 0.3
+        hold.delegate = context.coordinator
+        view.addGestureRecognizer(hold)
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
@@ -517,6 +533,7 @@ struct MessageField: UIViewRepresentable {
 
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.onHold = onHold
         view.onAttach = onAttach
         if view.text != text { view.text = text }
         if context.coordinator.focused != focus {
@@ -533,13 +550,44 @@ struct MessageField: UIViewRepresentable {
         return CGSize(width: width, height: min(height, limit))
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var text: Binding<String>
         var focused: Replying?
-        init(text: Binding<String>) { self.text = text }
+        var onHold: (Hold) -> Void
+        private var origin = CGPoint.zero
+        init(text: Binding<String>, onHold: @escaping (Hold) -> Void) {
+            self.text = text
+            self.onHold = onHold
+        }
 
         func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }
+
+        @objc func held(_ hold: UILongPressGestureRecognizer) {
+            let point = hold.location(in: hold.view)
+            switch hold.state {
+            case .began:
+                origin = point
+                onHold(.moved(.zero))
+            case .changed: onHold(.moved(CGSize(width: point.x - origin.x, height: point.y - origin.y)))
+            case .ended, .cancelled: onHold(.lifted)
+            default: break
+            }
+        }
+
+        // Without the keyboard a held press talks, so the field's own taps and loupe wait to see it is not one; with the
+        // keyboard up the field keeps its long press for selecting and pasting.
+        func gestureRecognizerShouldBegin(_ hold: UIGestureRecognizer) -> Bool { hold.view?.isFirstResponder == false }
+
+        func gestureRecognizer(_ hold: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view === hold.view && hold.view?.isFirstResponder == false
+        }
     }
+}
+
+/// A press held on the mic or the field: how far the finger has gone from where it began, then its lift.
+enum Hold {
+    case moved(CGSize)
+    case lifted
 }
 
 final class PastingTextView: UITextView {
