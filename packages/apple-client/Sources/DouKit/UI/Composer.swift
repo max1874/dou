@@ -117,6 +117,11 @@ public struct Composer: View {
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: Tokens.fieldRadius, style: .continuous))
         #if os(macOS)
+        .overlay(
+            RoundedRectangle(cornerRadius: Tokens.fieldRadius, style: .continuous)
+                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.06), radius: 12, y: 3)
         .frame(maxWidth: 780)
         .padding(.horizontal, 28)
         .padding(.bottom, 14)

@@ -42,6 +42,8 @@ public struct ConversationList<Composer: View>: View {
     @State private var viewport = CGFloat.zero
     /// The height of the bar the column scrolls under.
     @State private var bar = CGFloat.zero
+    /// The bottom scroll inset (safe area + composer bar) so scrolled messages dissolve cleanly before reaching the composer.
+    @State private var foot = CGFloat.zero
     /// The height of the bottom composer bar so the scroll-to-bottom droplet always rests cleanly above it.
     @State private var composerHeight: CGFloat = 68
     /// The newest row the column has followed, so a row that arrives glides into view while a reply that grows stays pinned.
@@ -152,33 +154,37 @@ public struct ConversationList<Composer: View>: View {
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            composer
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-        }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
-        // What scrolls up fades out under the bar: the system's edge leaves a blurred ghost of the words behind Dou's
-        // face and the window's buttons.
+        // What scrolls under the top header or bottom Liquid Glass composer fades out smoothly so sharp glyphs never
+        // cut across Dou's face or the composer controls.
         .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectHidden(true, for: .bottom)
         .mask {
             VStack(spacing: 0) {
                 #if os(macOS)
-                Color.clear.frame(height: 62)
+                Color.clear.frame(height: 68)
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
                 #else
                 Color.clear.frame(height: bar)
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
                 #endif
                 Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                Color.clear.frame(height: max(foot - 6, 0))
             }
             .ignoresSafeArea()
         }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            composer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        }
         .onScrollGeometryChange(for: Extent.self) {
             Extent(content: $0.contentSize.height, top: $0.visibleRect.minY, end: $0.visibleRect.maxY,
-                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom, bar: $0.contentInsets.top)
+                   viewport: $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom,
+                   bar: $0.contentInsets.top, foot: $0.contentInsets.bottom)
         } action: { old, new in
             viewport = new.viewport
             bar = new.bar
+            foot = new.foot
             atEnd = new.end >= new.content - 24
             if new.content == old.content && new.viewport == old.viewport {
                 // Only scrolling moves the column with nothing else changed: up and away from the end lets it rest there,
@@ -218,7 +224,7 @@ public struct ConversationList<Composer: View>: View {
             guard let new, new != old else { return }
             if !following && !atEnd { unread += 1 }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottom) {
             if !atEnd && !rows.isEmpty {
                 Button {
                     unread = 0
@@ -235,10 +241,13 @@ public struct ConversationList<Composer: View>: View {
                     .padding(.horizontal, unread > 0 ? 11 : 9)
                     .frame(height: 32)
                     .glassEffect(.regular.interactive(), in: .capsule)
+                    #if os(macOS)
+                    .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    #endif
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 24)
-                .padding(.bottom, composerHeight + 8)
+                .padding(.bottom, composerHeight + 10)
                 .accessibilityLabel("回到底部")
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
@@ -291,6 +300,7 @@ private struct Extent: Equatable {
     var end: CGFloat
     var viewport: CGFloat
     var bar: CGFloat
+    var foot: CGFloat
 }
 
 /// When the conversation picked up again: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".
