@@ -17,7 +17,6 @@ public struct Composer: View {
     @State private var stopping = false
     #if os(iOS)
     @State private var voice = VoiceRecorder()
-    @State private var holding = false
     #endif
 
     public init(draft: Binding<String>, attachments: Binding<[Attachment]>?,
@@ -159,20 +158,10 @@ public struct Composer: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        if !holding && !voice.transcribing {
-                            holding = true
-                            Task {
-                                let ok = await voice.start()
-                                if !ok { holding = false }
-                            }
-                        } else if voice.recording {
-                            voice.update(translation: value.translation)
-                        }
+                        if voice.recording { voice.update(translation: value.translation) } else { voice.press() }
                     }
                     .onEnded { _ in
-                        guard holding else { return }
-                        holding = false
-                        guard let captured = voice.finish() else { return }
+                        guard let captured = voice.release() else { return }
                         Task {
                             voice.setTranscribing(true)
                             defer { voice.setTranscribing(false) }

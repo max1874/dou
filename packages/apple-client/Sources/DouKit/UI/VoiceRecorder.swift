@@ -8,6 +8,8 @@ import UIKit
 final class VoiceRecorder {
     enum Mode { case send, edit, cancel }
 
+    /// The finger is on the button. Starting is asynchronous, so a press can lift before recording begins.
+    private var held = false
     private(set) var recording = false
     private(set) var transcribing = false
     private(set) var elapsed: TimeInterval = 0
@@ -19,13 +21,28 @@ final class VoiceRecorder {
     private var startedAt: Date?
     private var tick: Task<Void, Never>?
 
-    func start() async -> Bool {
+    func press() {
+        guard !held, !transcribing else { return }
+        held = true
         error = nil
-        let allowed = await requestPermission()
-        guard allowed else {
+        Task { await start() }
+    }
+
+    /// The finger lifted: the clip to send or edit, or nil when there is none.
+    func release() -> (data: Data, mode: Mode)? {
+        guard held else { return nil }
+        held = false
+        return finish()
+    }
+
+    private func start() async {
+        guard await requestPermission() else {
+            held = false
             error = "请在系统设置里允许 Dou 使用麦克风。"
-            return false
+            return
         }
+        // Lifted while the permission prompt or the hop to this task was pending, or pressed again meanwhile.
+        guard held, recorder == nil else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -57,10 +74,9 @@ final class VoiceRecorder {
                     self.elapsed = Date.now.timeIntervalSince(startedAt)
                 }
             }
-            return true
         } catch {
+            held = false
             self.error = "没能开始录音，请再试一次。"
-            return false
         }
     }
 
@@ -80,7 +96,7 @@ final class VoiceRecorder {
         }
     }
 
-    func finish() -> (data: Data, mode: Mode)? {
+    private func finish() -> (data: Data, mode: Mode)? {
         tick?.cancel()
         tick = nil
         let duration = startedAt.map { Date.now.timeIntervalSince($0) } ?? 0
