@@ -613,7 +613,7 @@ export async function serve(location: Location) {
       },
       image: async name => ({ url: await images.url(name) }),
       pushRegister: (token, env) => push.register(token, env),
-      transcribe: (audio, format) => transcribeAudio(audio, format),
+      transcribe: audio => transcribeAudio(audio),
       stop: id => ({ ok: agent.stop(id) }),
       answer: async (id, text) => ({ ok: await agent.answer(id, text) }),
       retry: id => {

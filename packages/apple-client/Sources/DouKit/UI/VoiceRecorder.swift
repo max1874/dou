@@ -30,13 +30,15 @@ final class VoiceRecorder {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true)
-            let url = FileManager.default.temporaryDirectory.appending(path: "dou-voice-\(UUID().uuidString).m4a")
+            // Doubao takes 16-bit PCM, not AAC; a minute is about 1.9 MB.
+            let url = FileManager.default.temporaryDirectory.appending(path: "dou-voice-\(UUID().uuidString).wav")
             let settings: [String: Any] = [
-                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVFormatIDKey: Int(kAudioFormatLinearPCM),
                 AVSampleRateKey: 16_000,
                 AVNumberOfChannelsKey: 1,
-                AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
-                AVEncoderBitRateKey: 32_000,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
             ]
             let rec = try AVAudioRecorder(url: url, settings: settings)
             guard rec.record() else { throw NSError(domain: "DouVoice", code: 1) }

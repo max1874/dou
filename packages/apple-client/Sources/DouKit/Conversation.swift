@@ -276,9 +276,9 @@ public final class Conversation {
         Task { try? await client.registerPush(token: token, env: env) }
     }
 
-    public func transcribe(audio: Data, format: String = "m4a") async throws -> String {
+    public func transcribe(audio: Data) async throws -> String {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
-        return try await client.transcribe(audio: audio, format: format)
+        return try await client.transcribe(audio: audio)
     }
 
     private func haptic(from previous: Item?, to current: Item) {

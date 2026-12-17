@@ -1,135 +1,119 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export type TranscribeConfig = {
   apiKey?: string;
-  baseUrl?: string;
-  model?: string;
+  resourceId?: string;
   lexiconDir?: string;
 };
 
-const defaultBaseUrl = "https://dashscope.aliyuncs.com";
-const defaultModel = "qwen-audio-3.1-asr-flash";
+// Doubao Streaming ASR 2.0, one-sentence mode: the whole clip goes up, one final result comes back.
+const endpoint = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream";
+const defaultResource = "volc.seedasr.sauc.duration";
 const maxAudioBytes = 8 << 20;
-const maxHotwords = 400;
+const packetBytes = 6_400; // 200 ms of 16 kHz 16-bit mono, the packet size the service recommends
 
-const mimeTypes: Record<string, string> = {
-  m4a: "audio/mp4",
-  mp4: "audio/mp4",
-  aac: "audio/aac",
-  wav: "audio/wav",
-  mp3: "audio/mpeg",
+/** `wrong<TAB>right` lines of `terms.txt` in the lexicon (`~/Projects/Repo/asr-lexicon` by default). */
+function loadRules(dir: string): [string, string][] {
+  const file = join(dir, "terms.txt");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").split(/\r?\n/u)
+    .filter(line => !line.trimStart().startsWith("#"))
+    .map(line => line.split("\t") as [string, string])
+    .filter(([wrong, right]) => wrong && right && !right.startsWith("#"));
+}
+
+/** The sample rate and pcm_s16le samples of a mono 16-bit WAV, the only audio the service takes uncompressed. */
+function wavSamples(wav: Buffer): { rate: number; pcm: Buffer } {
+  if (wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") throw new Error("这段录音的格式不对，请更新 iPhone 上的 Dou。");
+  let rate = 0;
+  for (let at = 12; at + 8 <= wav.length;) {
+    const id = wav.toString("ascii", at, at + 4);
+    const size = wav.readUInt32LE(at + 4);
+    if (id === "fmt ") {
+      if (wav.readUInt16LE(at + 8) !== 1 || wav.readUInt16LE(at + 10) !== 1 || wav.readUInt16LE(at + 22) !== 16) break;
+      rate = wav.readUInt32LE(at + 12);
+    } else if (id === "data" && rate) {
+      return { rate, pcm: wav.subarray(at + 8, Math.min(wav.length, at + 8 + size)) };
+    }
+    at += 8 + size + (size & 1);
+  }
+  throw new Error("这段录音的格式不对，请更新 iPhone 上的 Dou。");
+}
+
+// Frames: a 4-byte header (version 1, header size 1, type, flags, serialization, compression), a big-endian size, the payload.
+const frame = (type: number, flags: number, json: boolean, payload: Buffer) => {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(payload.length);
+  return Buffer.concat([Buffer.from([0x11, type << 4 | flags, json ? 0x10 : 0x00, 0x00]), size, payload]);
 };
 
-type Lexicon = { hotwords: string[]; rules: [string, string][] };
-
-// DashScope hotword limits: <= 15 characters when containing non-ASCII, else <= 7 words.
-const validHotword = (word: string) =>
-  word.length > 0 && (/^[\x00-\x7f]*$/u.test(word) ? word.split(/\s+/u).length <= 7 : [...word].length <= 15);
-
-function loadLexicon(dir: string): Lexicon {
-  const rules: [string, string][] = [];
-  const hotwords: string[] = [];
-  if (!dir || !existsSync(dir)) return { hotwords, rules };
-
-  const termsFile = join(dir, "terms.txt");
-  if (existsSync(termsFile)) {
-    for (const line of readFileSync(termsFile, "utf8").split(/\r?\n/u)) {
-      if (line.trimStart().startsWith("#")) continue;
-      const [wrong, right] = line.split("\t");
-      if (wrong && right && !right.startsWith("#")) rules.push([wrong, right]);
-    }
+/** A server frame: its text so far and whether it is the last, or the service's error. */
+function readFrame(data: Buffer): { text?: string; last: boolean } {
+  const type = data[1]! >> 4, flags = data[1]! & 0x0f;
+  let at = (data[0]! & 0x0f) * 4;
+  if (type === 0b1111) {
+    const message = data.toString("utf8", at + 8, at + 8 + data.readUInt32BE(at + 4));
+    console.error(`Dou transcribe failed (${data.readUInt32BE(at)}): ${message}`);
+    throw new Error("语音识别暂时失败了，再试一次。");
   }
-
-  const seen = new Set<string>();
-  const addWord = (raw: string) => {
-    const word = raw.split("#")[0]!.trim();
-    if (!word || seen.has(word) || !validHotword(word) || hotwords.length >= maxHotwords) return;
-    seen.add(word);
-    hotwords.push(word);
-  };
-
-  // Include replacement targets as hotwords too, plus any explicit hotword lists.
-  for (const [, right] of rules) addWord(right);
-  const hotwordsDir = join(dir, "hotwords.d");
-  if (existsSync(hotwordsDir)) {
-    for (const name of readdirSync(hotwordsDir).filter(file => file.endsWith(".txt")).sort()) {
-      for (const line of readFileSync(join(hotwordsDir, name), "utf8").split(/\r?\n/u)) addWord(line);
-    }
-  }
-  return { hotwords, rules };
+  if (flags & 0b0001) at += 4;
+  const payload = data.subarray(at + 4, at + 4 + data.readUInt32BE(at));
+  const text = payload.length ? (JSON.parse(payload.toString("utf8")) as { result?: { text?: string } }).result?.text : undefined;
+  return { text, last: (flags & 0b0010) !== 0 };
 }
 
-function extractText(payload: unknown): string {
-  const data = payload as {
-    output?: {
-      text?: string;
-      choices?: { message?: { content?: string | { text?: string }[] } }[];
-    };
-    choices?: { message?: { content?: string | { text?: string }[] } }[];
-  };
-  if (typeof data?.output?.text === "string") return data.output.text.trim();
-  const content = data?.output?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) {
-    return content.map(part => (typeof part?.text === "string" ? part.text : "")).join("").trim();
-  }
-  return "";
-}
-
-/**
- * Synchronous speech-to-text through Alibaba Cloud Bailian (Qwen-Audio ASR Flash) with optional local lexicon hotwords
- * and post-replacement rules (`~/Projects/Repo/asr-lexicon` by default).
- */
-export async function transcribeAudio(
-  audio: Buffer,
-  rawFormat = "m4a",
-  config: TranscribeConfig = {},
-): Promise<{ text: string }> {
-  const apiKey = (config.apiKey ?? process.env.DOU_ASR_API_KEY ?? process.env.DASHSCOPE_API_KEY ?? "").trim();
+/** Speech-to-text of one recorded WAV clip through Doubao, then the lexicon's replacement rules. */
+export async function transcribeAudio(audio: Buffer, config: TranscribeConfig = {}): Promise<{ text: string }> {
+  const apiKey = (config.apiKey ?? process.env.DOU_ASR_API_KEY ?? "").trim();
   if (!apiKey) throw new Error("主 Mac 还没配置语音转写密钥（DOU_ASR_API_KEY）。");
   if (!audio.length) throw new Error("这段录音是空的。");
   if (audio.length > maxAudioBytes) throw new Error("这段录音太长了，分两次说吧。");
+  const { rate, pcm } = wavSamples(audio);
 
-  const format = rawFormat.trim().toLowerCase() in mimeTypes ? rawFormat.trim().toLowerCase() : "m4a";
-  const mime = mimeTypes[format]!;
-  const base = (config.baseUrl ?? process.env.DOU_ASR_BASE_URL ?? process.env.DASHSCOPE_BASE_URL ?? defaultBaseUrl).replace(/\/+$/u, "");
-  const model = (config.model ?? process.env.DOU_ASR_MODEL ?? defaultModel).trim() || defaultModel;
-  const lexicon = loadLexicon(config.lexiconDir ?? process.env.DOU_ASR_LEXICON_DIR ?? join(homedir(), "Projects/Repo/asr-lexicon"));
-
-  const dataUri = `data:${mime};base64,${audio.toString("base64")}`;
-  const response = await fetch(`${base}/api/v1/services/aigc/multimodal-generation/generation`, {
-    method: "POST",
-    signal: AbortSignal.timeout(30_000),
+  const socket = new WebSocket(endpoint, {
     headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
+      "X-Api-Key": apiKey,
+      "X-Api-Resource-Id": config.resourceId ?? process.env.DOU_ASR_RESOURCE_ID ?? defaultResource,
+      "X-Api-Connect-Id": randomUUID(),
     },
-    body: JSON.stringify({
-      model,
-      input: {
-        messages: [
-          { role: "user", content: [{ type: "input_audio", input_audio: { data: dataUri } }] },
-        ],
-      },
-      parameters: {
-        format,
-        asr_options: { enable_itn: true },
-        ...(lexicon.hotwords.length ? { vocabulary: Object.fromEntries(lexicon.hotwords.map(word => [word, 4])) } : {}),
-      },
-    }),
+  } as unknown as string[]);
+  socket.binaryType = "arraybuffer";
+
+  let text = await new Promise<string>((resolve, reject) => {
+    let latest = "";
+    const fail = (error: Error) => { clearTimeout(timer); socket.close(); reject(error); };
+    const timer = setTimeout(() => fail(new Error("语音识别超时了，再试一次。")), 30_000);
+    socket.onopen = () => {
+      const request = {
+        user: { uid: "dou" },
+        audio: { format: "pcm", codec: "raw", rate, bits: 16, channel: 1 },
+        request: { model_name: "bigmodel", enable_itn: true, enable_punc: true, enable_ddc: true },
+      };
+      socket.send(frame(0b0001, 0, true, Buffer.from(JSON.stringify(request))));
+      for (let at = 0; at < pcm.length || at === 0; at += packetBytes) {
+        const last = at + packetBytes >= pcm.length;
+        socket.send(frame(0b0010, last ? 0b0010 : 0, false, pcm.subarray(at, at + packetBytes)));
+      }
+    };
+    socket.onmessage = event => {
+      try {
+        const { text, last } = readFrame(Buffer.from(event.data as ArrayBuffer));
+        if (text !== undefined) latest = text;
+        if (last) { clearTimeout(timer); socket.close(); resolve(latest); }
+      } catch (error) {
+        fail(error as Error);
+      }
+    };
+    socket.onerror = () => console.error("Dou transcribe failed: could not reach Doubao or the key was refused");
+    // After a result or a failure this settles nothing; otherwise the service hung up without a last frame.
+    socket.onclose = () => { clearTimeout(timer); reject(new Error("语音识别暂时失败了，再试一次。")); };
   });
 
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => "")).slice(0, 300);
-    console.error(`Dou transcribe failed (${response.status}):`, detail);
-    throw new Error("语音识别暂时失败了，再试一次。");
-  }
-
-  let text = extractText(await response.json());
-  for (const [wrong, right] of lexicon.rules) {
-    if (text.includes(wrong)) text = text.replaceAll(wrong, right);
+  for (const [wrong, right] of loadRules(config.lexiconDir ?? process.env.DOU_ASR_LEXICON_DIR ?? join(homedir(), "Projects/Repo/asr-lexicon"))) {
+    text = text.replaceAll(wrong, right);
   }
   return { text: text.trim() };
 }

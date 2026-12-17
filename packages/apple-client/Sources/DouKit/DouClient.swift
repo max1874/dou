@@ -160,10 +160,10 @@ public struct DouClient: Sendable {
         let _: Done = try await call("POST", "/v1/push/register", body: Payload(token: token, env: env))
     }
 
-    public func transcribe(audio: Data, format: String = "m4a") async throws -> String {
-        struct Payload: Encodable, Sendable { var data: Data; var format: String }
+    public func transcribe(audio: Data) async throws -> String {
+        struct Payload: Encodable, Sendable { var data: Data }
         struct Reply: Decodable { var text: String }
-        let reply: Reply = try await call("POST", "/v1/transcribe", body: Payload(data: audio, format: format))
+        let reply: Reply = try await call("POST", "/v1/transcribe", body: Payload(data: audio))
         return reply.text
     }
 

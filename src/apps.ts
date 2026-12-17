@@ -24,7 +24,7 @@ export type Routes = {
   schedule(): Promise<unknown>;
   note(path: string, source?: string): Promise<unknown>;
   pushRegister?(token: string, env?: string): unknown;
-  transcribe?(audio: Buffer, format?: string): Promise<unknown>;
+  transcribe?(audio: Buffer): Promise<unknown>;
   topics?: {
     list(): unknown;
     create(input: { name: string; icon?: string; instructions?: string }): unknown;
@@ -134,11 +134,9 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     return routes.pushRegister(token, env);
   }
   if (route === "POST /v1/transcribe" && routes.transcribe) {
-    const { data, format } = await body() ?? {};
-    if (typeof data !== "string" || !data || !base64.test(data) || (format !== undefined && typeof format !== "string")) {
-      throw new Error("send { data: '<base64 audio>', format?: 'm4a' | 'wav' | 'mp3' | 'aac' }");
-    }
-    return routes.transcribe(Buffer.from(data, "base64"), format);
+    const { data } = await body() ?? {};
+    if (typeof data !== "string" || !data || !base64.test(data)) throw new Error("send { data: '<base64 WAV>' }");
+    return routes.transcribe(Buffer.from(data, "base64"));
   }
   if (route === "POST /v1/messages") {
     const { text = "", images = [], files = [], topic, quote } = await body() ?? {};

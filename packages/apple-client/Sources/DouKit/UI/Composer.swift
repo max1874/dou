@@ -177,7 +177,7 @@ public struct Composer: View {
                             voice.setTranscribing(true)
                             defer { voice.setTranscribing(false) }
                             do {
-                                let text = try await conversation.transcribe(audio: captured.data, format: "m4a")
+                                let text = try await conversation.transcribe(audio: captured.data)
                                     .trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !text.isEmpty else {
                                     voice.error = "没听清刚才说了什么。"
