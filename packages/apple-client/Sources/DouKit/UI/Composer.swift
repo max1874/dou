@@ -67,14 +67,24 @@ public struct Composer: View {
                         .opacity(talking ? 0 : 1)
                         .allowsHitTesting(!voice.handsFree)
                     if voice.recording {
+                        let holding = voice.held
                         HStack(spacing: 10) {
-                            Circle().fill(voice.mode == .cancel ? Color.secondary : Tokens.danger).frame(width: 7, height: 7)
-                            Text(voice.clockText).text(.callout, weight: .medium).monospacedDigit()
+                            RecordingDot(still: voice.mode == .cancel)
+                            Text(voice.clockText).text(.callout, weight: .semibold).monospacedDigit()
                             Waveform(levels: voice.levels, color: voice.mode == .cancel ? .secondary : .primary)
-                                .frame(height: 22)
+                                .frame(height: 24)
                                 .frame(maxWidth: .infinity)
+                            if holding {
+                                // Points the way a held press is dropped, and fades as the finger goes there.
+                                Icon(.back, size: 15)
+                                    .foregroundStyle(.secondary)
+                                    .opacity(1 + voice.drag.width / VoiceRecorder.cancelDistance)
+                                    .offset(x: voice.drag.width * 0.3)
+                            }
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.leading, 8)
+                        // Clear of the big circle that covers the mic while it is held.
+                        .padding(.trailing, holding ? HoldCircle.side / 2 - buttonSide / 2 - 8 + 16 : 8)
                         .frame(minHeight: 36)
                     } else if voice.transcribing {
                         Typing(dot: 4, relativeTo: .callout)
@@ -131,9 +141,12 @@ public struct Composer: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 14)
         #else
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottomTrailing) {
             if voice.held && voice.recording {
-                HoldTargets(mode: voice.mode).offset(y: -66).transition(.opacity)
+                // Centred on the mic: the composer's 8 pt inset plus half the button.
+                HoldCircle(drag: voice.drag, mode: voice.mode, level: voice.levels.last ?? 0)
+                    .offset(x: HoldCircle.side / 2 - 8 - buttonSide / 2, y: HoldCircle.side / 2 - 8 - buttonSide / 2)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
             }
         }
         .motion(.presence, value: voice.held && voice.recording)
@@ -170,7 +183,7 @@ public struct Composer: View {
                     .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
                     .frame(width: buttonSide, height: buttonSide)
                     .background(active ? AnyShapeStyle(voice.mode == .cancel ? Color.secondary : Tokens.danger) : AnyShapeStyle(.quaternary), in: .circle)
-                    .scaleEffect(active ? 1.12 : 1)
+                    .opacity(voice.held && active ? 0 : 1)
                     .allowsHitTesting(false)
             }
             .contentShape(.circle)
@@ -232,11 +245,11 @@ private struct Waveform: View {
 
     var body: some View {
         Canvas { context, size in
-            let (bar, gap): (CGFloat, CGFloat) = (3, 3)
+            let (bar, gap): (CGFloat, CGFloat) = (3, 2)
             let count = Int((size.width + gap) / (bar + gap))
             let shown = Array(repeating: 0, count: max(0, count - levels.count)) + levels.suffix(count)
             for (index, level) in shown.enumerated() {
-                let height = max(bar, level * size.height)
+                let height = bar + level * (size.height - bar)
                 let rect = CGRect(x: CGFloat(index) * (bar + gap), y: (size.height - height) / 2, width: bar, height: height)
                 context.fill(Path(roundedRect: rect, cornerRadius: bar / 2), with: .color(color))
             }
@@ -244,29 +257,80 @@ private struct Waveform: View {
     }
 }
 
-/// Where a held press can go instead of sending: off to the left drops it, up keeps the words in the field. The one the
-/// finger is headed for grows and fills.
-private struct HoldTargets: View {
+/// What the mic becomes while it is held: a big red circle under the finger that follows it left or up, swelling with
+/// the voice, and above it a glass capsule with the pencil, where going up keeps the words in the field instead of
+/// sending them. Left far enough, the circle greys and turns into the ✕.
+private struct HoldCircle: View {
+    static let side: CGFloat = 88
+    let drag: CGSize
     let mode: VoiceRecorder.Mode
+    let level: CGFloat
+    @State private var shown = false
 
     var body: some View {
-        HStack {
-            target(.close, label: "不发了", active: mode == .cancel, tint: Tokens.danger)
-            Spacer()
-            target(.pencil, label: "放进输入框", active: mode == .edit, tint: .primary)
+        let cancelling = mode == .cancel
+        let up = -drag.height / VoiceRecorder.editDistance
+        ZStack(alignment: .bottom) {
+            ZStack {
+                Circle()
+                    .fill((cancelling ? Color.secondary : Tokens.danger).opacity(0.22))
+                    .scaleEffect(1 + 0.4 * level)
+                    .animation(.linear(duration: 0.08), value: level)
+                Circle().fill(cancelling ? AnyShapeStyle(.secondary) : AnyShapeStyle(Tokens.danger))
+                Icon(cancelling ? .close : .mic, size: 26, filled: true).foregroundStyle(.white)
+            }
+            .frame(width: Self.side, height: Self.side)
+            .offset(drag)
+            EditCapsule(progress: min(1, max(0, up)), active: mode == .edit)
+                .padding(.bottom, Self.side + 40)
+                .opacity(shown ? 1 : 0)
+                .scaleEffect(shown ? 1 : 0.9)
         }
+        .frame(width: Self.side)
+        .scaleEffect(shown ? 1 : 0.9, anchor: .bottom)
         .allowsHitTesting(false)
+        .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { shown = true } }
+        .motion(.swap, value: mode)
+        .accessibilityHidden(true)
     }
+}
 
-    private func target(_ icon: Icon.Kind, label: String, active: Bool, tint: Color) -> some View {
-        Icon(icon, size: 18, filled: active)
-            .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-            .frame(width: 52, height: 52)
-            // Filled, not tinted glass: glass washes a fill and the mark on it out to grey.
-            .background { if active { Circle().fill(tint) } else { Color.clear.glassEffect(.regular, in: .circle) } }
-            .scaleEffect(active ? 1.18 : 1)
-            .accessibilityLabel(label)
-            .motion(.press, value: active)
+/// Glass, 40 by 72, the pencil at its top and an arrow under it nodding upwards; the finger going up closes the two
+/// together and the capsule shortens, and once it is reached it fills.
+private struct EditCapsule: View {
+    let progress: CGFloat
+    let active: Bool
+    @State private var nod = false
+
+    var body: some View {
+        VStack(spacing: 16 * (1 - progress)) {
+            Icon(.pencil, size: 16, filled: active)
+            Icon(.down, size: 12)
+                .rotationEffect(.degrees(180))
+                .offset(y: nod && progress == 0 ? -2 : 0)
+                .opacity(1 - progress)
+        }
+        .foregroundStyle(active ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
+        .frame(width: 40, height: 72 - 24 * progress)
+        .background {
+            if active { Capsule().fill(.primary) } else { Color.clear.glassEffect(.regular, in: .capsule) }
+        }
+        .onAppear { withAnimation(.easeInOut(duration: 1).repeatForever()) { nod = true } }
+    }
+}
+
+/// Red while it records, blinking every half second as a recording light does; still and grey while the clip is about to
+/// be dropped.
+private struct RecordingDot: View {
+    let still: Bool
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .fill(still ? AnyShapeStyle(.secondary) : AnyShapeStyle(Tokens.danger))
+            .frame(width: 8, height: 8)
+            .opacity(dim && !still ? 0.2 : 1)
+            .onAppear { withAnimation(.easeIn(duration: 0.5).delay(0.2).repeatForever()) { dim = true } }
     }
 }
 #endif

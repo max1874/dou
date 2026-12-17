@@ -16,6 +16,8 @@ final class VoiceRecorder {
     private(set) var transcribing = false
     private(set) var elapsed: TimeInterval = 0
     private(set) var mode: Mode = .send
+    /// How far a held finger has gone from where it pressed, along the one axis it went furthest: left or up, never both.
+    private(set) var drag: CGSize = .zero
     /// The loudness of the last moments, 0 to 1, oldest first.
     private(set) var levels: [CGFloat] = []
     var error: String?
@@ -31,6 +33,7 @@ final class VoiceRecorder {
         held = true
         pressedAt = .now
         mode = .send
+        drag = .zero
         error = nil
         Task { await start() }
     }
@@ -93,8 +96,8 @@ final class VoiceRecorder {
                     guard let self, let startedAt = self.startedAt, let recorder = self.recorder else { return }
                     self.elapsed = Date.now.timeIntervalSince(startedAt)
                     recorder.updateMeters()
-                    // Speech sits roughly between -50 dB (quiet room) and 0 dB.
-                    let level = CGFloat(max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50)))
+                    // A room's hum stays under -45 dB; speech close to the phone reaches about -10.
+                    let level = CGFloat(max(0, min(1, (recorder.averagePower(forChannel: 0) + 45) / 35)))
                     self.levels = Array((self.levels + [level]).suffix(64))
                 }
             }
@@ -104,19 +107,18 @@ final class VoiceRecorder {
         }
     }
 
+    /// Left past `cancelDistance` drops the clip, up past `editDistance` keeps its words in the field.
+    static let cancelDistance: CGFloat = 150
+    static let editDistance: CGFloat = 110
+
     func update(translation: CGSize) {
         guard held, recording else { return }
-        let next: Mode
-        if translation.width < -60 {
-            next = .cancel
-        } else if translation.height < -48 {
-            next = .edit
-        } else {
-            next = .send
-        }
+        let (left, up) = (max(0, -translation.width), max(0, -translation.height))
+        drag = left > up ? CGSize(width: -left, height: 0) : CGSize(width: 0, height: -up)
+        let next: Mode = left > up ? (left >= Self.cancelDistance ? .cancel : .send) : (up >= Self.editDistance ? .edit : .send)
         if next != mode {
             mode = next
-            UISelectionFeedbackGenerator().selectionChanged()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         }
     }
 
