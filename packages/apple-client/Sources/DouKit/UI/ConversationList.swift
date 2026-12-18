@@ -48,6 +48,12 @@ public struct ConversationList<Header: View, Composer: View>: View {
     @State private var atEnd = true
     /// New rows that arrived while scrolled away from the bottom.
     @State private var unread = 0
+    /// Follows once more when the column stops changing: rows measured lazily change their estimated heights while a scroll
+    /// lands, so it can stop short and nothing moves again (54 pt short when the Mac's field grew to two lines, 2026-12-18).
+    @State private var settle: Task<Void, Never>?
+    #if os(macOS)
+    @State private var position = ScrollPosition(edge: .bottom)
+    #endif
 
     /// Every 频道 at once: there is one Dou, and one conversation with him.
     private let everywhere = Conversation.everywhere
@@ -157,15 +163,15 @@ public struct ConversationList<Header: View, Composer: View>: View {
                 }
                 #endif
                 .onAppear {
-                    if !rows.isEmpty { proxy.scrollTo(bottomID, anchor: .bottom) }
+                    if !rows.isEmpty { toEnd(proxy) }
                 }
                 .onChange(of: rows.last?.id) { old, new in
                     guard let new, new != old else { return }
                     if following {
                         if old == nil {
-                            proxy.scrollTo(bottomID, anchor: .bottom)
+                            toEnd(proxy)
                         } else {
-                            withMotion(.panel) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                            withMotion(.panel) { toEnd(proxy) }
                         }
                     } else if !atEnd {
                         unread += 1
@@ -234,8 +240,19 @@ public struct ConversationList<Header: View, Composer: View>: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
         }
+        .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.immediately)
+        #endif
+    }
+
+    /// To the end of the column. The Mac's lazy stack goes to its bottom edge: going to its last row lands on rows' estimated
+    /// heights, and stopped 50 pt short when the field grew to two lines (2026-12-18). The iPhone's list goes to its last row.
+    private func toEnd(_ proxy: ScrollViewProxy) {
+        #if os(macOS)
+        position.scrollTo(edge: .bottom)
+        #else
+        proxy.scrollTo(bottomID, anchor: .bottom)
         #endif
     }
 
@@ -251,8 +268,13 @@ public struct ConversationList<Header: View, Composer: View>: View {
             } else if new.end < old.end {
                 following = false
             }
-        } else if following && new.end < new.content - 2 {
-            proxy.scrollTo(bottomID, anchor: .bottom)
+        } else if following && abs(new.end - new.content) > 2 {
+            toEnd(proxy)
+            settle?.cancel()
+            settle = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled, following { toEnd(proxy) }
+            }
         }
         // Near the top, or a thread too short to scroll, which would otherwise never ask for what came before.
         let nearTop = new.content > new.viewport + 80 && new.top < 80 && old.top >= 80
@@ -267,7 +289,7 @@ public struct ConversationList<Header: View, Composer: View>: View {
             Button {
                 unread = 0
                 following = true
-                withMotion(.panel) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                withMotion(.panel) { toEnd(proxy) }
             } label: {
                 HStack(spacing: 5) {
                     Icon(.down, size: 13)

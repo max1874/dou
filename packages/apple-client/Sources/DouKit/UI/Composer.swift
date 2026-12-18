@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 /// Where Max talks to Dou: one field floating over the foot of the conversation, growing with what he types, holding what
-/// he pasted, dropped or added with its + below the words. One action slot at the trailing foot: sends when there is a
+/// he pasted, dropped or added with its +. One action slot at the trailing foot: sends when there is a
 /// draft (moving any running task to the background), stops when Dou is working and the field is empty, and talks by voice
 /// on iPhone when idle.
 public struct Composer: View {
@@ -41,7 +41,7 @@ public struct Composer: View {
         let replying = attaches ? conversation.replying : nil
         #if os(iOS)
         let talking = voice.recording || voice.transcribing
-        let fieldRadius: CGFloat = 24
+        let fieldRadius: CGFloat = 25
         #else
         let talking = false
         let fieldRadius: CGFloat = Tokens.fieldRadius
@@ -62,46 +62,40 @@ public struct Composer: View {
             if !attachments.isEmpty {
                 Pending(attachments: $attachments).padding(.top, 4).padding(.horizontal, -8)
             }
-            // Full-width text area on top (Plan A: ChatGPT / Claude / Muse style) so multiline drafts never get squeezed
-            // into a narrow column between the leading + and trailing action button.
             #if os(iOS)
-            // While Max talks the field folds away, kept only so a hold that began on it outlives the recording it starts.
-            MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: { hold($0) }) { attachments += $0 }
-                .padding(.horizontal, 8)
-                .frame(minHeight: talking ? 0 : 32)
-                .frame(height: talking ? 0 : nil, alignment: .top)
-                .opacity(talking ? 0 : 1)
-                .allowsHitTesting(voice.held || !talking)
-            #else
-            // No placeholder: an empty field beside Dou needs no words saying what it is for.
-            MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
-                .frame(minHeight: 26)
-            #endif
-            HStack(spacing: 8) {
-                #if os(iOS)
+            FieldRow(breaks: draft.contains("\n"), folded: talking, line: MessageField.line) {
                 if voice.recording {
                     // As Muse has it: ✕, the clock, the waveform, then ■ to keep the words in the field; the mic has
                     // become ↑ to send them.
-                    target(.cancel, icon: .close, label: "取消", tint: Tokens.danger)
-                    Text(voice.clockText).text(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                    Waveform(levels: voice.levels).foregroundStyle(ButtonTone.quietInk)
-                    target(.edit, icon: .stop, label: "停止，文字留在输入框")
+                    HStack(spacing: 8) {
+                        target(.cancel, icon: .close, label: "取消", tint: Tokens.danger)
+                        Text(voice.clockText).text(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                        Waveform(levels: voice.levels).foregroundStyle(ButtonTone.quietInk)
+                        target(.edit, icon: .stop, label: "停止，文字留在输入框")
+                    }
                 } else if voice.transcribing {
-                    Typing(dot: 4, relativeTo: .callout).padding(.leading, 12)
-                    Spacer(minLength: 0)
-                } else {
-                    if attaches { AttachMenu { attachments += $0 } }
-                    Spacer(minLength: 0)
+                    Typing(dot: 4, relativeTo: .callout).padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
+                } else if attaches {
+                    AttachMenu { attachments += $0 }
                 }
-                #else
-                if attaches { AttachMenu { attachments += $0 } }
-                Spacer(minLength: 0)
-                #endif
+                // While Max talks the field folds away, kept only so a hold that began on it outlives the recording it starts.
+                MessageField(text: $draft, focus: replying, onSubmit: submit, onHold: { hold($0) }) { attachments += $0 }
+                    .padding(.horizontal, 8)
+                    .frame(height: talking ? 0 : nil, alignment: .top)
+                    .opacity(talking ? 0 : 1)
+                    .allowsHitTesting(voice.held || !talking)
                 action(current)
             }
+            #else
+            FieldRow(breaks: draft.contains("\n"), folded: false, line: 30) {
+                if attaches { AttachMenu { attachments += $0 } }
+                // No placeholder: an empty field beside Dou needs no words saying what it is for.
+                MessageField(text: $draft, focus: replying, onSubmit: submit) { attachments += $0 }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                action(current)
+            }
+            #endif
         }
         #if os(macOS)
         .padding(.horizontal, 8)
@@ -254,6 +248,69 @@ public struct Composer: View {
         }
     }
     #endif
+}
+
+/// The words and the buttons at the foot, as Muse has them: the +, the words, then the action on one line; once the words
+/// outgrow that line, or break it themselves, they take the whole width above the buttons. One layout for both keeps the
+/// field the same view, so the keyboard, the pinyin being typed and a hold on it all survive the change. The subviews are
+/// the leading part (the +, or while Max talks what replaces it), when there is one, then the field, then the action.
+private struct FieldRow: Layout {
+    /// The words hold a line break.
+    var breaks: Bool
+    /// The field is folded away while Max talks: the leading part takes the line.
+    var folded: Bool
+    /// The height of one line of words, which the line keeps while folded so talking does not shrink it.
+    var line: CGFloat
+    private let spacing: CGFloat = 8
+    private let gap: CGFloat = 4
+
+    private struct Frames { var lead: CGRect?, field: CGRect, action: CGRect, height: CGFloat }
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> Frames {
+        let lead = subviews.count == 3 ? subviews[0] : nil
+        let (field, action) = (subviews[subviews.count - 2], subviews[subviews.count - 1])
+        let actionSize = action.sizeThatFits(.unspecified)
+        let rest = width - actionSize.width - spacing
+        if folded {
+            let leadSize = lead?.sizeThatFits(.init(width: rest, height: nil)) ?? .zero
+            let height = max(line, leadSize.height, actionSize.height)
+            return Frames(lead: lead == nil ? nil : CGRect(x: 0, y: (height - leadSize.height) / 2, width: rest, height: leadSize.height),
+                          field: CGRect(x: 0, y: 0, width: rest, height: 0),
+                          action: CGRect(x: rest + spacing, y: (height - actionSize.height) / 2, width: actionSize.width, height: actionSize.height),
+                          height: height)
+        }
+        let leadSize = lead?.sizeThatFits(.unspecified) ?? .zero
+        let narrow = rest - (lead == nil ? 0 : leadSize.width + spacing)
+        if !breaks && field.sizeThatFits(.unspecified).width <= narrow {
+            let fieldSize = field.sizeThatFits(.init(width: narrow, height: nil))
+            let height = max(line, fieldSize.height, leadSize.height, actionSize.height)
+            func centered(_ x: CGFloat, _ size: CGSize) -> CGRect { CGRect(origin: CGPoint(x: x, y: (height - size.height) / 2), size: size) }
+            return Frames(lead: lead == nil ? nil : centered(0, leadSize), field: centered(width - actionSize.width - spacing - narrow, CGSize(width: narrow, height: fieldSize.height)),
+                          action: centered(rest + spacing, actionSize), height: height)
+        }
+        let fieldSize = field.sizeThatFits(.init(width: width, height: nil))
+        let foot = max(leadSize.height, actionSize.height)
+        let top = fieldSize.height + gap
+        return Frames(lead: lead == nil ? nil : CGRect(origin: CGPoint(x: 0, y: top + (foot - leadSize.height) / 2), size: leadSize),
+                      field: CGRect(x: 0, y: 0, width: width, height: fieldSize.height),
+                      action: CGRect(origin: CGPoint(x: rest + spacing, y: top + (foot - actionSize.height) / 2), size: actionSize),
+                      height: top + foot)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: frames(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = frames(bounds.width, subviews)
+        func put(_ subview: LayoutSubview, _ frame: CGRect) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+        if subviews.count == 3, let lead = frames.lead { put(subviews[0], lead) }
+        put(subviews[subviews.count - 2], frames.field)
+        put(subviews[subviews.count - 1], frames.action)
+    }
 }
 
 /// The round buttons' side, the + included, so the field's two ends match.
@@ -515,7 +572,10 @@ struct MessageField: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 400
+        // Its ideal width is the words on one line, so the row can tell when they outgrow it.
+        guard let width = proposal.width else {
+            return NSAttributedString(string: text, attributes: [.font: font]).size()
+        }
         return CGSize(width: width, height: min(context.coordinator.height(of: text, font: font, width: width), 168))
     }
 
@@ -590,6 +650,10 @@ struct MessageField: UIViewRepresentable {
     var onHold: (Hold) -> Void
     var onAttach: ([Attachment]) -> Void
 
+    private static let inset: CGFloat = 6
+    /// One line of words, with the inset above and below that widens where a tap or a hold lands.
+    static var line: CGFloat { ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight + 2 * inset) }
+
     func makeCoordinator() -> Coordinator { Coordinator(text: $text, onHold: onHold) }
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -604,7 +668,7 @@ struct MessageField: UIViewRepresentable {
         view.backgroundColor = .clear
         // Built-in vertical inset widens the UITextView hit area cleanly for both tap-to-focus and hold-to-talk,
         // and keeps bottom-line descenders clear when scrolled to the end.
-        view.textContainerInset = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        view.textContainerInset = UIEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = true
         view.alwaysBounceVertical = false
@@ -641,7 +705,10 @@ struct MessageField: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 300
+        // Its ideal width is the words on one line, so the row can tell when they outgrow it.
+        guard let width = proposal.width else {
+            return CGSize(width: ceil((view.text as NSString).size(withAttributes: [.font: view.font as Any]).width), height: Self.line)
+        }
         let lineHeight = view.font?.lineHeight ?? 20
         let insetV = view.textContainerInset.top + view.textContainerInset.bottom
         let limit = ceil(lineHeight * 6 + insetV)
