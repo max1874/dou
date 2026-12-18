@@ -58,6 +58,18 @@ Install Dou on a friend's Mac, with their own Obsidian vault, and write down eve
 
 Acceptance: without Max's help, they install it, ask a question about their own notes and get an answer with its source line. They then say "write this down" and see the note change.
 
+## What Max's Dou costs in model tokens
+
+Measured 2026-12-18 (Max: "计算一下我们的 token 成本，提供付费订阅") from every `model` line in the Mac mini's trace, 2026-12-04 to 12-18 (15 days, 200 tasks, 1,423 calls), each call priced at DeepSeek's published `deepseek-flash` rates read the same day (<https://api-docs.deepseek.com/quick_start/pricing>, per 1M tokens: cache hit $0.006, miss $0.30, output $1.20 at peak, half off-peak; server-side search billed as tokens since 2026-11-18):
+
+| | Tasks | Cost | Per task: median / p90 / max |
+| --- | --- | --- | --- |
+| Max's messages | 149 | $1.06 | $0.0047 / $0.011 / $0.084 |
+| Scheduled jobs | 51 | $0.20 | $0.0028 / $0.0066 / $0.022 |
+| All | 200 | $1.26, about $2.5 a month | |
+
+92% of message input tokens hit DeepSeek's cache (46.3M of 49.5M). Not included: speech transcription (Doubao), the relay server, the Mac mini, and the memory injection still to be built (about $0.001 a message by the 2026-12-17 offline check). The figure is priced from the trace, not read from DeepSeek's bill.
+
 ## Decisions waiting on Max
 
 Each comes with a recommendation.
