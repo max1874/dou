@@ -70,6 +70,8 @@ Measured 2026-12-18 (Max: "计算一下我们的 token 成本，提供付费订�
 
 92% of message input tokens hit DeepSeek's cache (46.3M of 49.5M). Not included: speech transcription (Doubao), the relay server, the Mac mini, and the memory injection still to be built (about $0.001 a message by the 2026-12-17 offline check). The figure is priced from the trace, not read from DeepSeek's bill.
 
+The same day Max dropped submitting the iPhone app to App Review with a paid subscription ("算了 dou 是开源的"), after hearing that a reviewer would need a demo Dou to pair with and that a subscription would mean Dou supplying the model through a metered proxy. The iPhone app stays on TestFlight for Max.
+
 ## Decisions waiting on Max
 
 Each comes with a recommendation.
