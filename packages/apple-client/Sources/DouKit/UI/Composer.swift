@@ -41,7 +41,7 @@ public struct Composer: View {
         let replying = attaches ? conversation.replying : nil
         #if os(iOS)
         let talking = voice.recording || voice.transcribing
-        let fieldRadius: CGFloat = 23
+        let fieldRadius: CGFloat = 24
         #else
         let talking = false
         let fieldRadius: CGFloat = Tokens.fieldRadius
@@ -87,7 +87,7 @@ public struct Composer: View {
                     // become ↑ to send them.
                     target(.cancel, icon: .close, label: "取消", tint: Tokens.danger)
                     Text(voice.clockText).text(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                    Waveform(levels: voice.levels).foregroundStyle(ButtonTone.prominentFill)
+                    Waveform(levels: voice.levels).foregroundStyle(ButtonTone.quietInk)
                     target(.edit, icon: .stop, label: "停止，文字留在输入框")
                 } else if voice.transcribing {
                     Typing(dot: 4, relativeTo: .callout).padding(.leading, 12)
@@ -103,13 +103,14 @@ public struct Composer: View {
                 action(current)
             }
         }
-        .padding(.horizontal, 8)
         #if os(macOS)
+        .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 7)
         #else
-        .padding(.top, 6)
-        .padding(.bottom, 6)
+        // As Muse and ChatGPT have it: the round buttons stand well inside the bar's rounded ends.
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         #endif
         .glassEffect(.regular, in: .rect(cornerRadius: fieldRadius, style: .continuous))
         #if os(macOS)
@@ -259,7 +260,7 @@ public struct Composer: View {
 #if os(macOS)
 private let buttonSide: CGFloat = 30
 #else
-private let buttonSide: CGFloat = 34
+private let buttonSide: CGFloat = 32
 #endif
 
 /// Concrete colors for composer buttons: semantic `.primary`/`.background` inside `.glassEffect` get muted by
@@ -268,8 +269,8 @@ private enum ButtonTone {
     static let prominentFill = Color(light: 0x111111, dark: 0xFFFFFF)
     static let prominentInk = Color(light: 0xFFFFFF, dark: 0x111111)
     static let quietFill = Color(light: 0x000000, dark: 0xFFFFFF).opacity(0.09)
-    static let quietInk = Color(light: 0x111111, dark: 0xFFFFFF).opacity(0.55)
-    static let plusInk = Color(light: 0x111111, dark: 0xFFFFFF).opacity(0.68)
+    static let ink = Color(light: 0x111111, dark: 0xFFFFFF)
+    static let quietInk = ink.opacity(0.55)
 }
 
 private struct RoundButton: View {
@@ -292,15 +293,16 @@ private struct RoundButton: View {
 }
 
 /// A round button's look: filled when it is what Max is about to do (with `tint` in place of ink, as ✕ has red), quiet
-/// otherwise.
+/// otherwise; a quiet button's ink is dimmed only when it cannot be pressed, so ✕ and ■ never look disabled.
 private struct RoundFace: View {
     let icon: Icon.Kind
     let prominent: Bool
     var tint: Color?
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        Icon(icon, size: icon == .stop ? 13 : 15, filled: true)
-            .foregroundStyle(prominent ? (tint == nil ? ButtonTone.prominentInk : .white) : ButtonTone.quietInk)
+        Icon(icon, size: icon == .stop ? 20 : 15, filled: true)
+            .foregroundStyle(prominent ? (tint == nil ? ButtonTone.prominentInk : .white) : enabled ? ButtonTone.ink : ButtonTone.quietInk)
             .frame(width: buttonSide, height: buttonSide)
             .background(prominent ? tint ?? ButtonTone.prominentFill : ButtonTone.quietFill, in: .circle)
     }
@@ -327,7 +329,7 @@ private struct AttachMenu: View {
             #endif
         } label: {
             Icon(.plus, size: 17)
-                .foregroundStyle(ButtonTone.plusInk)
+                .foregroundStyle(ButtonTone.ink)
                 .frame(width: buttonSide, height: buttonSide)
                 .contentShape(.circle)
         }
