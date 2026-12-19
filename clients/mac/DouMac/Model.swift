@@ -41,8 +41,15 @@ final class Model {
     private(set) var opened: [Opened] = []
     var showsInspector = false
     /// The page the rail has chosen.
-    enum Page { case talk, schedule, search, settings }
+    enum Page { case talk, schedule, search }
     var page = Page.talk
+    /// Centered 480pt modal sheet floating over the live workspace (never clears the conversation).
+    enum Modal: Equatable {
+        case profile
+        case connectors(fromProfile: Bool)
+        case gmail(fromProfile: Bool)
+    }
+    var modal: Modal?
     var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""

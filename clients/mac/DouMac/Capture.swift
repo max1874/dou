@@ -97,7 +97,14 @@ private struct CaptureModifier: ViewModifier {
                 await until { model.conversation.connection == .online && model.conversation.schedule != nil }
             }
             if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
-            switch environment["DOU_CAPTURE_SECTION"] { case "schedule": model.page = .schedule; case "search": model.page = .search; case "settings": model.page = .settings; default: break }
+            switch environment["DOU_CAPTURE_SECTION"] {
+            case "schedule": model.page = .schedule
+            case "search": model.page = .search
+            case "settings", "profile": model.modal = .profile
+            case "connectors": model.modal = .connectors(fromProfile: false)
+            case "gmail": model.modal = .gmail(fromProfile: false)
+            default: break
+            }
             if let text = environment["DOU_CAPTURE_SEARCH"] { (model.search, model.page) = (text, .search) }
             if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
                 model.open(.job(job.id))

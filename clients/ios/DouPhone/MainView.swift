@@ -60,7 +60,7 @@ struct MainView: View {
                     account = nil
                 }, connected: { account = $0 })
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.fraction(0.76), .large])
             // Opaque: through glass, a failure line in the conversation behind shows as a red smear.
             .presentationBackground(.background)
         }

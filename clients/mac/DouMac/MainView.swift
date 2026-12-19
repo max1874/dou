@@ -1,42 +1,45 @@
 import DouKit
 import SwiftUI
 
-/// The one window: a native macOS Liquid Glass floating sidebar (quiet Muse-style: Dou title, primary pages, calm
-/// whitespace, settings & search footer), the active page on a silk-white (or deep charcoal) canvas, and Dou's floating
-/// avatar anchoring the top of the conversation.
+/// The one window: a slim 56pt floating icon rail (after ChatGPT dot), the active page on a silk-white (or deep
+/// charcoal) canvas, Dou's clickable floating avatar anchoring the conversation, and centered 480pt modals for
+/// Connections and Settings so nothing ever blanks the conversation.
 struct MainView: View {
     @Environment(Model.self) private var model
-    @State private var visibility = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView(columnVisibility: $visibility) {
-            Sidebar()
-                .navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 280)
-        } detail: {
+        HStack(spacing: 0) {
+            IconRail()
+                .padding(.leading, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
+
             Group {
                 switch model.page {
                 case .talk:
                     ConversationList(lines: model.lines, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
-                        ChatHeader(state: state, offline: offline)
+                        ChatHeader(state: state, offline: offline) {
+                            withMotion(.presence) { model.modal = .profile }
+                        }
                     } composer: {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
                 case .schedule: SchedulePage()
                 case .search: SearchPage()
-                case .settings: SettingsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(model.page == .settings ? AnyShapeStyle(settingsGround) : AnyShapeStyle(Tokens.canvas), ignoresSafeAreaEdges: .all)
         }
-        .navigationSplitViewStyle(.balanced)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
+        .blur(radius: model.modal == nil ? 0 : 4)
+        .allowsHitTesting(model.modal == nil)
+        .motion(.presence, value: model.modal != nil)
         .frame(minWidth: 680, minHeight: 460)
         .toolbar(removing: .title)
         .toolbar {
-            // What is open beside the page closes from the trailing edge of the toolbar, where a Mac keeps the button for
-            // its inspector.
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 if model.showsInspector {
@@ -52,6 +55,13 @@ struct MainView: View {
         }
         .navigationTitle("Dou")
         .overlay {
+            if model.modal != nil {
+                DouModalOverlay()
+                    .transition(.opacity)
+            }
+        }
+        .motion(.presence, value: model.modal)
+        .overlay {
             if let photo = model.viewing {
                 ImageViewer(photo: photo) { model.viewing = nil }.transition(.opacity)
             }
@@ -63,7 +73,10 @@ struct MainView: View {
         .environment(\.textScale, model.textScale)
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
         .onChange(of: model.searching) { _, asked in
-            if asked { (model.page, model.searching) = (.search, false) }
+            if asked {
+                model.modal = nil
+                (model.page, model.searching) = (.search, false)
+            }
         }
         .onChange(of: model.page) { _, next in
             if next == .schedule, case .job = model.opened.last { model.showsInspector = false }
@@ -99,155 +112,158 @@ struct MainView: View {
     }
 }
 
-/// Quiet Muse-style sidebar inside macOS's floating Liquid Glass sidebar container: title, thin-line primary navigation,
-/// calm whitespace, and settings + search footer. Zero side-panel clutter and no nested glass-on-glass.
-private struct Sidebar: View {
+/// 56pt floating icon rail below the window traffic lights (after ChatGPT dot): zero empty 240pt sidebar void for a
+/// single-conversation personal agent.
+private struct IconRail: View {
     @Environment(Model.self) private var model
+    @Environment(\.colorScheme) private var scheme
+
+    private var connectorsOpen: Bool {
+        switch model.modal {
+        case .connectors, .gmail: true
+        case .profile, nil: false
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Dou")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 14)
-
-            VStack(spacing: 4) {
-                SidebarRow(name: "对话", icon: .talk, chosen: model.page == .talk) {
-                    model.page = .talk
-                }
-                SidebarRow(name: "定时任务", icon: .clock, chosen: model.page == .schedule) {
-                    model.page = .schedule
-                }
+        VStack(spacing: 5) {
+            RailButton(name: "对话", icon: .talk, size: 16, chosen: !connectorsOpen && model.page == .talk) {
+                model.modal = nil
+                model.page = .talk
             }
-            .padding(.horizontal, 10)
+            RailButton(name: "定时任务（⇧⌘T）", icon: .clock, size: 16, chosen: !connectorsOpen && model.page == .schedule) {
+                model.modal = nil
+                model.page = .schedule
+            }
+            RailButton(name: "连接", icon: .connectors, size: 16, chosen: connectorsOpen) {
+                withMotion(.presence) { model.modal = .connectors(fromProfile: false) }
+            }
+            RailButton(name: "搜索（⌘F）", icon: .search, size: 15, chosen: !connectorsOpen && model.page == .search) {
+                model.modal = nil
+                model.page = .search
+            }
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 8) {
-                SidebarFooterIcon(name: "设置", icon: .settings, chosen: model.page == .settings) {
-                    model.page = .settings
-                }
-                SidebarSearchPill(chosen: model.page == .search) {
-                    model.page = .search
-                }
+            RailAvatarButton(online: model.conversation.connection == .online, chosen: model.modal == .profile) {
+                withMotion(.presence) { model.modal = .profile }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.vertical, 10)
+        .frame(width: 56)
+        .frame(maxHeight: .infinity)
+        .background(Color(light: 0xF4F4F6, dark: 0x1D1D20).opacity(0.92), in: .rect(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(.primary.opacity(scheme == .dark ? 0.085 : 0.07), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.05), radius: scheme == .dark ? 12 : 8, y: 3)
     }
 }
 
-/// Floating conversation header anchored at top-center (after Meta Muse): Dou's face and Liquid Glass name pill
-/// sitting in the top safeAreaBar so messages scroll and refract smoothly beneath it.
-private struct ChatHeader: View {
-    let state: String
-    let offline: String
-
-    var body: some View {
-        VStack(spacing: -7) {
-            Face(size: 42)
-            Text(state.isEmpty ? "Dou" : state)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .lineLimit(1)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 3)
-                .glassEffect(.regular, in: .capsule)
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.075), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-                .help(offline)
-        }
-        .padding(.top, 6)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-private struct SidebarRow: View {
+private struct RailButton: View {
     let name: String
     let icon: Icon.Kind
+    let size: CGFloat
     let chosen: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 11) {
-                // Keep every sidebar icon in the same crisp outline weight (after Meta Muse).
-                Icon(icon, size: 16, filled: false)
-                    .foregroundStyle(.primary.opacity(chosen ? 1 : 0.75))
-                    .frame(width: 18)
-                Text(name)
-                    .font(.body.weight(chosen ? .medium : .regular))
-                    .foregroundStyle(.primary.opacity(chosen ? 1 : 0.85))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(.primary.opacity(chosen ? 0.055 : hovered ? 0.03 : 0), in: .rect(cornerRadius: 12, style: .continuous))
-            .contentShape(.rect)
+            Icon(icon, size: size, filled: false)
+                .foregroundStyle(.primary.opacity(chosen ? 1 : hovered ? 0.9 : 0.64))
+                .frame(width: 36, height: 36)
+                .background(pillBackground, in: .rect(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(pillBorder, lineWidth: 0.5)
+                )
+                .shadow(color: .black.opacity(chosen ? (scheme == .dark ? 0.22 : 0.07) : 0), radius: 2, y: 1)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .motion(.press, value: chosen)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-private struct SidebarFooterIcon: View {
-    let name: String
-    let icon: Icon.Kind
-    let chosen: Bool
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Icon(icon, size: 15, filled: false)
-                .foregroundStyle(.primary.opacity(chosen ? 1 : 0.78))
-                .frame(width: 38, height: 38)
-                .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .circle)
-                .overlay(Circle().strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
+
+    private var pillBackground: Color {
+        if chosen {
+            return scheme == .dark ? .white.opacity(0.12) : .white
+        }
+        if hovered {
+            return .primary.opacity(scheme == .dark ? 0.065 : 0.05)
+        }
+        return .clear
+    }
+
+    private var pillBorder: Color {
+        guard chosen else { return .clear }
+        return scheme == .dark ? .white.opacity(0.14) : .black.opacity(0.06)
+    }
 }
 
-private struct SidebarSearchPill: View {
+private struct RailAvatarButton: View {
+    let online: Bool
     let chosen: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                Icon(.search, size: 13)
-                    .foregroundStyle(.secondary)
-                Text("搜索")
-                    .font(.subheadline)
-                    .foregroundStyle(chosen ? .primary : .secondary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(.primary.opacity(chosen ? 0.1 : hovered ? 0.065 : 0.045), in: .capsule)
-            .overlay(Capsule().strokeBorder(.primary.opacity(0.07), lineWidth: 0.5))
-            .contentShape(.capsule)
+            Face(size: 28, online: online)
+                .frame(width: 38, height: 38)
+                .background(
+                    .primary.opacity(chosen ? 0.11 : hovered ? 0.065 : 0),
+                    in: .rect(cornerRadius: 11, style: .continuous)
+                )
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help("搜索说过的话（⌘F）")
-        .accessibilityLabel("搜索")
+        .help("Dou · 设置（⌘,）")
+        .accessibilityLabel("设置")
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Floating conversation header anchored at top-center (after Meta Muse): Dou's clickable face and Liquid Glass name
+/// pill sitting in the top safeAreaBar so messages scroll and refract smoothly beneath it.
+private struct ChatHeader: View {
+    let state: String
+    let offline: String
+    let openProfile: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: openProfile) {
+            VStack(spacing: -7) {
+                Face(size: 42)
+                Text(state.isEmpty ? "Dou" : state)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(state.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 3)
+                    .glassEffect(.regular, in: .capsule)
+                    .overlay(Capsule().strokeBorder(.primary.opacity(0.075), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
+            }
+            .scaleEffect(hovered ? 1.02 : 1)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .motion(.press, value: hovered)
+        .help(offline.isEmpty ? "Dou · 设置（⌘,）" : offline)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
     }
 }
 

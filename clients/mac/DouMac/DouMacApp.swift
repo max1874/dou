@@ -43,7 +43,7 @@ struct DouMacApp: App {
         }
         .defaultSize(width: 1080, height: 740)
         .commands {
-            // 设置 is a page of the one window, so ⌘, goes there instead of opening a window of its own.
+            // 设置 opens as a compact centered sheet over the live window so ⌘, never clears the conversation.
             CommandGroup(replacing: .appSettings) {
                 SettingsButton(model: model)
             }
@@ -139,7 +139,7 @@ private struct SettingsButton: View {
 
     var body: some View {
         Button("设置…") {
-            model.page = .settings
+            model.modal = .profile
             openWindow(id: "main")
         }
         .keyboardShortcut(",", modifiers: .command)
