@@ -207,10 +207,14 @@ public enum Markdown {
         return plain.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Balances unclosed inline Markdown delimiters (`**`, `~~`, `` ` ``) at the end of a streaming reply so raw syntax
-    /// markers never flash while words are still arriving.
+    /// Balances unclosed inline Markdown delimiters (`**`, `~~`, `` ` ``) and incomplete trailing links (`[label](url…`)
+    /// at the end of a streaming reply so raw syntax markers never flash while words are still arriving.
     public static func closeStreamingInline(_ text: String) -> String {
         var result = text
+        // Hide an unclosed trailing link destination (e.g. "[Decisions](Dec") outside code spans until `)` arrives.
+        if countOccurrences(of: "`", in: result) % 2 == 0 {
+            result = result.replacing(/\[([^\]\n]+)\]\([^)\n]*$/) { $0.output.1 }
+        }
         // Drop a bare trailing opener (e.g. "大概亏 **") before any characters arrive inside it.
         if result.hasSuffix("**") && countOccurrences(of: "**", in: result) % 2 == 1 {
             result = String(result.dropLast(2))

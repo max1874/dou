@@ -268,7 +268,7 @@ public struct ConversationList<Header: View, Composer: View>: View {
             } else if new.end < old.end {
                 following = false
             }
-        } else if following && abs(new.end - new.content) > 2 {
+        } else if following && new.content > new.viewport && abs(new.end - new.content) > 2 {
             toEnd(proxy)
             settle?.cancel()
             settle = Task { @MainActor in

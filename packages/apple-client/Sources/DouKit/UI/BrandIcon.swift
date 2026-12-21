@@ -50,8 +50,7 @@ public struct SplitEmailText: View {
         if let at = email.firstIndex(of: "@") {
             let user = String(email[..<at])
             let domain = String(email[at...])
-            (Text(user).fontWeight(.medium).foregroundStyle(.primary)
-                + Text(domain).fontWeight(.regular).foregroundStyle(.primary.opacity(0.4)))
+            Text("\(Text(user).fontWeight(.medium).foregroundStyle(.primary))\(Text(domain).fontWeight(.regular).foregroundStyle(.primary.opacity(0.4)))")
                 .font(.system(size: fontSize))
                 .lineLimit(1)
                 .truncationMode(.middle)

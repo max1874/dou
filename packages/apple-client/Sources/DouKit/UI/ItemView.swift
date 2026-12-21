@@ -354,7 +354,7 @@ public struct FileChip: View {
     }
 
     public var body: some View {
-        Label { Text(name) + Text("  " + size).foregroundStyle(.secondary) } icon: { Icon(.doc, size: 13) }
+        Label { Text("\(name)\(Text("  " + size).foregroundStyle(.secondary))") } icon: { Icon(.doc, size: 13) }
             .labelStyle(Compact())
             .text(.footnote)
             .lineLimit(1)
@@ -606,7 +606,7 @@ struct Typing: View {
 private struct TypingDots {
     let dot, gap, lift: CGFloat
 
-    func update(_ view: TypingDotsView, in environment: EnvironmentValues) {
+    @MainActor func update(_ view: TypingDotsView, in environment: EnvironmentValues) {
         view.show(dot: dot, gap: gap, lift: lift, ink: Color.secondary.resolve(in: environment).cgColor)
     }
 }
