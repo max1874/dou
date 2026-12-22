@@ -41,7 +41,7 @@ private struct JobRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job.title).fontWeight(.medium).lineLimit(1)
-                    Text("\(job.shown.when) · \(job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(job.shown.when) · \(job.watches ? "有变化提醒你" : job.sends ? "提醒你" : "交给 Dou 做")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Text(job.paused ? "已暂停" : job.next.map(Self.coming) ?? "").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
@@ -123,8 +123,8 @@ public struct JobDetail: View {
                     WellRow("时间") { Text(job.shown.when).foregroundStyle(.secondary) }
                 }
                 .padding(.top, 24)
-                if job.name != nil {
-                    Heading("要做的事")
+                if job.name != nil, !job.shown.text.isEmpty {
+                    Heading(job.watches ? "上次告诉你" : "要做的事")
                     Well {
                         Text(job.shown.text).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -270,8 +270,14 @@ public extension Schedule.Run {
         return "\(day.month!) 月 \(day.day!) 日 \(at.clock)"
     }
 
-    /// "已发送", "已运行" or "手动运行", with how late it ran when that was more than a few minutes.
+    /// What a look came to; otherwise "已发送", "已运行" or "手动运行", with how late it ran when that was more than a few minutes.
     func outcome(sends: Bool) -> String {
+        switch result {
+        case "told": return "已告诉你"
+        case "same": return "没变化"
+        case "failed": return "没看成"
+        default: break
+        }
         if test == true { return "手动运行" }
         let minutes = (at.timeIntervalSince(due) / 60).rounded()
         let amount = minutes < 60 ? "\(Int(minutes)) 分钟" : minutes < 2880 ? "\(Int((minutes / 60).rounded())) 小时" : "\(Int((minutes / 1440).rounded())) 天"

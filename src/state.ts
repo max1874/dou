@@ -12,6 +12,9 @@ export type Topic = {
   createdAt: number;
 };
 
+// `result` is what a look of a 看 job came to: something new for Max, nothing new, or no look at all.
+export type ScheduleRun = { at: number; due: number; test?: boolean; result?: "told" | "same" | "failed" };
+
 export type State = {
   version: 1;
   workspace: string;
@@ -21,8 +24,9 @@ export type State = {
   // Persistent topic channels on the same Dou (e.g. "mail"); absent/undefined means the main Dou thread.
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
-  // marked) for the apps' run history.
-  schedule: Record<string, { checked: number; fired?: number; runs?: { at: number; due: number; test?: boolean }[] }>;
+  // marked) for the apps' run history. A 看 job also keeps what it last told Max, how many looks in a row failed, and that it
+  // is over while its line is still to be taken out of the note.
+  schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true }>;
   // Scheduled messages recorded before they are sent, until Feishu has taken them.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.

@@ -51,6 +51,9 @@ public extension Schedule.Job {
     /// Whether the job sends its text as a reminder, rather than giving it to Dou to do.
     var sends: Bool { action != "做" }
 
+    /// Whether the job looks at something every so often and speaks only when it has changed.
+    var watches: Bool { action == "看" }
+
     var slot: Schedule.Slot {
         let parts = when.split(separator: " ").map(String.init)
         let time = parts.last { $0.contains(":") } ?? ""

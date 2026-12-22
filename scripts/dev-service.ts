@@ -32,7 +32,9 @@ const files: Record<string, string> = {
     "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n" +
     // Rules written with a date, some with a placeholder: the apps show them in words, filled in.
     "- 2024-03-16 起每 100 天 00:00 · 发：💕 在一起已经 {天数} 天\n- 2024-03-16 起每年 09:00 · 发：在一起 {周年} 周年\n" +
-    "- 2027-06-27 前 30、7、1 天 09:00 · 发：doudou.website 还有 {剩余天数} 天到期\n- 2027-01-08 08:10 · 发：交物业费\n",
+    "- 2027-06-27 前 30、7、1 天 09:00 · 发：doudou.website 还有 {剩余天数} 天到期\n- 2027-01-08 08:10 · 发：交物业费\n" +
+    "- 每 5 分钟，至 2027-01-10 · 看「复联放票」：scripts/showtimes.mjs 38685\n",
+  "scripts/showtimes.mjs": "console.log(\"《复仇者联盟5》12 月 26 日有票了：16:40 2D 原版 6号厅\");\n",
   "Money/信用卡/2026-11.md": "# 招行信用卡 2026 年 11 月\n\n| 日期 | 商户 | 金额 |\n| --- | --- | --- |\n| 11-03 | Apple iCloud+ | 68.00 |\n" +
     "| 11-03 | Apple | 68.00 |\n| 11-08 | 滴滴出行 | 32.50 |\n| 11-21 | 京东 | 1,299.00 |\n",
   "Insurance/保单.md": "# 保单\n\n- 重疾险 · 平安 · 每年 3 月 12 日续费 · 6,820 元\n- 医疗险 · 众安 · 每年 7 月 1 日续费 · 368 元\n" +
@@ -131,10 +133,13 @@ tasks.sort((left, right) => left.at - right.at);
 const day = 86400_000;
 const seeded = parseSchedule(files["定时任务.md"]!).jobs;
 const [first] = seeded;
+const tickets = seeded.find(job => job.action === "看")!;
 const weather = seeded.find(job => job.name === "明日天气")!, hundred = seeded.find(job => job.text.includes("{天数}"))!;
 const nightly = (n: number) => { const due = Math.floor((now - n * day) / day) * day + 14 * 3600_000; return { at: due + 40_000, due }; };
 const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] },
+  [tickets.key]: { checked: now, fired: now - 2 * 60_000, told: "《复仇者联盟5》12 月 26 日有票了：16:40 2D 原版 6号厅", runs: [12, 7, 2].map((minutes, index) =>
+    ({ at: now - minutes * 60_000, due: now - minutes * 60_000, result: index === 0 ? "told" as const : "same" as const })) },
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({

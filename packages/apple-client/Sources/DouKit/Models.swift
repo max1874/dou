@@ -392,7 +392,7 @@ public struct Schedule: Codable, Sendable {
         public var line: Int
         /// The time as written, e.g. "每月 5 日 08:00".
         public var when: String
-        /// "发" sends the text as written; "做" gives it to Dou as a message.
+        /// "发" sends the text as written; "做" gives it to Dou as a message; "看" runs a script and tells Max what is new.
         public var action: String
         /// What lists call the job, when it has been given a name.
         public var name: String?
@@ -410,7 +410,8 @@ public struct Schedule: Codable, Sendable {
     public struct Shown: Codable, Hashable, Sendable {
         /// "2024 年 3 月 16 日起每 100 天 00:00", "12 月 4 日 周五 22:00"; a time written in words already, as written.
         public var when: String
-        /// The text as the next message will say it: "已经 1000 天" where the note has "已经 {天数} 天".
+        /// The text as the next message will say it: "已经 1000 天" where the note has "已经 {天数} 天". Of a 看 job, what it last
+        /// told Max, empty before it has.
         public var text: String
     }
 
@@ -420,6 +421,8 @@ public struct Schedule: Codable, Sendable {
         public var due: Date
         /// A test run asked for from an app.
         public var test: Bool?
+        /// What a look of a 看 job came to: "told", "same" or "failed".
+        public var result: String?
     }
 }
 

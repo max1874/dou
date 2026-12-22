@@ -31,11 +31,24 @@ One note in `~/AI`, one job per list item, written so Max can read and edit it b
 - 2027-06-27 前 90、60、30、14、7、3、1、0 天 09:00 · 发：doudou.website 到期（NameCheap）
 - 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我
 - （停）每天 23:00 · 发：该读书了
+- 每 5 分钟，至 2026-12-26 · 看「复联放票」：scripts/movie-showtimes.ts 38685 2026-12-26
 ```
 
 A job may carry a short name in 「」 right after 发 or 做 (Max, 2026-11-26: "按你建议来"). The apps' timetable and the conversation's "已加定时任务 · …" lines show the name instead of the text, which for a 做 job is a long instruction. The name is optional and is not part of the job's identity, so naming or renaming a job keeps what it has fired; Dou names the 做 jobs it adds.
 
-The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below). Deliberately absent: intervals shorter than a day and anything that watches a value (humidity, prices every 5 minutes); those are monitors, not reminders, and the home ones move to Home Assistant or `home-bot`.
+The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below).
+
+## Waiting for something to happen
+
+「看」 is a job at a short interval that looks instead of speaking (Max, 2026-12-22: "其实本质是间隔比较短的定时任务呢", to a design that had made watching an ability of its own with a name and a page). Until then this note left intervals under a day out on purpose, and Dou met two requests, tickets going on sale and a hospital queue, with scripts it left running by hand: no app showed them, nothing could stop them, a restart ended them unsaid, and they wrote their alerts into the note as past-dated `发` lines.
+
+- **Time**: `每 N 分钟` or `每 N 小时`, from 1 minute to 24 hours, and optionally `，至 YYYY-MM-DD` or `，至 YYYY-MM-DD HH:MM`. Only 看 repeats within a day: a 做 job every 5 minutes would be 288 model runs a day.
+- **What it runs**: a script of the workspace (`.ts`, `.mjs` or `.js`) and its arguments, with the Core's own Node, for at most 60 s. Never a shell command: the note syncs from other devices, and a line in it must not run whatever it says. It needs a 「name」, since its text is no sentence to show.
+- **What Max hears**: what the script prints, when it has a line that the last thing it told him did not. Something gone from a list is no news. No model is called. The script says how things stand now; what was already said is the program's to remember, across restarts and a changed interval or end.
+- **When it ends**: a last line `DONE` from the script, or its last time passing. The program takes the line out of the note and commits it. An end that passes with nothing ever told is said once ("到期了，一直没等到").
+- **When it cannot look**: the script exits with an error or runs out of time. The third failure in a row is said once, with the reason, and it goes on trying.
+
+It looks as soon as Dou first sees it, and once after a time away. The apps list it with the other jobs; its page shows what it last told Max and what its latest looks came to.
 
 Lunar dates come from a conversion table, not from Node's built-in Chinese calendar: on 2026-11-19 `Intl.DateTimeFormat("zh-CN-u-ca-chinese")` put the 2027 Lunar New Year on 7 February, while the Hong Kong Observatory's table and the 2027 public holidays put it on 6 February. The table is checked against the Observatory's published conversion for the years in use.
 
@@ -46,6 +59,7 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 - **Service**: owns the clock, when its Feishu entrance is on (jobs are sent there). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
   - `发` is sent to Max's Feishu chat by the program, with no model call; the text is also added to the Feishu conversation history so a reply like "推迟一天" has its context.
   - `做` becomes a task in the Feishu conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: it moves to the background when Max sends a message, waits behind a message of his queued with it, one commit if it changed notes, never rerun after a change. Its answer is sent as a new message rather than a reply. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou skips sending to Feishu and omits it from chat history (while keeping the full run in trace).
+  - `看` runs its script beside the clock, never two looks of one job at once, and stops it when Dou stops.
 - **Dou's own job** (`consolidation.ts`, 2026-12-17): beside the note's jobs the service runs one of its own, `每天 03:00 · 做「每晚整理」`, a silent-monitor `做` job that consolidates the conversation into the notes ([architecture](architecture.md), "Memory and recovery"). It is not a line in the note, because a folder that starts empty has no schedule note to carry it, and the apps' timetable does not list it.
 - The service saves the occurrence and its outgoing message together and retries a pending delivery after a restart with the original UUID. Feishu dedups that UUID for one hour, so if the first send succeeded and its acknowledgement was lost, a retry after that window can deliver a second copy; the app's history still holds one reminder. [Feishu send API](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create) · [Compared with other products](competitors.md#remind-me-even-if-im-away)
 

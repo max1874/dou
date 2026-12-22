@@ -12,6 +12,20 @@ export function scheduledReply(text: string) {
   return silent.test(text.trim()) && rest ? rest : text;
 }
 
+// What a 看 job's script printed: the words for Max, and whether a last line DONE says the wait is over.
+export function sighting(output: string) {
+  const text = output.trim();
+  const over = /(?:^|\n)DONE$/u.test(text);
+  return { text: over ? text.slice(0, -4).trim() : text, over };
+}
+
+// Whether a look has a line the last words told did not. Something gone from a list is no news: a show leaves the cinema's page
+// once it has begun.
+export function news(text: string, told = "") {
+  const known = new Set(told.split("\n"));
+  return text.split("\n").some(line => line.trim() && !known.has(line));
+}
+
 // Times are Beijing time, which has no daylight saving.
 const offset = 8 * 3600_000;
 const dayLength = 86400_000;
@@ -36,20 +50,23 @@ const lunarYears: [string, number, string][] = [
 
 type OccurrenceDay = (serial: number, direction: 1 | -1) => number | undefined;
 
+// The nearest time after (1) or at the latest by (-1) a boundary.
+type Occurrence = (boundary: number, direction: 1 | -1) => number | undefined;
+
 type Day = { year: number; month: number; day: number; weekday: number; serial: number };
 
 export type Job = {
-  // Identifies the job across reads; editing its time, kind or text makes it a new job, pausing it does not.
+  // Identifies the job across reads; editing its time, kind or text makes it a new job, pausing it does not. A 看 job is its
+  // script and arguments alone, so one given a new interval or end still knows what it last told Max.
   key: string;
   line: number;
   when: string;
-  action: "发" | "做";
-  // What lists call the job, written 「…」 after 发 or 做. It is no part of the key, so naming a job keeps what it has fired.
+  action: "发" | "做" | "看";
+  // What lists call the job, written 「…」 after 发, 做 or 看. It is no part of the key, so naming a job keeps what it has fired.
   name?: string;
   text: string;
   paused: boolean;
-  minute: number;
-  occurrenceDay: OccurrenceDay;
+  occurrence: Occurrence;
   render?: (day: Day) => string;
   // The time in Max's words, for a rule written with a date; the others read as written.
   words?: (now: number) => string;
@@ -240,24 +257,62 @@ function rule(when: string): RuleResult | string {
   return "看不懂这个时间";
 }
 
+// A 看 job's time: "每 5 分钟", "每 2 小时，至 2026-12-26 18:00". Its times count from Beijing midnight; a day alone ends with it.
+function interval(when: string): Pick<Job, "occurrence" | "words"> | string {
+  const match = /^每(\d{1,2})(分钟|小时)(?:[,，]?至(\d{4})-(\d{2})-(\d{2})(?:(\d{1,2})[:：](\d{2}))?)?$/u.exec(when);
+  if (!match) return "的「看」要写成「每 5 分钟」或「每 2 小时，至 2026-12-26」";
+  const count = Number(match[1]), step = count * (match[2] === "分钟" ? 60_000 : 3600_000);
+  if (count < 1 || step > dayLength) return "间隔要在 1 分钟到 24 小时之间";
+  let end = Infinity;
+  const [year, month, date, hour, minute] = match.slice(3).map(Number);
+  if (match[3]) {
+    if (!validDate(year!, month!, date!) || match[6] && (hour! > 23 || minute! > 59)) return "结束时间无效";
+    end = serialOf(year!, month!, date!) * dayLength - offset + (match[6] ? (hour! * 60 + minute!) * 60_000 : dayLength - 1);
+  }
+  return {
+    occurrence: (boundary, direction) => {
+      const index = Math.floor((Math.min(boundary, end) + offset) / step) + (direction === 1 ? 1 : 0);
+      const time = index * step - offset;
+      return time <= end ? time : undefined;
+    },
+    words: now => `每 ${count} ${match[2]}${match[3] ? `，到 ${dateWords(dayAt(midnightOf(end)), now)}${match[6] ? ` ${match[6].padStart(2, "0")}:${match[7]}` : ""}` : ""}`,
+  };
+}
+
+// A 看 job names a script of the workspace and its arguments, never a shell command: the note syncs from other devices, and a
+// line in it must not run whatever it says.
+export function watchedScript(text: string) {
+  const [path = "", ...args] = text.split(/\s+/u);
+  return /^[^/\\]+(?:\/[^/\\]+)*\.(?:ts|mjs|js)$/u.test(path) && !path.split("/").some(name => name.startsWith(".")) ? { path, args } : undefined;
+}
+
 // Reads the schedule note. Every top-level list item must be a job; anything else in the note is prose and is ignored.
 export function parseSchedule(text: string) {
   const jobs: Job[] = [];
   const errors: string[] = [];
   for (const [index, line] of text.split("\n").entries()) {
     if (!/^[-*]\s/u.test(line)) continue;
-    const item = /^[-*]\s+(（停）|\(停\))?\s*(.+?)\s*[·・]\s*(发|做)\s*(?:「\s*([^」]*?)\s*」)?\s*[:：]\s*(.+?)\s*$/u.exec(line);
+    const item = /^[-*]\s+(（停）|\(停\))?\s*(.+?)\s*[·・]\s*(发|做|看)\s*(?:「\s*([^」]*?)\s*」)?\s*[:：]\s*(.+?)\s*$/u.exec(line);
     const fail = (reason: string) => errors.push(`第 ${index + 1} 行${reason}：${line.trim()}`);
     if (!item) {
-      fail("不是「时间 · 发：内容」或「时间 · 做：内容」的格式（发或做后面可以带「短名字」）");
+      fail("不是「时间 · 发：内容」「时间 · 做：内容」或「间隔 · 看「短名字」：脚本」的格式（发或做后面也可以带「短名字」）");
       continue;
     }
     const [, paused, rawWhen, action, name, body] = item;
+    const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), text: body!, paused: Boolean(paused) };
+    if (action === "看") {
+      const parsed = interval(rawWhen!.replace(/\s+/gu, ""));
+      const problem = typeof parsed === "string" ? parsed : !name ? "的「看」缺少「短名字」"
+        : !watchedScript(body!) ? "的「看」只能写笔记目录里的一个脚本（.ts、.mjs 或 .js）和它的参数" : undefined;
+      if (problem) fail(problem);
+      else jobs.push({ key: digest(`看：${body}`), ...shared, ...parsed as Exclude<typeof parsed, string> });
+      continue;
+    }
     // The clock is read before spaces are dropped, so "2026-12-01 8:10" cannot run the date into the hour.
     const time = /^(.*?)\s*(\d{1,2})[:：](\d{2})$/u.exec(rawWhen!.trim());
     const hour = Number(time?.[2]), minute = Number(time?.[3]);
     if (!time || hour > 23 || minute > 59) {
-      fail("缺少时间（如 08:00）");
+      fail(/^每\s*\d+\s*(?:分钟|小时)/u.test(rawWhen!) ? "按分钟或小时重复的只能是「看」" : "缺少时间（如 08:00）");
       continue;
     }
     const when = rawWhen!.replace(/\s+/gu, "");
@@ -268,14 +323,8 @@ export function parseSchedule(text: string) {
     }
     jobs.push({
       key: digest(`${when}·${action}：${body}`),
-      line: index + 1,
-      when: rawWhen!.trim(),
-      action: action as Job["action"],
-      ...(name ? { name } : {}),
-      text: body!,
-      paused: Boolean(paused),
-      minute: hour * 60 + minute,
-      occurrenceDay: parsedRule.occurrenceDay,
+      ...shared,
+      occurrence: daily(hour * 60 + minute, parsedRule.occurrenceDay),
       ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
       ...(parsedRule.words ? { words: (now: number) => parsedRule.words!(`${String(hour).padStart(2, "0")}:${time[3]}`, now) } : {}),
     });
@@ -284,22 +333,24 @@ export function parseSchedule(text: string) {
 }
 
 // Convert the exclusive next / inclusive previous instant to the first eligible Beijing date.
-function occurrence(job: Job, boundary: number, direction: 1 | -1) {
-  const clock = job.minute * 60_000 - offset;
-  const from = Math.floor((boundary - clock) / dayLength) + (direction === 1 ? 1 : 0);
-  const day = job.occurrenceDay(from, direction);
-  if (day === undefined) return;
-  const time = day * dayLength + clock;
-  return Number.isFinite(new Date(time).getTime()) ? time : undefined;
+function daily(minute: number, occurrenceDay: OccurrenceDay): Occurrence {
+  const clock = minute * 60_000 - offset;
+  return (boundary, direction) => {
+    const from = Math.floor((boundary - clock) / dayLength) + (direction === 1 ? 1 : 0);
+    const day = occurrenceDay(from, direction);
+    if (day === undefined) return;
+    const time = day * dayLength + clock;
+    return Number.isFinite(new Date(time).getTime()) ? time : undefined;
+  };
 }
 
 export function latest(job: Job, after: number, until: number) {
-  const time = occurrence(job, until, -1);
+  const time = job.occurrence(until, -1);
   return time !== undefined && time > after ? time : undefined;
 }
 
 export function next(job: Job, after: number) {
-  return occurrence(job, after, 1);
+  return job.occurrence(after, 1);
 }
 
 // A time as Max reads it: "12 月 5 日 周六 08:00", with the year when it is not this year.

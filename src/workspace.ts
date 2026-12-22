@@ -93,6 +93,12 @@ function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
     edited.push(`已改定时任务 · ${job.when} · ${label(job)}`);
   }
 
+  // A 看 job is the same job at another interval or with another end.
+  for (const job of after) {
+    const prev = old.get(job.key);
+    if (prev && prev.when !== job.when) edited.push(`已改定时任务 · ${prev.when} → ${job.when} · ${label(job)}`);
+  }
+
   return [
     ...edited,
     ...added.filter(job => !matchedNew.has(job.key)).map(job => "已加定时任务 · " + describe(job)),
@@ -384,8 +390,9 @@ export class Workspace {
     return { path: citation.path, line: citation.line, quote };
   }
 
-  // A change the app asks for on one scheduled job, made by the program on that job's line and committed on its own.
-  async changeJob(key: string, change: "pause" | "resume" | "delete") {
+  // A change to one scheduled job that an app asks for, or the end of a 看 job, made by the program on that job's line and
+  // committed on its own.
+  async changeJob(key: string, change: "pause" | "resume" | "delete" | "end") {
     const done = await this.#serial(async () => {
       await this.#assertWriteReady(scheduleNote);
       const text = (await this.#read(scheduleNote, noteLimit)).text;
@@ -393,14 +400,14 @@ export class Workspace {
       if (!job) throw new Error("这个定时任务已经不在了");
       const lines = text.split("\n");
       const line = lines[job.line - 1]!;
-      if (change === "delete") lines.splice(job.line - 1, 1);
+      if (change === "delete" || change === "end") lines.splice(job.line - 1, 1);
       else lines[job.line - 1] = change === "pause"
         ? line.replace(/^([-*]\s+)(?:（停）|\(停\))?\s*/u, "$1（停）")
         : line.replace(/^([-*]\s+)(?:（停）|\(停\))\s*/u, "$1");
       return { line, stored: await this.#store(scheduleNote, lines.join("\n"), true) };
     });
-    const verb = { pause: "pause", resume: "resume", delete: "delete" }[change];
-    const committed = await this.commit([scheduleNote], `Dou app: ${verb} a scheduled job`, done.line.trim());
+    const subject = change === "end" ? "Dou: end a finished job" : `Dou app: ${change} a scheduled job`;
+    const committed = await this.commit([scheduleNote], subject, done.line.trim());
     return { events: (done.stored as { events: string[] }).events, commit: committed };
   }
 

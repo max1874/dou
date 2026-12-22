@@ -11,13 +11,13 @@ import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
 import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
 import { createCodexSdk } from "../packages/codex-sdk/index.ts";
-import { createDouSdk } from "../packages/dou-sdk/index.ts";
+import { createDouSdk, parseExecMode, runExec } from "../packages/dou-sdk/index.ts";
 import { createDshSdk } from "../packages/dsh-sdk/index.ts";
 import { cited, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
 import { consolidation } from "./consolidation.ts";
-import { digest, jobText, latest, next, scheduleNote, shown, when } from "./schedule.ts";
+import { digest, jobText, latest, news, next, scheduleNote, shown, sighting, watchedScript, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
 import type { Location } from "./local.ts";
@@ -127,11 +127,28 @@ const late = (ms: number) => Math.round(ms / 60_000) < 5 ? "" : `（晚了 ${spa
 const scheduledPrompt = (job: Job, due: number, now: number, test = false) =>
   `定时任务${test ? "手动运行" : "到点了"}（${job.when}${test ? "" : late(now - due)}）：${jobText(job, due)}`;
 
+// A job seen for the first time starts from now; a 看 job looks at once, so a script that does not work shows early.
+const unseen = (job: Job) => ({ checked: job.action === "看" && !job.paused ? 0 : Date.now() });
+
 // The first line with a given key owns its timing and pause state.
 function jobsByKey(jobs: readonly Job[]) {
   const byKey = new Map<string, Job>();
   for (const job of jobs) if (!byKey.has(job.key)) byKey.set(job.key, job);
   return byKey;
+}
+
+// One look of a 看 job: its script, run by the Core's own Node in the workspace.
+async function runWatch(job: Job, root: string, signal: AbortSignal): Promise<{ text: string; over: boolean; failure?: string }> {
+  if (parseExecMode(process.env.DOU_EXEC) !== "auto") return { text: "", over: false, failure: "这台 Dou 不允许运行脚本" };
+  const { path, args } = watchedScript(job.text)!;
+  const command = [process.execPath, "./" + path, ...args].map(word => `'${word.replaceAll("'", "'\\''")}'`).join(" ");
+  const { exitCode, timedOut, stdout, stderr } = await runExec({ command: "exec " + command, cwd: root, signal });
+  if (timedOut) return { text: "", over: false, failure: "脚本 60 秒没有跑完" };
+  if (exitCode !== 0) {
+    const lines = stderr.split("\n").map(line => line.trim()).filter(Boolean);
+    return { text: "", over: false, failure: (lines.find(line => /^(?:\w*Error\b|error:)/u.test(line)) ?? lines.at(-1) ?? `脚本退出码 ${exitCode}`).slice(0, 200) };
+  }
+  return sighting(stdout);
 }
 
 export async function prepareWorkspace(folder: string, name?: string, email?: string) {
@@ -164,8 +181,8 @@ export async function serve(location: Location) {
   // A new reminder can fall due before the next tick: it counts from when the Dou that fires jobs first sees it.
   workspace.onScheduleObserved = jobs => {
     if (!feishu) return;
-    const fresh = [...jobsByKey(jobs).keys()].filter(key => !store.value.schedule[key]);
-    for (const key of fresh) store.value.schedule[key] = { checked: Date.now() };
+    const fresh = [...jobsByKey(jobs).values()].filter(job => !store.value.schedule[job.key]);
+    for (const job of fresh) store.value.schedule[job.key] = unseen(job);
     if (fresh.length) store.save();
   };
   const trace = new Trace(location.state);
@@ -371,7 +388,8 @@ export async function serve(location: Location) {
     const now = Date.now();
     return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
       key: job.key, line: job.line, when: job.when, action: job.action, name: job.name ?? null, text: job.text, paused: job.paused,
-      shown: shown(job, now),
+      // A 看 job's text is a script; what Max reads is what it last told him.
+      shown: job.action === "看" ? { ...shown(job, now), text: store.value.schedule[job.key]?.told ?? "" } : shown(job, now),
       next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
       runs: store.value.schedule[job.key]?.runs ?? [],
     })) };
@@ -383,6 +401,7 @@ export async function serve(location: Location) {
   // so a check repeated after a crash adds nothing.
   // A test run from an app goes out the same way, marked, at once.
   const fire = (job: Job, due: number, now: number, test = false) => {
+    if (job.action === "看") return void look(job, due, now, test);
     const key = digest(job.key + due + (test ? "test" : ""));
     ran(job, due, now, test);
     if (job.action === "做") {
@@ -394,6 +413,60 @@ export async function serve(location: Location) {
       const text = jobText(job, due) + (test ? "（手动运行）" : late(now - due));
       notify("o-" + key, text, `（定时任务${test ? "手动运行" : "到点"}：${job.when}）`);
     }
+  };
+  // A 看 job runs its script, with no model call, and Max hears of it only when a line of what it says is new. One
+  // whose script cannot look says so once, at the third failure in a row. Returns why this look failed.
+  const looks = new Map<string, AbortController>();
+  const look = async (job: Job, due: number, now: number, test = false): Promise<string | undefined> => {
+    if (looks.has(job.key)) return;
+    const stopping = new AbortController();
+    looks.set(job.key, stopping);
+    ran(job, due, now, test);
+    try {
+      const { text, over, failure } = await runWatch(job, workspace.root, stopping.signal);
+      // It may have been paused or deleted while the script ran.
+      const current = (await workspace.schedule()).jobs.find(({ key }) => key === job.key);
+      const record = store.value.schedule[job.key];
+      if (closing || !record || !current || current.paused && !test) return;
+      const fresh = failure === undefined && news(text, record.told);
+      const run = record.runs?.findLast(run => run.at === now);
+      if (run) run.result = failure !== undefined ? "failed" : fresh ? "told" : "same";
+      record.failures = failure === undefined ? 0 : (record.failures ?? 0) + 1;
+      if (over) record.over = true;
+      if (fresh) {
+        record.told = text;
+        notify("o-" + digest(job.key + now), text, `（定时任务「${job.name}」${over ? "等到了，不再看了" : "看到了新情况"}）`);
+      } else if (record.failures === 3) {
+        notify("o-" + digest(job.key + now), `「${job.name}」连续 3 次没看成：${failure}。还会接着试。`, `（定时任务「${job.name}」出错）`);
+      }
+      store.save();
+      if (record.over) await end(job);
+      flush();
+      return failure;
+    } catch (error) {
+      if (closing) return;
+      if (error instanceof StateError) return void fail(error);
+      console.error("Dou could not finish a look:", errorMessage(error));
+      return errorMessage(error);
+    } finally {
+      looks.delete(job.key);
+      publishSchedule();
+    }
+  };
+  // A 看 job that is over leaves the note; if the note cannot be changed now, the next check tries again.
+  const end = (job: Job) => workspace.changeJob(job.key, "end").then(() => { delete store.value.schedule[job.key]; })
+    .catch(error => console.error("Dou could not take a finished job out of the schedule:", errorMessage(error)));
+  // Its last time has passed. Max hears of it only when it never told him anything.
+  const expire = async (job: Job) => {
+    const record = store.value.schedule[job.key]!;
+    record.over = true;
+    if (!record.told) {
+      notify("o-" + digest(job.key + "end" + Date.now()), (record.failures ?? 0) >= 3 ? `「${job.name}」到期了，最后几次都没看成。` : `「${job.name}」到期了，一直没等到。`,
+        `（定时任务「${job.name}」到期，不再看了）`);
+    }
+    store.save();
+    await end(job);
+    publishSchedule();
   };
   const ran = (job: Job, due: number, now: number, test = false) => {
     const record = store.value.schedule[job.key] ??= { checked: now };
@@ -431,7 +504,17 @@ export async function serve(location: Location) {
       const missed: { job: Job; due: number }[] = [];
       let since = now;
       for (const job of current.values()) {
-        const record = records[job.key] ??= { checked: now };
+        const record = records[job.key] ??= unseen(job);
+        if (job.action === "看" && !job.paused && !looks.has(job.key)) {
+          if (record.over) {
+            await end(job);
+            continue;
+          }
+          if (next(job, now) === undefined && latest(job, record.checked, now) === undefined) {
+            await expire(job);
+            continue;
+          }
+        }
         const due = job.paused ? undefined : latest(job, record.checked, now);
         if (due === undefined) {
           record.checked = now;
@@ -538,6 +621,7 @@ export async function serve(location: Location) {
     closing = true;
     server.close();
     clearInterval(retry);
+    for (const stopping of looks.values()) stopping.abort();
     feishu?.close();
     apps?.close();
     bridge.close();
@@ -631,7 +715,10 @@ export async function serve(location: Location) {
           if (!job) throw new Error("这个定时任务已经不在了");
           if (!feishu) throw new Error("飞书没开，发不出去");
           const now = Date.now();
-          fire(job, now, now, true);
+          if (job.action === "看") {
+            const failure = await look(job, now, now, true);
+            if (failure !== undefined) throw new Error(`没看成：${failure}`);
+          } else fire(job, now, now, true);
           store.save();
           flush();
         } else {
