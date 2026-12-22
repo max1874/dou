@@ -76,7 +76,7 @@ async function connected<T>(open: () => Promise<T>) {
   }
 }
 
-async function body(response: IncomingMessage) {
+async function read(response: IncomingMessage) {
   const encoding = response.headers["content-encoding"]?.trim().toLowerCase();
   const unpack = encoding === "gzip" ? createGunzip() : encoding === "br" ? createBrotliDecompress() : encoding === "deflate" ? createInflate() : undefined;
   const stream = unpack ? pipeline(response, unpack, () => {}) : response;
@@ -86,14 +86,48 @@ async function body(response: IncomingMessage) {
     chunks.push(chunk);
     if ((size += chunk.length) > maxBytes) break;
   }
-  const bytes = Buffer.concat(chunks);
+  return Buffer.concat(chunks);
+}
+
+async function body(response: IncomingMessage) {
+  const bytes = await read(response);
   const charset = /charset=["']?([\w-]+)/iu.exec(response.headers["content-type"] ?? "")?.[1]
     ?? /<meta[^>]{0,200}charset=["']?([\w-]+)/iu.exec(bytes.subarray(0, 4096).toString("latin1"))?.[1];
   try { return new TextDecoder(charset).decode(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
+export type Page = {
+  title: string;
+  content: string;
+  /** Addresses of the pictures that are part of what the page says. */
+  pictures?: string[];
+};
+
+/** Whether a page is better read here: only its own data has a note's pictures and comments. */
+export const bestReadHere = (address: string) => /(?:^|\.)(?:xiaohongshu|xhslink)\.com$/u.test(new URL(address).hostname);
+
+const formats: [string, (bytes: Buffer) => boolean][] = [
+  ["jpeg", bytes => bytes.subarray(0, 3).equals(Buffer.of(0xff, 0xd8, 0xff))],
+  ["png", bytes => bytes.subarray(0, 4).equals(Buffer.of(0x89, 0x50, 0x4e, 0x47))],
+  ["webp", bytes => bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP"],
+];
+
+/** A page's picture as a data: URL, or nothing when it cannot be had: a page is worth reading without one of its pictures. */
+export async function readPicture(stop: AbortSignal, address: string) {
+  try {
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(limitMs)]);
+    const response = await connected(() => request(new URL(address), "", signal));
+    if (response.statusCode !== 200) { response.destroy(); return; }
+    const bytes = await read(response);
+    const format = bytes.length <= maxBytes && formats.find(([, matches]) => matches(bytes))?.[0];
+    return format ? `data:image/${format};base64,${bytes.toString("base64")}` : undefined;
+  } catch {
+    stop.throwIfAborted();
+  }
+}
+
 /** Opens a public page from this computer as a phone's browser and returns its text. */
-export async function readPage(stop: AbortSignal, address: string): Promise<{ title: string; content: string }> {
+export async function readPage(stop: AbortSignal, address: string): Promise<Page> {
   const signal = AbortSignal.any([stop, AbortSignal.timeout(limitMs)]);
   // Kept per host for this one page: some sites set a cookie and redirect to themselves until it comes back.
   const jar = new Map<string, Map<string, string>>();
@@ -122,36 +156,49 @@ export async function readPage(stop: AbortSignal, address: string): Promise<{ ti
       throw new Error(`${url.host} sent ${type}, not a page of text`);
     }
     const text = await body(response);
-    const page = /html/u.test(type) ? xiaohongshu(url, text) ?? readable(text) : { title: "", content: text.trim() };
+    const page: Page = /html/u.test(type) ? xiaohongshu(url, text) ?? readable(text) : { title: "", content: text.trim() };
     if (!page.content) throw new Error(`${url.host} sent a page with no text: it needs a login or is built by scripts`);
     return page;
   }
   throw new Error("too many redirects");
 }
 
-type Note = { title?: string; desc?: string; type?: string; user?: { nickName?: string; nickname?: string }; imageList?: { url?: string }[] };
+type Person = { userId?: string; nickName?: string; nickname?: string };
+type Comment = { content?: string; time?: number; likeCount?: number; user?: Person; subComments?: Comment[] };
+type Note = { title?: string; desc?: string; type?: string; time?: number; user?: Person; imageList?: { url?: string }[] };
 
-// The page draws a note among app buttons and suggestions; the data it was drawn from holds the note alone.
-function xiaohongshu({ hostname }: URL, html: string) {
+const day = (time?: number) => time ? new Date(time + 8 * 3600_000).toISOString().slice(0, 10) : "";
+
+// The page draws a note among app buttons and suggestions; the data it was drawn from holds the note alone, with the comments
+// it shows before asking for a login.
+function xiaohongshu({ hostname }: URL, html: string): Page | undefined {
   if (!/(?:^|\.)xiaohongshu\.com$/u.test(hostname)) return;
   const start = html.indexOf("window.__INITIAL_STATE__=");
   if (start < 0) return;
   const state = html.slice(start + "window.__INITIAL_STATE__=".length, html.indexOf("</script>", start));
-  let note: Note | undefined;
+  let data: { noteData?: Note; commentData?: { commentCount?: number; comments?: Comment[] } } | undefined;
   try {
-    note = (JSON.parse(state.replace(/(?<=[:,[])undefined(?=[,}\]])/gu, "null")) as { noteData?: { data?: { noteData?: Note } } }).noteData?.data?.noteData;
+    data = (JSON.parse(state.replace(/(?<=[:,[])undefined(?=[,}\]])/gu, "null")) as { noteData?: { data?: typeof data } }).noteData?.data;
   } catch {}
-  if (!note?.title && !note?.desc) return;
-  const author = note.user?.nickName ?? note.user?.nickname;
-  const images = (note.imageList ?? []).flatMap(({ url }) => url ? [url] : []);
+  const note = data?.noteData;
+  if (!note?.title && !note?.desc && !note?.imageList?.length) return;
+  const name = (user?: Person) => user?.nickName ?? user?.nickname ?? "";
+  const pictures = (note.imageList ?? []).flatMap(({ url }) => url ? [url] : []);
+  const comments = data?.commentData?.comments ?? [];
+  const said = ({ content, time, likeCount, user }: Comment) => {
+    const about = [user?.userId && user.userId === note.user?.userId && "作者", day(time), likeCount && `${likeCount} 赞`].filter(Boolean).join("，");
+    return `- ${name(user)}（${about}）：${content?.trim() || "（没有文字）"}`;
+  };
+  const lines = comments.flatMap(comment => [said(comment), ...(comment.subComments ?? []).map(reply => "  " + said(reply))]);
   return {
     title: note.title || "小红书笔记",
     content: [
-      author && `作者：${author}`,
+      [name(note.user) && `作者：${name(note.user)}`, note.time && `发布：${day(note.time)}`].filter(Boolean).join("，"),
       note.desc?.replace(/\[话题\]#/gu, " ").trim(),
-      note.type === "video" && "（这是一条视频笔记，只读到文字）",
-      images.length && `配图 ${images.length} 张（只有地址，没有看过内容）：\n${images.join("\n")}`,
+      note.type === "video" && "（这是一条视频笔记，只读到文字和封面）",
+      lines.length && `评论（共 ${data?.commentData?.commentCount ?? lines.length} 条，不登录能看到这 ${lines.length} 条）：\n${lines.join("\n")}`,
     ].filter(Boolean).join("\n\n"),
+    pictures,
   };
 }
 

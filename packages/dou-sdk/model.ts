@@ -1,6 +1,7 @@
 import { errorMessage, Failure } from "./types.ts";
 import type { Link, Message, Step, Tool, ToolCall } from "./types.ts";
-import { readPage } from "./web.ts";
+import { bestReadHere, readPage } from "./web.ts";
+import type { Page } from "./web.ts";
 
 type Action = { type?: string; queries?: string[]; url?: string; pattern?: string };
 type Source = { url?: string; title?: string | null };
@@ -181,14 +182,17 @@ export class Model {
     return { results };
   }
 
-  /** One URL as bounded text: DeepSeek's Fetch API (`POST /v1/tools/fetch`), then this computer itself. DeepSeek could not open
-   * 15 of 48 pages from 2026-12-08 to 12-22, among them every Xiaohongshu, Douyin and Bilibili link Max shared. */
-  async fetchPage(signal: AbortSignal, url: string): Promise<{ title: string; url: string; content: string; truncated?: boolean }> {
-    const { title, content: full } = await this.#fetched(signal, url).catch(async (error: unknown) => {
-      if (signal.aborted) throw error;
-      return readPage(signal, url).catch((direct: unknown) => {
-        if (signal.aborted) throw direct;
-        throw new Error(`${errorMessage(direct)} (before that, ${errorMessage(error)})`);
+  /** One URL as bounded text, from DeepSeek's Fetch API (`POST /v1/tools/fetch`) or this computer itself, whichever can: DeepSeek
+   * could not open 15 of 48 pages from 2026-12-08 to 12-22. */
+  async fetchPage(signal: AbortSignal, url: string): Promise<Page & { url: string; truncated?: boolean }> {
+    const there = (): Promise<Page> => this.#fetched(signal, url);
+    const here = () => readPage(signal, url);
+    const [first, second] = bestReadHere(url) ? [here, there] : [there, here];
+    const { title, content: full, pictures } = await first().catch((error: unknown) => {
+      signal.throwIfAborted();
+      return second().catch((other: unknown) => {
+        signal.throwIfAborted();
+        throw new Error(`${errorMessage(other)} (before that, ${errorMessage(error)})`);
       });
     });
     const cap = 12_000;
@@ -198,6 +202,7 @@ export class Model {
       url,
       content: truncated ? full.slice(0, cap) + `\n…（网页正文过长，已截断 ${full.length - cap} 字）` : full,
       ...(truncated ? { truncated: true } : {}),
+      ...(pictures?.length ? { pictures } : {}),
     };
   }
 

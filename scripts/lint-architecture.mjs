@@ -35,7 +35,7 @@ const groups = [
     root: fileURLToPath(new URL("../packages/dou-sdk/", import.meta.url)),
     allowedImports: {
       "index.ts": ["exec.ts", "fs.ts", "loop.ts", "model.ts", "skills.ts", "types.ts"],
-      "loop.ts": ["exec.ts", "fs.ts", "model.ts", "skills.ts", "types.ts"],
+      "loop.ts": ["exec.ts", "fs.ts", "model.ts", "skills.ts", "types.ts", "web.ts"],
       "model.ts": ["types.ts", "web.ts"],
       "web.ts": ["node:dns", "node:http", "node:https", "node:net", "node:stream", "node:zlib"],
       "fs.ts": ["types.ts", "node:fs/promises", "node:path"],
