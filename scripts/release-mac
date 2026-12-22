@@ -55,6 +55,12 @@ require_unpublished() {
   fi
 }
 
+# The signing runs inside open-agent-keys, which shows a secret as *** in anything it prints, so the key cannot
+# be read from its output.
+sign() {
+  "$KEY" run K=SPARKLE_DOU -- sh -c 'printf %s "$K" | "$1" -f - "$2"' sh "$1" "$2"
+}
+
 require_main
 command -v asc >/dev/null || die "asc not on PATH (apple-developer repo)"
 command -v gh >/dev/null || die "gh not on PATH"
@@ -65,6 +71,9 @@ echo "==> resolving Sparkle package tools"
 xcodebuild -resolvePackageDependencies -project clients/mac/DouMac.xcodeproj -scheme DouMac -clonedSourcePackagesDirPath "$SPM" >/dev/null
 SIGN_UPDATE="$(find "$SPM/artifacts" -maxdepth 6 -type f -name sign_update -path '*/bin/sign_update' -not -path '*old_dsa*' 2>/dev/null | head -1)"
 [ -x "$SIGN_UPDATE" ] || die "sign_update not found under $SPM/artifacts"
+# A trial signature: a key that cannot sign should stop the release here, not after the notarization. Never on
+# an .xml or notes file: sign_update writes into those.
+sign "$SIGN_UPDATE" scripts/release-mac >/dev/null || die "could not sign with SPARKLE_DOU from open-agent-keys"
 
 echo "==> releasing Dou $VERSION (build $BUILD)"
 if [ -n "$DRY_RUN" ]; then
@@ -85,7 +94,7 @@ else
 fi
 
 xcrun stapler validate build/Dou.app
-SIGNED="$("$KEY" run K=SPARKLE_DOU -- printenv K | "$SIGN_UPDATE" -f - "$ZIP")"
+SIGNED="$(sign "$SIGN_UPDATE" "$ZIP")" || die "sign_update failed: $SIGNED"
 SIGNATURE="$(printf '%s' "$SIGNED" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p')"
 LENGTH="$(printf '%s' "$SIGNED" | sed -n 's/.*length="\([^"]*\)".*/\1/p')"
 [ -n "$SIGNATURE" ] && [ -n "$LENGTH" ] || die "could not read sign_update output"
