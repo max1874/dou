@@ -23,29 +23,31 @@ const maxPromptBytes = 12 << 10;
 const maxImages = 9;
 // Images from earlier turns the model still sees, so a question sent after its picture is about that picture.
 const recentImages = 4;
-const maxHistoryBytes = 24 << 10;
-function historyStart(turns: Turn[]) {
-  let bytes = 0;
-  let i = turns.length;
-  while (i > 0 && turns.length - i < 20) {
-    bytes += Buffer.byteLength(turns[i - 1]!.prompt) + Buffer.byteLength(turns[i - 1]!.reply);
-    if (bytes > maxHistoryBytes) break;
-    i--;
-  }
-  return i;
+// About 16k tokens of what Max said and was answered (Max, 2026-12-16), and apart from it the newest reminders, scheduled
+// jobs and notices. They shared twenty turns until 2026-12-22, when twelve of the twenty were reminders and seven were his.
+const maxHistoryBytes = 48 << 10;
+const maxUnaskedBytes = 12 << 10;
+const unasked = (turn: Turn) => turn.notice !== undefined || turn.entrance === "schedule";
+function recentTurns(turns: readonly Turn[]) {
+  let said = maxHistoryBytes, told = maxUnaskedBytes;
+  return turns.toReversed().filter(turn => {
+    const bytes = Buffer.byteLength(turn.prompt) + Buffer.byteLength(turn.reply);
+    return (unasked(turn) ? told -= bytes : said -= bytes) >= 0;
+  }).reverse();
 }
 const moving = "（这件事转到后台接着做，做完再说）";
 
 // Strips leaked inline citation brackets (`【1†L942】`, `【定时任务.md†L7】`) and the trailing lines the program writes itself
 // and the model mimics: what Dou did (`（这次…）`) and which files changed (`改动：…`, `（改动了…）`). The model's own `改动：`
 // line read as proof of a commit on replies whose changes had never been committed (2026-11-23 to 11-26); on 2026-12-13 (#328)
-// it echoed `（这次改了 1 处笔记，运行了 9 次命令）` after mutating a hidden skill outside note tracking.
+// it echoed `（这次改了 1 处笔记，运行了 9 次命令）` after mutating a hidden skill outside note tracking; on 2026-12-22 (#490) it made up
+// `（这次改动了交易系统笔记，… · 已提交 · 已推送）`. Only the program knows what was committed.
 export function sanitizeReply(text: string): string {
   return text
     .replace(/【[^】\n]*†[^】\n]*】/gu, "")
     // A next turn the model went on to write for the user, in the shape its history shows them: "user[11 月 25 日 周三 20:30] …".
     .replace(/\n+\s*(?:user|assistant)\s*\[\d[^\]\n]*\][\s\S]*$/u, "")
-    .replace(/(?:\n*(?:（这次(?:搜了|看了|查了|回想了|读了|运行了|停下了|改了|写了|删了|记了|动了|更新了|执行了|调用了)[^）\n]*）|改动：[^\n]*|（改动了[^）\n]*）|（没有改动笔记）)\s*)+$/gu, "")
+    .replace(/(?:\n*(?:（这次[^）\n]*已(?:提交|推送)[^）\n]*）|（这次(?:搜了|看了|查了|回想了|读了|运行了|停下了|改了|写了|删了|记了|动了|更新了|执行了|调用了)[^）\n]*）|改动：[^\n]*|（改动了[^）\n]*）|（没有改动笔记）)\s*)+$/gu, "")
     .trim();
 }
 
@@ -58,6 +60,13 @@ export function promisesLater(text: string) {
   return text.split(/(?<=[。！!？?\n])/u).some(sentence => !/[？?]\s*$/u.test(sentence) && !/不(?:会|再)/u.test(sentence) && later.test(sentence));
 }
 const unbacked = `（这是 Dou 程序的检查，不是用户说的话）你的回复像是答应了之后再提醒或告诉用户，但这件事没有改 ${scheduleNote}，也没有开启邮件提醒。如果确实答应了：到点的事在 ${scheduleNote} 加一条（「发」或「做」），等新邮件就开启 mail 插件的 watch；${scheduleNote} 里已经有对应的一条，就照实说是哪一条；做不到就直说做不到。如果只是现在顺带说的话，什么都不用加。然后重新给出完整的回复。`;
+
+// Whether a reply says something cannot be done or looked up. It is asked only of a turn that called no tool, where that is
+// never known: on 2026-12-16 "这一轮我这边没有读写工作区的工具" (#373) and "这一轮我读不到你的笔记" (#377) were first answers with
+// every tool at hand, and the item #373 was to record never was. In 15 days of traces it matches those two alone of the 20
+// replies made without a tool.
+const cannot = /(?:读|查|看|写|找|连|访问|打|拿|取|记|改|做|听|用)不(?:到|了|开|成|上)|没(?:法|能|办法)|无法|没有[^，。\n]{0,16}(?:工具|权限|入口)|不支持|下一条(?:消息)?再/u;
+const untried = `（这是 Dou 程序的检查，不是用户说的话）你的回复说有事做不到或查不到，但这一轮你一个工具都没有调用。读写笔记、搜索、回想和运行命令的工具这一轮都在。现在就用它们把用户要的事做完，再给出完整的回复；试过仍然不行，就说清楚卡在哪。如果你的回复和查不查、做不做无关（比如在解释一件常识），原样重新给出。不要提到这次检查。`;
 
 function briefPrompt(prompt: string, max = 120): string {
   const oneLine = prompt.replace(/\s+/gu, " ").trim();
@@ -222,8 +231,10 @@ type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed
 type Running = {
   controller: AbortController; done: Promise<void>; again?: boolean; asked?: boolean;
   writing?: Set<string>;
-  // The program has said once that a promise to speak later had nothing behind it.
+  // The program has said once that the reply claimed something with nothing behind it: a promise to speak later, or that a
+  // thing cannot be done when no tool was tried.
   pressed?: boolean;
+  usedTool?: boolean;
   presentations?: { text: string; version?: string }[];
 };
 
@@ -470,7 +481,7 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
+    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, entrance: entrance(task), ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
       ...task.files ? { files: task.files } : {} });
     this.#launch(task);
   }
@@ -848,7 +859,7 @@ export class Agent {
     const everywhere = task.origin === "app" && !task.topic;
     const recent = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply &&
       (everywhere || (turn.topic ?? "") === (task.topic ?? "")));
-    const historyTurns = recent.slice(historyStart(recent));
+    const historyTurns = recentTurns(recent);
     const shown = new Map<string, Turn>();
     for (const turn of historyTurns.toReversed()) {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
@@ -1026,6 +1037,7 @@ export class Agent {
         },
         onModel: event => this.#trace.write({ task: task.id, kind: "model", ...event }),
         onTool: event => {
+          run.usedTool = true;
           if (event.name === "edit" && event.error && /UTF-8|保存前这篇笔记又有变化/u.test(event.error)) {
             try {
               const { path } = JSON.parse(event.arguments);
@@ -1040,17 +1052,20 @@ export class Agent {
           }
           this.#trace.write({ task: task.id, kind: "tool", ...event });
         },
-        // Once per attempt: a promise repeated after the program's note stands as the model's answer.
+        // Once per attempt: what the model repeats after the program's note stands as its answer.
         onFinish: text => {
+          if (run.presentations || run.pressed) return;
           // A shell command that edited the schedule shows only in its own summary until the turn's reconciliation.
           const scheduled = task.changes.includes(scheduleNote) || task.effects?.some(effect => effect.includes(scheduleNote));
-          if (run.presentations || run.pressed || entrance(task) === "schedule" || scheduled || !promisesLater(text)) return;
+          const claim = !run.usedTool && cannot.test(text) ? "untried"
+            : entrance(task) !== "schedule" && !scheduled && promisesLater(text) ? "unbacked" : undefined;
+          if (!claim) return;
           run.pressed = true;
-          this.#trace.write({ task: task.id, kind: "unbacked", text: text.slice(0, 300) });
-          // The promise streamed to the apps is not the answer; nor is it what a stop or failure from here would leave.
+          this.#trace.write({ task: task.id, kind: claim, text: text.slice(0, 300) });
+          // What streamed to the apps is not the answer; nor is it what a stop or failure from here would leave.
           task.result = "";
           this.#events.changed(task);
-          return unbacked;
+          return claim === "untried" ? untried : unbacked;
         },
         onSideEffect: effect => {
           // An attempt being stopped or started over writes and runs nothing more.
@@ -1100,9 +1115,9 @@ export class Agent {
       turn.reply = reply;
       this.#trim(turn.topic ?? "");
     } else if (turn) {
-      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id });
+      this.#pushHistory({ prompt: `（后台那件事结束了：${briefPrompt(task.prompt)}）`, reply, at: Date.now(), topic: task.topic, task: task.id, entrance: entrance(task) });
     } else {
-      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
+      this.#pushHistory({ prompt: asked(task), reply, at: task.at, task: task.id, entrance: entrance(task), ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
         ...(task.status === "未完成" ? { images: undefined } : {}),
         ...task.files ? { files: task.files } : {} });
     }
@@ -1130,11 +1145,8 @@ export class Agent {
   #trim(topicKey = "") {
     const history = this.#store.value.history;
     const scoped = history.filter(turn => (turn.topic ?? "") === topicKey);
-    const drop = historyStart(scoped);
-    if (drop) {
-      const old = new Set(scoped.slice(0, drop));
-      this.#store.value.history = history.filter(turn => !old.has(turn));
-    }
+    const kept = new Set(recentTurns(scoped));
+    if (kept.size < scoped.length) this.#store.value.history = history.filter(turn => (turn.topic ?? "") !== topicKey || kept.has(turn));
     this.#store.save();
   }
 
