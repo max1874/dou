@@ -36,7 +36,8 @@ const groups = [
     allowedImports: {
       "index.ts": ["exec.ts", "fs.ts", "loop.ts", "model.ts", "skills.ts", "types.ts"],
       "loop.ts": ["exec.ts", "fs.ts", "model.ts", "skills.ts", "types.ts"],
-      "model.ts": ["types.ts"],
+      "model.ts": ["types.ts", "web.ts"],
+      "web.ts": ["node:dns", "node:http", "node:https", "node:net", "node:stream", "node:zlib"],
       "fs.ts": ["types.ts", "node:fs/promises", "node:path"],
       "skills.ts": ["types.ts", "node:fs", "node:path"],
       "exec.ts": ["types.ts", "node:child_process"],

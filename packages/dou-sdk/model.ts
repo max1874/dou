@@ -1,5 +1,6 @@
-import { Failure } from "./types.ts";
+import { errorMessage, Failure } from "./types.ts";
 import type { Link, Message, Step, Tool, ToolCall } from "./types.ts";
+import { readPage } from "./web.ts";
 
 type Action = { type?: string; queries?: string[]; url?: string; pattern?: string };
 type Source = { url?: string; title?: string | null };
@@ -180,11 +181,16 @@ export class Model {
     return { results };
   }
 
-  /** DeepSeek Fetch API (`POST /v1/tools/fetch`): fetches one URL as bounded Markdown text. */
+  /** One URL as bounded text: DeepSeek's Fetch API (`POST /v1/tools/fetch`), then this computer itself. DeepSeek could not open
+   * 15 of 48 pages from 2026-12-08 to 12-22, among them every Xiaohongshu, Douyin and Bilibili link Max shared. */
   async fetchPage(signal: AbortSignal, url: string): Promise<{ title: string; url: string; content: string; truncated?: boolean }> {
-    const data = await this.#toolRequest(signal, "/v1/tools/fetch", { url }, 30_000);
-    const title = typeof data.title === "string" ? data.title.trim() : "";
-    const full = typeof data.content === "string" ? data.content.trim() : "";
+    const { title, content: full } = await this.#fetched(signal, url).catch(async (error: unknown) => {
+      if (signal.aborted) throw error;
+      return readPage(signal, url).catch((direct: unknown) => {
+        if (signal.aborted) throw direct;
+        throw new Error(`${errorMessage(direct)} (before that, ${errorMessage(error)})`);
+      });
+    });
     const cap = 12_000;
     const truncated = full.length > cap;
     return {
@@ -193,6 +199,14 @@ export class Model {
       content: truncated ? full.slice(0, cap) + `\n…（网页正文过长，已截断 ${full.length - cap} 字）` : full,
       ...(truncated ? { truncated: true } : {}),
     };
+  }
+
+  async #fetched(signal: AbortSignal, url: string) {
+    const data = await this.#toolRequest(signal, "/v1/tools/fetch", { url }, 30_000);
+    const title = typeof data.title === "string" ? data.title.trim() : "";
+    const content = typeof data.content === "string" ? data.content.trim() : "";
+    if (!content) throw new Error("web tool returned no text");
+    return { title, content };
   }
 
   async complete(signal: AbortSignal, messages: Message[], tools: Tool[], emit: (text: string) => void = () => {}, maxTokens = 1200,
