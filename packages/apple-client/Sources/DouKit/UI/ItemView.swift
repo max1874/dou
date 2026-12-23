@@ -274,9 +274,8 @@ private struct Prompt: View {
     let item: Item
 
     var body: some View {
-        Asked(quote: item.quote, files: item.files, words: item.words) {
-            if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
-        } after: {
+        Asked(quote: item.quote, pictures: item.ownImages.isEmpty ? nil : MessageImages(names: item.ownImages),
+              files: item.files, words: item.words) {
             if item.threaded { ThreadLine(item: item) }
         }
         .messageMenu(item.asked)
@@ -293,13 +292,9 @@ struct OutgoingView: View {
     let message: Outgoing
 
     var body: some View {
-        Asked(quote: message.quote, files: message.files, words: message.words) {
-            if !message.photos.isEmpty {
-                Flow(spacing: 6) {
-                    ForEach(message.photos) { PhotoTile(photo: $0) }
-                }
-            }
-        } after: {}
+        Asked(quote: message.quote, pictures: message.photos.isEmpty ? nil : Flow(spacing: 6) {
+            ForEach(message.photos) { PhotoTile(photo: $0) }
+        }, files: message.files, words: message.words) {}
         .opacity(0.45)
         #if os(macOS)
         .frame(maxWidth: 460, alignment: .trailing)
@@ -310,35 +305,49 @@ struct OutgoingView: View {
     }
 }
 
-/// Max's message on the right: the message it answers, his pictures and files, then his words in a bubble.
+/// Max's message on the right: the message it answers, then his pictures, files and words. Sent together they are one
+/// message in one bubble (Max, 2026-12-23: a photo above a bubble of its own words read as two); pictures or files alone need none.
 private struct Asked<Pictures: View, After: View>: View {
     let quote: Quote?
+    let pictures: Pictures?
     let files: [SentFile]
     let words: String
-    @ViewBuilder var pictures: Pictures
     @ViewBuilder var after: After
+
+    /// Between a picture and the bubble's edge, so their corners share a centre.
+    private static var inset: CGFloat { Tokens.bubbleRadius - PhotoTile.radius }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let quote {
                 Text(quote.line).text(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            pictures
-            if !files.isEmpty {
-                Flow(spacing: 6) {
-                    ForEach(files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+            if words.isEmpty {
+                attachments
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    if pictures != nil || !files.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) { attachments }.padding([.horizontal, .top], Self.inset)
+                    }
+                    Text(words)
+                        .text(.body)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 10)
                 }
-            }
-            if !words.isEmpty {
-                Text(words)
-                    .text(.body)
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 10)
-                    .background(Tokens.userBubble, in: .rect(cornerRadius: Tokens.bubbleRadius, style: .continuous))
+                .background(Tokens.userBubble, in: .rect(cornerRadius: Tokens.bubbleRadius, style: .continuous))
             }
             after
+        }
+    }
+
+    @ViewBuilder private var attachments: some View {
+        pictures
+        if !files.isEmpty {
+            Flow(spacing: 6) {
+                ForEach(files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+            }
         }
     }
 }
@@ -415,7 +424,8 @@ private struct Thumbnail: View {
 /// A picture in the conversation, as wide as it is within limits, so a screenshot is not cropped to a portrait.
 struct PhotoTile: View {
     let photo: ConversationPhoto
-    static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    static let radius: CGFloat = 14
+    static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
     var body: some View {
         let height = Tokens.thumbnail
