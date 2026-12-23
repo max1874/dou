@@ -42,6 +42,10 @@ struct DouMacApp: App {
             }
         }
         .defaultSize(width: 1080, height: 740)
+        // On the scene, so the number stays right with the window closed.
+        .onChange(of: model.conversation.unread?.count ?? 0, initial: true) { _, count in
+            NSApplication.shared.dockTile.badgeLabel = count > 0 ? String(count) : nil
+        }
         .commands {
             // 设置 opens as a compact centered sheet over the live window so ⌘, never clears the conversation.
             CommandGroup(replacing: .appSettings) {

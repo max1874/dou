@@ -346,20 +346,30 @@ struct MailAccounts: Decodable, Sendable {
     let gmailClientConfigured: Bool?
 }
 
+/// How many things Dou has said that Max has not seen in any app, and when the last of them was said, in the service's own
+/// milliseconds: it is sent back as it came to say they are seen.
+public struct Unread: Codable, Hashable, Sendable {
+    public var count: Int
+    public var at: Double
+}
+
 public struct Snapshot: Codable, Sendable {
     public var feishu: Bool
     /// The model's name as the provider knows it, e.g. "deepseek-flash".
     public var model: String
     public var topics: [Topic]
+    /// Nil from a Dou that does not count it yet.
+    public var unread: Unread?
     public var items: [Item]
 
-    enum CodingKeys: String, CodingKey { case feishu, model, topics, items }
+    enum CodingKeys: String, CodingKey { case feishu, model, topics, unread, items }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         feishu = try c.decode(Bool.self, forKey: .feishu)
         model = try c.decode(String.self, forKey: .model)
         topics = try c.decodeIfPresent([Topic].self, forKey: .topics) ?? []
+        unread = try c.decodeIfPresent(Unread.self, forKey: .unread)
         items = try c.decode([Item].self, forKey: .items)
     }
 }
@@ -446,6 +456,8 @@ public enum Event: Sendable {
     case schedule(Schedule)
     /// The topic list, whole, whenever a topic was created, edited or removed.
     case topics([Topic])
+    /// What Max has not seen, whenever it changes, on this device or another.
+    case unread(Unread)
 }
 
 /// What an app can do to one scheduled job. Its time and text change by asking Dou in the conversation.

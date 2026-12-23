@@ -227,6 +227,12 @@ public struct DouClient: Sendable {
         return reply.authUrl
     }
 
+    /// Max has seen everything Dou said up to then.
+    func read(_ seen: Unread) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("POST", "/v1/read", body: ["at": seen.at])
+    }
+
     public func stop(task: Int) async throws -> Bool { try await act("stop", task) }
 
     /// False when the task no longer waits for an answer.
@@ -274,6 +280,7 @@ public struct DouClient: Sendable {
                         case "topics":
                             struct Payload: Decodable { var topics: [Topic] }
                             continuation.yield(.topics(try Self.decoder.decode(Payload.self, from: data).topics))
+                        case "unread": continuation.yield(.unread(try Self.decoder.decode(Unread.self, from: data)))
                         case "text":
                             struct Piece: Decodable { var task: Int; var text: String }
                             let piece = try Self.decoder.decode(Piece.self, from: data)

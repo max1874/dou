@@ -37,6 +37,8 @@ public struct Outgoing: Identifiable, Sendable {
 public struct ConversationList<Header: View, Composer: View>: View {
     @Environment(Conversation.self) private var conversation
     private let lines: [LocalLine]
+    /// Whether something is open over the conversation, said by the app: under a pushed page `onDisappear` did not say so (2026-12-23).
+    private let covered: Bool
     private let dismiss: (LocalLine) -> Void
     private let header: Header
     private let composer: Composer
@@ -46,6 +48,13 @@ public struct ConversationList<Header: View, Composer: View>: View {
     /// Whether the column keeps to its end: until Max scrolls up away from it.
     @State private var following = true
     @State private var atEnd = true
+    #if os(macOS)
+    @Environment(\.appearsActive) private var active
+    #else
+    @Environment(\.scenePhase) private var phase
+    private var active: Bool { phase == .active }
+    #endif
+    private var looking: Bool { !covered && active && atEnd }
     /// New rows that arrived while scrolled away from the bottom.
     @State private var unread = 0
     /// Follows once more when the column stops changing: rows measured lazily change their estimated heights while a scroll
@@ -59,17 +68,18 @@ public struct ConversationList<Header: View, Composer: View>: View {
     private let everywhere = Conversation.everywhere
     private let bottomID = "dou-conversation-bottom"
 
-    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in },
+    public init(lines: [LocalLine] = [], covered: Bool = false, dismiss: @escaping (LocalLine) -> Void = { _ in },
                 @ViewBuilder header: () -> Header, @ViewBuilder composer: () -> Composer) {
         self.lines = lines
+        self.covered = covered
         self.dismiss = dismiss
         self.header = header()
         self.composer = composer()
     }
 
-    public init(lines: [LocalLine] = [], dismiss: @escaping (LocalLine) -> Void = { _ in },
+    public init(lines: [LocalLine] = [], covered: Bool = false, dismiss: @escaping (LocalLine) -> Void = { _ in },
                 @ViewBuilder composer: () -> Composer) where Header == EmptyView {
-        self.init(lines: lines, dismiss: dismiss, header: { EmptyView() }, composer: composer)
+        self.init(lines: lines, covered: covered, dismiss: dismiss, header: { EmptyView() }, composer: composer)
     }
 
     private enum Row: Identifiable {
@@ -179,6 +189,9 @@ public struct ConversationList<Header: View, Composer: View>: View {
                 }
                 .overlay(alignment: .bottom) { scrollToBottomButton(rows: rows, proxy: proxy) }
                 .overlay { emptyOverlay(rows: rows) }
+                .onAppear { conversation.looking = looking }
+                .onDisappear { conversation.looking = false }
+                .onChange(of: looking) { conversation.looking = looking }
         }
     }
 

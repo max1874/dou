@@ -19,7 +19,7 @@ struct MainView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ConversationList(lines: lines, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
+            ConversationList(lines: lines, covered: !path.isEmpty || showsAccount || viewing != nil, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
                 Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
             }
             .background { Tokens.canvas.ignoresSafeArea(.all) }

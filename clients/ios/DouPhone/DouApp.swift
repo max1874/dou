@@ -38,9 +38,11 @@ struct DouApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-                    UNUserNotificationCenter.current().setBadgeCount(0) { _ in }
                 }
             }
+            .onChange(of: conversation.unread?.count) { showUnread() }
+            // A push may have set the icon while the app slept, and what is seen at once on opening never changes the count here.
+            .onChange(of: conversation.connection) { if conversation.connection == .online { showUnread() } }
             // A pairing link from the system camera, or any app, is the whole account.
             .onOpenURL { url in Task { await open(url) } }
             .alert(opened?.title ?? "", isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } }),
@@ -51,6 +53,10 @@ struct DouApp: App {
                 }
             } message: { Text($0.message) }
         }
+    }
+
+    private func showUnread() {
+        UNUserNotificationCenter.current().setBadgeCount(conversation.unread?.count ?? 0) { _ in }
     }
 
     /// Tries the link as manual pairing does, and asks once before it replaces a pairing that is already there.

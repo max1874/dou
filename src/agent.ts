@@ -918,6 +918,7 @@ export class Agent {
           const entry: ThreadEntry = { at: Date.now(), from: "dou", text: question, after: task.steps.length };
           (task.thread ??= []).push(entry);
           this.#trace.write({ task: task.id, kind: "ask", question: question.slice(0, 200) });
+          this.#events.changed(task);
           this.#events.asked?.(task, entry);
           run.asked = true;
           run.controller.abort();

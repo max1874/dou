@@ -21,6 +21,8 @@ export type PushConfig = {
 
 const tokenPattern = /^[0-9a-f]{64,200}$/iu;
 const maxDevices = 16;
+const badgeSettleMs = 3000;
+const badgeRetryMs = 60_000;
 const jwtLifetimeMs = 45 * 60_000;
 const defaultTopic = "com.max1874.dou";
 const defaultHosts: Record<PushEnv, string> = {
@@ -66,6 +68,10 @@ export class Push {
   readonly #hosts: Record<PushEnv, string>;
   #devices: Device[] = [];
   #jwt?: { token: string; issuedAt: number };
+  // The number on the phones' icon: what it should be, and what they were last told.
+  #badge = 0;
+  #badgeSent?: number;
+  #settling?: NodeJS.Timeout;
 
   constructor(stateDir: string, config: PushConfig = {}) {
     this.#file = join(stateDir, "push.json");
@@ -102,13 +108,25 @@ export class Push {
   }
 
   async notify(message: { title?: string; body: string; task?: number }) {
-    if (!this.configured || !this.#devices.length) return;
     const body = clipBody(message.body);
     if (!body) return;
-    const payload = JSON.stringify({
-      aps: { alert: { title: message.title ?? "Dou", body }, sound: "default" },
-      ...(message.task !== undefined ? { task: message.task } : {}),
-    });
+    await this.#deliver({ alert: { title: message.title ?? "Dou", body }, sound: "default" }, message.task);
+  }
+
+  /** Sets the number on the icon: with the next alert, or on its own once it has held, since what Max is looking at is read as it is said. */
+  badge(count: number, after = badgeSettleMs) {
+    this.#badge = count;
+    clearTimeout(this.#settling);
+    this.#settling = setTimeout(() => {
+      this.#settling = undefined;
+      if (this.#badge !== this.#badgeSent) void this.#deliver({});
+    }, after).unref();
+  }
+
+  async #deliver(aps: object, task?: number) {
+    if (!this.configured || !this.#devices.length) return;
+    this.#badgeSent = this.#badge;
+    const payload = JSON.stringify({ aps: { ...aps, badge: this.#badge }, ...(task !== undefined ? { task } : {}) });
     const stale = new Set<string>();
     await Promise.all(this.#devices.map(async device => {
       try {
@@ -120,6 +138,8 @@ export class Push {
         }
       } catch (error) {
         console.error(`Dou APNs delivery error (${device.env}):`, errorMessage(error));
+        this.#badgeSent = undefined;
+        if (!this.#settling) this.badge(this.#badge, badgeRetryMs);
       }
     }));
     if (stale.size) {

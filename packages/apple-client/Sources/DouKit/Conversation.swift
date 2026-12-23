@@ -2,6 +2,8 @@ import Foundation
 import Observation
 #if os(iOS)
 import UIKit
+#else
+import CoreGraphics
 #endif
 
 /// Dou's one conversation as an app shows it: the snapshot, kept current by the event stream, reconnecting when it drops.
@@ -39,6 +41,11 @@ public final class Conversation {
     public private(set) var feishu = false
     /// The model Dou talks to, e.g. "deepseek-flash".
     public private(set) var model = ""
+    /// What Dou has said that Max has not seen on any device; nil until Dou has told.
+    public private(set) var unread: Unread?
+    /// Whether Max is looking at the end of the conversation, so what Dou says there is seen as it is said.
+    @ObservationIgnored var looking = false { didSet { see() } }
+    @ObservationIgnored private var returning: Task<Void, Never>?
     /// The message the composer is answering, chosen with 回复 on it.
     public var replying: Replying?
     /// What this device has sent and Dou has not yet taken.
@@ -93,6 +100,8 @@ public final class Conversation {
                     self.feishu = snapshot.feishu
                     self.model = snapshot.model
                     self.connection = .online
+                    self.unread = snapshot.unread
+                    self.see()
                     self.remember()
                     if let push = self.pushToken {
                         Task { try? await client.registerPush(token: push.token, env: push.env) }
@@ -125,6 +134,7 @@ public final class Conversation {
         Shown.forget(shown)
         shown = nil
         replying = nil
+        unread = nil
         for task in imageTasks.values { task.cancel() }
         imageTasks.removeAll()
         connection = .connecting
@@ -175,8 +185,32 @@ public final class Conversation {
             self.schedule = schedule
         case .topics(let topics):
             self.topics = topics
+        case .unread(let unread):
+            self.unread = unread
+            see()
         }
         rememberSoon()
+    }
+
+    /// Tells Dou that what it has said is seen, when it is.
+    private func see() {
+        guard looking, connection == .online, let client, let seen = unread, seen.count > 0 else { return }
+        #if os(macOS)
+        // Dou can be left in front with nobody there, on the Mac mini for days: seen once a hand is on the Mac again.
+        guard CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60 else {
+            returning?.cancel()
+            returning = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { self?.see() }
+            }
+            return
+        }
+        #endif
+        unread?.count = 0
+        Task {
+            do { try await client.read(seen) }
+            catch { if unread?.at == seen.at { unread = seen } }
+        }
     }
 
     /// Shows the words streamed since the last time, all in one change.

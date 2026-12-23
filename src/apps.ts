@@ -22,6 +22,8 @@ export type Routes = {
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
   schedule(): Promise<unknown>;
+  // Max has seen everything Dou said up to `at`, the time an `unread` event gave.
+  read(at: number): unknown;
   note(path: string, source?: string): Promise<unknown>;
   pushRegister?(token: string, env?: string): unknown;
   transcribe?(audio: Buffer): Promise<unknown>;
@@ -94,6 +96,11 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     });
   }
   if (route === "GET /v1/schedule") return routes.schedule();
+  if (route === "POST /v1/read") {
+    const { at } = await body() ?? {};
+    if (typeof at !== "number") throw new Error("send { at }");
+    return routes.read(at);
+  }
   if (route === "GET /v1/topics" && routes.topics) return { topics: routes.topics.list() };
   if (route === "POST /v1/topics" && routes.topics) {
     const raw = await body() ?? {};
@@ -238,7 +245,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {
-    publish(type: "item" | "history-item" | "remove" | "text" | "schedule" | "topics", data: unknown) {
+    publish(type: "item" | "history-item" | "remove" | "text" | "schedule" | "topics" | "unread", data: unknown) {
       for (const listener of listeners) listener(type, data);
     },
     close() {

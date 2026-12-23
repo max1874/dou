@@ -31,6 +31,8 @@ export type State = {
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
   notices: { key: string; at: number; text: string; entrance?: "app" | null; topic?: string }[];
+  // When Dou said each thing Max has not seen in any app yet, oldest first: the number on the apps' icons.
+  unread: number[];
   // The changed, uncommitted files Dou last found with nothing running, so each is reported once.
   stranded: string[];
   // The last Feishu message Dou took; after a time offline, what Max said after it is read from the chat.
@@ -46,7 +48,7 @@ export function openState(directory: string, workspace: string) {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], topics: [], schedule: {}, outbox: [], notices: [], stranded: [], feishuSent: {} };
+    state = { version: 1, workspace, history: [], nextID: 0, tasks: [], topics: [], schedule: {}, outbox: [], notices: [], unread: [], stranded: [], feishuSent: {} };
   }
   if (state.version !== 1 || state.workspace !== workspace) throw new Error("无法读取此工作区的 Dou 状态");
   // Set by a "/new" that started the conversation over; Dou no longer has one.
@@ -55,6 +57,7 @@ export function openState(directory: string, workspace: string) {
   state.schedule ??= {};
   state.outbox ??= [];
   state.notices ??= [];
+  state.unread ??= [];
   state.stranded ??= [];
   state.feishuSent ??= {};
   for (const task of state.tasks) {

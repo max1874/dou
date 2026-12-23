@@ -18,7 +18,7 @@ struct MainView: View {
             Group {
                 switch model.page {
                 case .talk:
-                    ConversationList(lines: model.lines, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
+                    ConversationList(lines: model.lines, covered: model.modal != nil || model.viewing != nil, dismiss: { line in withMotion(.presence) { model.dismiss(line) } }) {
                         ChatHeader(state: state, offline: offline) {
                             withMotion(.presence) { model.modal = .profile }
                         }

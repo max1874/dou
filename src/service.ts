@@ -58,6 +58,7 @@ const isHiddenFromApps = (task: Task) =>
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
 const maxNotices = 40;
+const maxUnread = 99;
 // What stands in the conversation for the user's message when Dou reports what it found wrong on its own.
 const selfCheck = "（Dou 自检）";
 const appScheduleEdit = "（在 app 里改了定时任务）";
@@ -234,6 +235,18 @@ export async function serve(location: Location) {
     if (all.length > maxSent) store.value.feishuSent = Object.fromEntries(all.slice(-maxSent));
     store.save();
   };
+  const unread = () => ({ count: store.value.unread.length, at: store.value.unread.at(-1) ?? 0 });
+  const setUnread = (times: number[]) => {
+    store.value.unread = times.slice(-maxUnread);
+    store.save();
+    apps?.publish("unread", unread());
+    push.badge(store.value.unread.length);
+  };
+  // Dou said something in the conversation. Counted as the apps get it, not by when its task ended: that is up to 19 s
+  // earlier, while the notes are committed, and what Max sees meanwhile would mark it read.
+  const said = () => setUnread([...store.value.unread, Date.now()]);
+  // A change just before a restart may not have reached the phones.
+  push.badge(store.value.unread.length);
   const undoEvent = (entry: SavedTurn) => {
     const live = agent.list().find(t => t.id === entry.task.id);
     if (live) return { type: "item" as const, data: item(live) };
@@ -251,9 +264,11 @@ export async function serve(location: Location) {
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
     // What a background task asks or says reaches Max on Feishu and (for app tasks) via direct APNs push.
-    asked: (task, { text, said }) => {
+    asked: (task, { text, said: told }) => {
       // Dou is not typing while it waits.
-      if (!said && entrance(task) === "feishu") feishu?.done(task.origin!);
+      if (!told && entrance(task) === "feishu") feishu?.done(task.origin!);
+      // What was asked on Feishu is answered, and read, there.
+      if (entrance(task) !== "feishu" && !isHiddenFromApps(task)) said();
       if (entrance(task) === "app") void push.notify({ title: "Dou", body: text, task: task.id });
       if (feishuOff) return;
       store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${text}` });
@@ -271,6 +286,7 @@ export async function serve(location: Location) {
     },
     finished: task => {
       if (task.changes.includes(scheduleNote)) publishSchedule();
+      if (entrance(task) !== "feishu" && task.status !== "已停止" && !isHiddenFromApps(task)) said();
       if (task.origin === app) {
         agent.deliver([task]);
         if (task.background && (task.status === "已完成" || task.status === "未完成")) {
@@ -354,6 +370,7 @@ export async function serve(location: Location) {
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
     agent.recordNotice(notice, prompt);
     apps?.publish("item", noticeItem(notice));
+    if (entrance !== app) said();
   };
   // What Dou finds wrong on its own is said where its scheduled messages go, on Feishu and in the apps, and kept in the
   // conversation, so "what was that about" has its context. A message Feishu refused for good used to count as delivered.
@@ -660,6 +677,7 @@ export async function serve(location: Location) {
         feishu: Boolean(feishu),
         model: harness.name,
         topics: agent.topics(),
+        unread: unread(),
         items: [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...store.value.notices.map(noticeItem)].sort((left, right) => left.at - right.at),
       }),
       history: ({ before, q, day, topic, limit = 40 }) => {
@@ -730,6 +748,11 @@ export async function serve(location: Location) {
         return { ok: true };
       },
       schedule: scheduleData,
+      read: at => {
+        const left = store.value.unread.filter(time => time > at);
+        if (left.length < store.value.unread.length) setUnread(left);
+        return { ok: true };
+      },
       note: (path, source) => workspace.note(path, source),
       topics: {
         list: () => agent.topics(),
