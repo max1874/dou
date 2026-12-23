@@ -35,7 +35,7 @@ Open `Dou.app` on the Mac that will keep your notes. Choose **在这台 Mac 上�
 
 If your notes live inside a larger Git repository, select just the notes folder. Dou commits corrections and their undo to that folder's paths in the existing repository. You handle pulls and pushes for the repository.
 
-Ask a question whose answer is in your notes. Dou shows the filename, line number and original quotation. Existing `AGENTS.md` and `INDEX.md` guide its search and where it records decisions.
+Ask a question whose answer is in your notes. Dou shows the filename, line number and original quotation. `Me/关于我.md` tells it who you are, and `INDEX.md` guides its search and where it records decisions.
 
 If the model provider rejects your key, open **Dou → 设置** on the Mac where you first entered it. Enter the replacement under **模型 API 密钥** and choose **更换**. Dou restarts with the new key; as after any restart, a task interrupted before it changed anything starts again. If the failed question offers **再试一次**, you can retry it in the same conversation.
 
@@ -76,7 +76,7 @@ See [Architecture](docs/architecture.md) and [Verification](docs/verification.md
 | `DOU_BASE_URL` | Chat Completions API base URL, including `/v1` if required. Defaults to `https://api.deepseek.com`. |
 | `DOU_MODEL` | Model ID. Defaults to `deepseek-flash` on the official DeepSeek endpoint. |
 
-The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue and the workspace's root `AGENTS.md` and `INDEX.md` with every message, and the notes and excerpts the agent reads.
+The service inherits provider settings when it starts. Reconnecting to an existing service requires no key. Keys are not written into workspace state. The configured provider receives recent dialogue and the workspace's `Me/关于我.md` (or `AGENTS.md` without it) and `INDEX.md` with every message, and the notes and excerpts the agent reads.
 
 <details>
 <summary>Load credentials automatically on cold start</summary>

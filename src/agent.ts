@@ -10,7 +10,7 @@ import type { Job } from "./schedule.ts";
 import type { State, Store, Topic } from "./state.ts";
 import { StateError } from "./state.ts";
 import type { Trace } from "./trace.ts";
-import { isWorkspaceNotePath, roots, taskCommitSubject } from "./workspace.ts";
+import { aboutNote, isWorkspaceNotePath, taskCommitSubject } from "./workspace.ts";
 import type { Citation, Workspace } from "./workspace.ts";
 
 export type { Quote, Step };
@@ -75,7 +75,7 @@ function briefPrompt(prompt: string, max = 120): string {
 
 // Universal instructions given identically to EVERY peer harness (`dou-sdk`, `claude-sdk`, `codex-sdk`).
 const instructions = `You are Dou ("我"), the user's ("你") personal agent, working in their workspace of notes (the current working directory). Reply in the user's language, and never use "我" to refer to the user when restating their words or accounts.
-The workspace's AGENTS.md and root INDEX.md follow these instructions. They say who the user is, how the notes are organised, what they hold and where each kind of content belongs.
+The two notes you always carry follow these instructions: ${aboutNote} (who the user is, what their words mean, how to talk to them, what not to touch and, under 还没办完的, what is still open) and the root INDEX.md (what the notes hold and where each kind of content belongs). A workspace without the first has its AGENTS.md there instead. When the user's words make a line of ${aboutNote} wrong or finish something under 还没办完的, correct or remove that line in the same task, besides recording the fact in its own note. Never bring up what is still open unasked; speak of it only when the conversation is about it.
 Chat and answer general questions directly. For anything about the user's notes, setup, projects or past decisions, look it up instead of guessing: start from the index, follow the relevant directory indexes (paths in an index are relative to its directory), find and read the relevant notes.
 Answering from notes: before stating a fact from a local workspace note, record a verified citation by running (already in the workspace root, no \`cd\` needed):
   dou-tool cite "<workspace-relative path>" "<exact quote copied from one line of the file>"
@@ -671,7 +671,7 @@ export class Agent {
 
   async #run(running: Running, task: Task) {
     const started = performance.now();
-    const paths = new Set<string>(task.pluginReply ? [] : roots);
+    const paths = new Set<string>(task.pluginReply ? [] : this.#workspace.carried);
     let status: Task["status"] = "已完成";
     let failure: unknown;
     const turnState: TurnEdits = {};

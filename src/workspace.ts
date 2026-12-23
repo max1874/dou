@@ -8,7 +8,10 @@ import { errorMessage } from "./harness.ts";
 import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 
-export const roots = ["AGENTS.md", "INDEX.md"] as const;
+// What every task carries: who the user is and what is still open, and what goes where (Max, 2026-12-23). AGENTS.md is for
+// coding agents; it stands in only while the folder has no page about its user.
+export const aboutNote = "Me/关于我.md";
+const indexNote = "INDEX.md";
 const noteLimit = 4 << 20;
 
 export type Citation = { path: string; line: number; quote: string; source?: string };
@@ -124,6 +127,7 @@ export class Workspace {
   #ceiling?: string;
   #author?: { name: string; email: string };
   #context = "";
+  #carried: string[] = [];
   #last: Promise<unknown> = Promise.resolve();
 
   private constructor(root: string, identity: BigIntStats) {
@@ -236,33 +240,40 @@ export class Workspace {
     }
   }
 
-  // The root files change under a running service (an editor's save, a git pull); a read that lands mid-change keeps the last good copy.
-  // Works seamlessly even on a brand-new empty folder or an unstructured Obsidian vault without AGENTS.md / INDEX.md.
+  // The notes every task was given, as `context` last read them.
+  get carried(): readonly string[] {
+    return this.#carried;
+  }
+
+  // These files change under a running service (an editor's save, a git pull); a read that lands mid-change keeps the last good copy.
+  // Works seamlessly even on a brand-new empty folder or an unstructured Obsidian vault with neither note.
   async context(): Promise<string> {
     try {
       const readOptional = (path: string) => this.#read(path, 128 << 10).catch(error => {
         if (missing(error)) return undefined;
         throw error;
       });
-      const [rules, index] = await Promise.all(roots.map(readOptional));
+      const about = await readOptional(aboutNote) ?? await readOptional("AGENTS.md");
+      const index = await readOptional(indexNote);
+      const carried = [about, index].filter(note => note !== undefined);
       const sections: string[] = [];
       if (this.#prefix) sections.push("The selected notes folder is part of a larger Git repository. Dou records changes locally. The owner handles pulls and pushes for the repository.");
-      if (rules) sections.push("--- Workspace AGENTS.md ---\n" + rules.text);
-      if (index) sections.push("--- Workspace INDEX.md ---\n" + index.text);
-      if (!rules || !index) {
+      sections.push(...carried.map(note => `--- Workspace ${note.path} ---\n${note.text}`));
+      if (!about || !index) {
         const files: string[] = [];
         for await (const rel of this.#walkNotes()) {
           files.push(rel);
           if (files.length >= 60) break;
         }
         sections.push(
-          "--- Workspace onboarding (no AGENTS.md / INDEX.md yet) ---\n" +
+          `--- Workspace onboarding (no ${about ? indexNote : aboutNote} yet) ---\n` +
           (files.length
             ? `Existing notes (${files.length >= 60 ? "first 60" : files.length}):\n${files.map(f => `- ${f}`).join("\n")}\nYou can read/search them directly and offer to draft an INDEX.md when helpful.`
-            : "This personal memory folder is currently empty. When the user shares preferences, decisions, or asks you to remember something, create clean Markdown notes (e.g. 关于我.md, INDEX.md) so their knowledge base grows naturally."),
+            : `This personal memory folder is currently empty. When the user shares preferences, decisions, or asks you to remember something, create clean Markdown notes (e.g. ${aboutNote}, ${indexNote}) so their knowledge base grows naturally.`),
         );
       }
       this.#context = sections.join("\n\n");
+      this.#carried = carried.map(note => note.path);
     } catch (error) {
       if (!this.#context) throw error;
     }

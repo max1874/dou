@@ -25,10 +25,10 @@ Max chose C of three options (Max, 2026-12-04: "C：Dou 跑在云上，Mac 都�
 
 ## Main risk: day one
 
-Dou is useful to Max because `~/AI` has a routing table (`AGENTS.md`) and an `INDEX.md`, built with agents over months. With an empty folder or an untidy Obsidian vault, Dou is a chatbot that searches files. So the product has to be useful on day one (expanded 2026-11-21):
+Dou is useful to Max because `~/AI` has a page about him (`Me/关于我.md`) and an `INDEX.md` that says what goes where, built with agents over months. With an empty folder or an untidy Obsidian vault, Dou is a chatbot that searches files. So the product has to be useful on day one (expanded 2026-11-21):
 
-- **What `~/AI` is to a new user:** not a prerequisite the user prepares beforehand, but Dou's transparent local "Memory Folder" (plain Markdown + local git) that Dou initializes automatically with a minimal starter skeleton and grows naturally through everyday conversation — while still adopting an existing `~/AI` or Obsidian vault without failing when `AGENTS.md` / `INDEX.md` are absent.
-- **Import:** for an existing notes folder, Dou reads it once and drafts `INDEX.md` and a routing table for the user to confirm.
+- **What `~/AI` is to a new user:** not a prerequisite the user prepares beforehand, but Dou's transparent local "Memory Folder" (plain Markdown + local git) that Dou initializes automatically with a minimal starter skeleton and grows naturally through everyday conversation — while still adopting an existing `~/AI` or Obsidian vault without failing when either note is absent.
+- **Import:** for an existing notes folder, Dou reads it once and drafts `INDEX.md` and the page about the user for the user to confirm.
 - **Growth:** "Write this down" keeps adding to the notes. This is already the second outcome Dou must deliver.
 
 ## Open question: phone-only users & hosting topologies (recorded 2026-11-21, deferred)

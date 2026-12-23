@@ -87,6 +87,6 @@ The clock records an occurrence together with the task or reminder that represen
 
 ## Decided by Max (2026-11-19)
 
-1. The note is `~/AI/定时任务.md` at the root, with a row in `~/AI/AGENTS.md`'s table pointing to it (Dou cannot edit that file; this session would add the row).
+1. The note is `~/AI/定时任务.md` at the root, listed in the root `INDEX.md`.
 2. Catch-up: only the latest missed occurrence of each job, marked late.
 3. Each Hermes job is paused as its line lands, rather than running both for a week and getting two messages.

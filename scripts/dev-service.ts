@@ -24,8 +24,8 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 rmSync(directory, { recursive: true, force: true });
 const workspace = join(directory, "notes");
 const files: Record<string, string> = {
-  "AGENTS.md": "# 测试知识库\n\n定下来的决定记到 `Decisions.md`。\n",
-  "INDEX.md": "- Decisions.md 已定的决定\n- Guides/ 操作指南\n- 定时任务.md 定时提醒\n",
+  "Me/关于我.md": "# 关于我\n\n- 住北京，用一台 Mac 和一部 iPhone。\n\n## 还没办完的\n\n- 复联 5：等 12-26 的场次。\n",
+  "INDEX.md": "- Decisions.md 已定的决定，新的也记在这里\n- Guides/ 操作指南\n- 定时任务.md 定时提醒\n",
   "Decisions.md": "# 决定\n\n- 2026-11-01 启动器用 Raycast\n- 2026-11-12 截图统一用 CleanShot X\n- 2026-11-18 Dou 替代 Hermes\n",
   "Guides/Mac快捷键.md": "# Mac 快捷键\n\n## 启动\n\n- 打开 Raycast：连按两下 ⌘\n- 截图：⇧⌘4（CleanShot X 接管）\n- 切换输入法：Caps Lock\n",
   "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发：该换视频会员了\n" +
@@ -57,7 +57,7 @@ mkdirSync(state, { recursive: true, mode: 0o700 });
 const hour = 3600_000, now = Date.now();
 const task = (id: number, ago: number, origin: string | undefined, prompt: string, result: string, more: object = {}) => ({
   id, at: now - ago, prompt, status: "已完成", background: false, delivered: true, ...origin ? { origin } : {}, result,
-  steps: [], sources: ["AGENTS.md", "INDEX.md"], citations: [], changes: [], commit: "", events: [], took: 4200, step: 1, attempts: 1, ...more,
+  steps: [], sources: ["Me/关于我.md", "INDEX.md"], citations: [], changes: [], commit: "", events: [], took: 4200, step: 1, attempts: 1, ...more,
 });
 const tasks = [
   task(1, 26 * hour, "app", "我打开 Raycast 的快捷键是什么？", "连按两下 ⌘。", {
