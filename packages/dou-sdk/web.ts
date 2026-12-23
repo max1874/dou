@@ -6,6 +6,7 @@ import { BlockList, isIP } from "node:net";
 import type { LookupFunction } from "node:net";
 import { pipeline } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { pictureData } from "./pictures.ts";
 
 // Shared links are made for phones: Xiaohongshu shows a phone the whole note and sends a desktop browser to its login page.
 const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -106,21 +107,13 @@ export type Page = {
 /** Whether a page is better read here: only its own data has a note's pictures and comments. */
 export const bestReadHere = (address: string) => /(?:^|\.)(?:xiaohongshu|xhslink)\.com$/u.test(new URL(address).hostname);
 
-const formats: [string, (bytes: Buffer) => boolean][] = [
-  ["jpeg", bytes => bytes.subarray(0, 3).equals(Buffer.of(0xff, 0xd8, 0xff))],
-  ["png", bytes => bytes.subarray(0, 4).equals(Buffer.of(0x89, 0x50, 0x4e, 0x47))],
-  ["webp", bytes => bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP"],
-];
-
 /** A page's picture as a data: URL, or nothing when it cannot be had: a page is worth reading without one of its pictures. */
 export async function readPicture(stop: AbortSignal, address: string) {
   try {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(limitMs)]);
     const response = await connected(() => request(new URL(address), "", signal));
     if (response.statusCode !== 200) { response.destroy(); return; }
-    const bytes = await read(response);
-    const format = bytes.length <= maxBytes && formats.find(([, matches]) => matches(bytes))?.[0];
-    return format ? `data:image/${format};base64,${bytes.toString("base64")}` : undefined;
+    return pictureData(await read(response));
   } catch {
     stop.throwIfAborted();
   }

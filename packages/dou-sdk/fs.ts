@@ -1,5 +1,6 @@
 import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
+import { maxPictureBytes, pictureData } from "./pictures.ts";
 import { tool } from "./types.ts";
 import type { SdkCallbacks, Tool } from "./types.ts";
 
@@ -17,10 +18,10 @@ const pathProp = { type: "string", description: "Workspace-relative file path" }
 export const fsToolDefinitions: Tool[] = [
   tool(
     "read",
-    "Read lines from a file in the workspace (1-based line numbers). Use negative start_line (e.g. -80) to read from the end of a file. An optional literal query returns matching lines with ±2 lines of context.",
+    "Read lines from a file in the workspace (1-based line numbers). Use negative start_line (e.g. -80) to read from the end of a file. An optional literal query returns matching lines with ±2 lines of context. Given a picture (jpeg, png or webp), you see it in the next message; a picture may be anywhere on this computer, such as a screenshot you just saved.",
     ["path"],
     {
-      path: pathProp,
+      path: { type: "string", description: "Workspace-relative file path; for a picture, an absolute path works too" },
       start_line: { type: "integer", description: "1-based start line (default 1; negative counts back from end of file, e.g. -80)" },
       end_line: { type: "integer", minimum: 1, description: "Optional 1-based inclusive end line" },
       num_lines: { type: "integer", minimum: 1, description: `Optional line count from start_line (default ${defaultReadLines})` },
@@ -50,6 +51,8 @@ const skipDir = (name: string) =>
   name.startsWith(".") || name.toLowerCase().endsWith(".noindex") || ["artifacts", "node_modules", ".venv"].includes(name.toLowerCase());
 
 const searchableExt = new Set([".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".ts", ".js", ".mjs", ".swift", ".kt", ".go", ".rs", ".sh"]);
+
+const pictureExt = /\.(?:jpe?g|png|webp|heic|heif|gif|tiff?|bmp)$/iu;
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
@@ -149,16 +152,31 @@ async function resolveReadonlyExternal(rawPath: string, readonlyRoots: readonly 
   throw new Error("path is outside workspace and skill directories");
 }
 
+// Pictures are read from anywhere, unlike text: screenshots are saved outside the workspace, and only a real picture is returned.
+async function readPictureFile(root: string, path: string) {
+  const full = await realpath(resolve(root, path)).catch(error => {
+    throw missing(error) ? new Error(`file not found: ${path}`) : error;
+  });
+  const info = await lstat(full);
+  if (!info.isFile()) throw new Error("path is not a regular file");
+  const picture = info.size <= maxPictureBytes ? pictureData(await readFile(full)) : undefined;
+  if (!picture) {
+    throw new Error("only a jpeg, png or webp of up to 4 MB can be seen; make a copy that is with exec, then read the copy: sips -s format jpeg -Z 1800 <file> --out /tmp/<name>.jpg");
+  }
+  return { path, picture };
+}
+
 export function isFsTool(name: string): boolean {
   return name === "read" || name === "locate" || name === "grep" || name === "write" || name === "edit";
 }
 
-export async function executeFsTool(name: string, args: Record<string, unknown>, ctx: FsToolContext): Promise<object> {
+export async function executeFsTool(name: string, args: Record<string, unknown>, ctx: FsToolContext): Promise<{ picture?: string; [key: string]: unknown }> {
   const rootReal = await realpath(ctx.cwd);
 
   if (name === "read") {
     if (typeof args.path !== "string") throw new Error("invalid read arguments");
     const rawPath = args.path.trim();
+    if (pictureExt.test(rawPath)) return readPictureFile(rootReal, rawPath);
     const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : undefined;
     const rawStart = typeof args.start_line === "number"
       ? args.start_line
