@@ -95,9 +95,14 @@ export const dayOf = (time: number) => new Date(time + beijing).toISOString().sl
 // History searches only what was kept with the exchange. A later note edit cannot create a match.
 export function matchesHistory(words: readonly string[], prompt: string, reply: string,
   files: readonly { name: string }[], citations: readonly { quote: string }[]) {
-  if (!words.length) return true;
+  return wordsHeld(words, prompt, reply, files, citations).length === words.length;
+}
+
+function wordsHeld(words: readonly string[], prompt: string, reply: string,
+  files: readonly { name: string }[], citations: readonly { quote: string }[]) {
+  if (!words.length) return [];
   const text = [prompt, reply, ...files.map(f => f.name), ...citations.map(c => c.quote)].join("\n").toLowerCase();
-  return words.every(word => text.includes(word));
+  return words.filter(word => text.includes(word));
 }
 
 // Keep the original spelling and context on both sides of each hit. Distant words
@@ -274,6 +279,25 @@ export class Memory {
     return [...rows.values()].filter(shown).sort((a, b) => a.at - b.at);
   }
 
+  // Every turn of these days, newest first, with which of the words it holds.
+  *#turns(days: readonly string[], words: readonly string[]) {
+    for (const date of days) {
+      for (const said of this.#day(date).reverse()) {
+        const parts = inputsOf(said);
+        const held = wordsHeld(words, parts.map(p => p.text).join("\n"), said.reply, said.task?.files ?? [],
+          said.task?.citations ?? said.citations ?? []);
+        yield { said, parts, held, id: `${date}/${said.id}` };
+      }
+    }
+  }
+
+  // A search gives the several names a thing may have gone by, so a turn need not hold them all (2026-12-20: 「塔了布 塔勒布 塔布」
+  // found nothing). The turns that hold the most of the words come first.
+  #matches(days: readonly string[], words: readonly string[]) {
+    const turns = this.#turns(days, words);
+    return words.length ? [...turns].filter(turn => turn.held.length).sort((a, b) => b.held.length - a.held.length) : turns;
+  }
+
   recall(args: { words?: unknown; day?: unknown; before?: unknown; filesOn?: unknown }) {
     const words = typeof args.words === "string" ? [...new Set(args.words.toLowerCase().split(/\s+/u).filter(Boolean))] : [];
     const day = typeof args.day === "string" ? args.day.trim() : "";
@@ -289,44 +313,41 @@ export class Memory {
     const found: object[] = [];
     let bytes = 0;
     let last = "";
-    for (const date of day ? [day] : this.days()) {
-      if (before && date > before[1]) continue;
-      const rows = this.#day(date).reverse();
-      let start = 0;
-      if (before && date === before[1]) {
-        const index = rows.findIndex(row => row.id === before[2]);
-        if (index < 0) throw new Error("recall cursor no longer exists; repeat the search");
-        start = index + 1;
+    let reached = !before, whole = false;
+    for (const { said, parts, held, id } of this.#matches(day ? [day] : this.days(), words)) {
+      if (!reached) {
+        reached = id === before[0];
+        continue;
       }
-      for (const said of rows.slice(start)) {
-        const attachments = said.task?.files ?? [];
-        const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
-        if (filesOn && !files.length) continue;
-        const parts = inputsOf(said);
-        const citations = said.task?.citations ?? said.citations ?? [];
-        if (!matchesHistory(words, parts.map(p => p.text).join("\n"), said.reply, files, citations)) continue;
-        if (found.length === maxRecalled) return { turns: found, more: true, next: last };
-        const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(said.at))) / 86_400_000);
-        const turn = {
-          time: when(said.at, 0),
-          ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
-          user: recalledWords(parts, words),
-          dou: excerpt(said.reply, said.reply.toLowerCase(), words),
-          ...(files.length ? { files: files.slice(0, maxFiles) } : {}),
-          ...(files.length > maxFiles ? { moreFiles: files.length - maxFiles } : {}),
-          entrance: said.entrance,
-          ...(said.task ? { task: said.task.id, status: said.task.status } : {}),
-          ...(said.task || citations.length ? {
-            citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task?.links ?? [],
-          } : {}),
-        };
-        const size = Buffer.byteLength(JSON.stringify(turn)) + 1;
-        if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };
-        found.push(turn);
-        bytes += size;
-        last = `${date}/${said.id}`;
-      }
+      const attachments = said.task?.files ?? [];
+      const files = filesOn ? attachments.filter(file => !file.source?.quoted && dayOf(file.source?.at ?? said.at) === filesOn) : attachments;
+      if (filesOn && !files.length) continue;
+      // Turns holding every word are a page of their own: the lesser ones would only fill it up behind them.
+      if (found.length === maxRecalled || whole && held.length < words.length) return { turns: found, more: true, next: last };
+      whole = words.length > 0 && held.length === words.length;
+      const citations = said.task?.citations ?? said.citations ?? [];
+      const daysAgo = Math.floor((Date.parse(dayOf(Date.now())) - Date.parse(dayOf(said.at))) / 86_400_000);
+      const turn = {
+        time: when(said.at, 0),
+        ago: daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`,
+        user: recalledWords(parts, words),
+        dou: excerpt(said.reply, said.reply.toLowerCase(), words),
+        ...(files.length ? { files: files.slice(0, maxFiles) } : {}),
+        ...(files.length > maxFiles ? { moreFiles: files.length - maxFiles } : {}),
+        entrance: said.entrance,
+        ...(held.length < words.length ? { onlyWords: held } : {}),
+        ...(said.task ? { task: said.task.id, status: said.task.status } : {}),
+        ...(said.task || citations.length ? {
+          citations: citations.map(({ path, line, quote }) => ({ path, line, quote })), links: said.task?.links ?? [],
+        } : {}),
+      };
+      const size = Buffer.byteLength(JSON.stringify(turn)) + 1;
+      if (found.length && bytes + size > memoryPageBytes) return { turns: found, more: true, next: last };
+      found.push(turn);
+      bytes += size;
+      last = id;
     }
+    if (!reached) throw new Error("recall cursor no longer exists; repeat the search");
     return { turns: found };
   }
 
