@@ -27,7 +27,7 @@ export type State = {
   // marked) for the apps' run history. A 看 job also keeps what it last told Max, how many looks in a row failed, and that it
   // is over while its line is still to be taken out of the note.
   schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true }>;
-  // Scheduled messages recorded before they are sent, until Feishu has taken them.
+  // What background tasks asked on Feishu ask or say, recorded before it is sent, until Feishu has taken it.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
   notices: { key: string; at: number; text: string; entrance?: "app" | null; topic?: string }[];

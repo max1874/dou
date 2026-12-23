@@ -56,7 +56,7 @@ export type PluginContext = {
   readonly name: string;
   readonly dataDir: string;
   readonly workspace: string;
-  // The running Core. `notify` says `text` in the owner's conversation once per `key`, in the apps and on Feishu.
+  // The running Core. `notify` says `text` in the owner's conversation once per `key`, in the apps.
   readonly core?: { stateDir: string; notify(key: string, text: string): void };
   action(name: string, spec: PluginActionSpec): void;
   matchReply(match: ReplyMatcher): void;

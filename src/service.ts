@@ -51,9 +51,9 @@ const retryable = (task: Task) => task.status === "未完成" && !task.pluginRep
 const answers = (task: Task, id: string) => task.origin === id || Boolean(task.joined?.includes(id));
 
 // Silent-monitor scheduled jobs stay out of app feeds while running and when they return NO_ALERT,
-// surfacing only if they actually alert or fail (docs/schedule.md).
+// surfacing only if they actually alert, fail, or ask or tell Max something (docs/schedule.md).
 const isHiddenFromApps = (task: Task) =>
-  isSilentScheduled(task) || (Boolean(task.origin?.startsWith("s-")) && !ended(task) && /\bNO_ALERT\b/u.test(task.prompt));
+  isSilentScheduled(task) || (Boolean(task.origin?.startsWith("s-")) && !ended(task) && !task.thread?.length && /\bNO_ALERT\b/u.test(task.prompt));
 
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
@@ -199,11 +199,9 @@ export async function serve(location: Location) {
   const plugins = new PluginHost(defaultPluginRoot(location.state), location.workspace, {
     stateDir: location.state,
     notify: (key, text) => {
-      if (store.value.notices.some(notice => notice.key === key) || store.value.outbox.some(item => item.key === key)) return;
+      if (noticed(key)) return;
       // No entrance: a plugin is not the schedule, and the apps label the notice by nothing but its text.
       notify(key, text, "（插件提醒）", null);
-      store.save();
-      flush();
     },
   });
   plugins.register(mailPlugin);
@@ -219,7 +217,7 @@ export async function serve(location: Location) {
     const found = said && quoted(said, from);
     return found?.images.every(name => images.has(name)) ? found : undefined;
   };
-  // On Feishu: an answer or notice Dou sent there, or the message Max's task came from. One that brought files is fetched
+  // On Feishu: an answer Dou sent there, or the message Max's task came from. One that brought files is fetched
   // from Feishu again, since a quote carries pictures alone.
   const recallFeishu = (message: string) => {
     const said = store.value.feishuSent[message];
@@ -263,13 +261,15 @@ export async function serve(location: Location) {
       if (entrance(task) === "feishu") void feishu?.reply(task.origin!, `（${task.waiting}）`, "w-" + task.origin)
         .catch(error => console.error("Dou could not say on Feishu that it is waiting:", errorMessage(error)));
     },
-    // What a background task asks or says reaches Max on Feishu and (for app tasks) via direct APNs push.
+    // Only what Max asked on Feishu goes to Feishu (Max, 2026-12-23: "不要每次回复都发送到飞书了，除非我就是通过飞书发的");
+    // everything else is in the apps, and the phone is told of it.
     asked: (task, { text, said: told }) => {
+      if (entrance(task) !== "feishu") {
+        said();
+        return void push.notify({ body: text, task: task.id });
+      }
       // Dou is not typing while it waits.
-      if (!told && entrance(task) === "feishu") feishu?.done(task.origin!);
-      // What was asked on Feishu is answered, and read, there.
-      if (entrance(task) !== "feishu" && !isHiddenFromApps(task)) said();
-      if (entrance(task) === "app") void push.notify({ title: "Dou", body: text, task: task.id });
+      if (!told) feishu?.done(task.origin!);
       if (feishuOff) return;
       store.value.outbox.push({ key: `q-${task.id}-${task.thread!.length}`, text: `「${task.prompt.replace(/\s+/gu, " ").slice(0, 30)}」\n${text}` });
       store.save();
@@ -286,19 +286,29 @@ export async function serve(location: Location) {
     },
     finished: task => {
       if (task.changes.includes(scheduleNote)) publishSchedule();
-      if (entrance(task) !== "feishu" && task.status !== "已停止" && !isHiddenFromApps(task)) said();
-      if (task.origin === app) {
-        agent.deliver([task]);
-        if (task.background && (task.status === "已完成" || task.status === "未完成")) {
-          const body = task.status === "未完成" ? (task.failure || task.result || "这件事没做完。") : (task.result || "做完了。");
-          void push.notify({ title: "Dou", body, task: task.id });
-        }
-      } else if (task.origin) {
-        answerAll();
-      }
+      if (entrance(task) === "feishu") answerAll();
+      else deliver(task);
       void check();
     },
   }, fail, plugins);
+
+  // A task not asked on Feishu is over: its item is in the apps already.
+  const deliver = (task: Task) => {
+    if (isSilentScheduled(task)) {
+      // A monitor with nothing to report leaves the conversation; what it asked or told Max on the way stays.
+      for (const [index, { from, text, at }] of (task.thread ?? []).entries()) {
+        if (from === "dou" && !noticed(`q-${task.id}-${index}`)) keep({ key: `q-${task.id}-${index}`, at, text }, "（定时任务办事时说的）");
+      }
+    } else if (task.status !== "已停止") {
+      said();
+      // An answer in the conversation is one Max is waiting for; the phone is told of what he may not be.
+      if (task.background || entrance(task) === "schedule") {
+        const body = task.status === "未完成" ? (task.failure || task.result || "这件事没做完。") : (task.result || "做完了。");
+        void push.notify({ body, task: task.id });
+      }
+    }
+    agent.deliver([task]);
+  };
 
   // Tasks asked on Feishu are answered there, whoever else is watching. An answer Feishu could not take yet is sent again
   // a minute later and after a restart, under the same key so it arrives once.
@@ -316,14 +326,12 @@ export async function serve(location: Location) {
   const sending = new Set<number>();
   const answerAll = () => {
     for (const task of agent.list()) {
-      if (!feishu || !task.origin || task.origin === app || task.delivered || !ended(task) || sending.has(task.id)) continue;
+      if (!feishu || !task.origin || entrance(task) !== "feishu" || task.delivered || !ended(task) || sending.has(task.id)) continue;
       sending.add(task.id);
-      // Scheduled work answers no message: its result starts one. A task Max stopped sends nothing: he stopped it by a word
-      // Dou answers, or by hand, and half a result after "stop" contradicts that answer.
+      // A task Max stopped sends nothing: he stopped it by a word Dou answers, or by hand, and half a result after "stop"
+      // contradicts that answer.
       const key = "r-" + task.origin;
-      const silent = isSilentScheduled(task);
-      (task.status === "已停止" || silent ? Promise.resolve({ refused: undefined, sent: [] })
-        : task.origin.startsWith("s-") ? feishu.send(answer(task), key, task.presented) : feishu.reply(task.origin, answer(task), key, task.presented))
+      (task.status === "已停止" ? Promise.resolve({ refused: undefined, sent: [] }) : feishu.reply(task.origin, answer(task), key, task.presented))
         .then(({ refused, sent }) => {
           remember(sent, "t" + task.id);
           agent.deliver([task]);
@@ -335,7 +343,7 @@ export async function serve(location: Location) {
     }
   };
 
-  // Scheduled messages, recorded before they are sent, go out until Feishu has taken each one.
+  // What a background task asked on Feishu asks or says, recorded before it is sent, goes out until Feishu has taken it.
   const flushing = new Set<string>();
   let delivery = Promise.resolve();
   const flush = () => {
@@ -348,36 +356,38 @@ export async function serve(location: Location) {
         if (closing) return;
         let refused: string | undefined;
         try {
-          const sent = await destination.send(item.text, item.key);
-          refused = sent.refused;
-          // A question a background task asks is no item of its own: a reply to it is quoted as Feishu returns it.
-          if (!item.key.startsWith("q-")) remember(sent.sent, item.key);
+          // It is no item of its own: a reply to it is quoted as Feishu returns it.
+          ({ refused } = await destination.send(item.text, item.key));
         } catch (error) {
-          console.error("Dou could not send a scheduled message yet:", errorMessage(error));
+          console.error("Dou could not send a question to Feishu yet:", errorMessage(error));
           return;
         }
         store.value.outbox = store.value.outbox.filter(other => other.key !== item.key);
         store.save();
-        if (refused && !item.key.startsWith("x-")) tell("x-" + item.key, `有一条消息飞书没有收下（${refused}）：${item.text.slice(0, 60)}`);
+        if (refused) tell("x-" + item.key, `有一条消息飞书没有收下（${refused}）：${item.text.slice(0, 60)}`);
       }).catch(fail).finally(() => flushing.delete(item.key));
     }
   };
-  // A scheduled message, or one a plugin says, is recorded for sending and kept for the apps' view of the
-  // conversation; a change made to the schedule from an app is only kept.
-  const notify = (key: string, text: string, prompt?: string, entrance?: "app" | null) => {
-    const notice = { key, at: Date.now(), text, ...entrance !== undefined ? { entrance } : {} };
-    if (!entrance && !feishuOff) store.value.outbox.push({ key, text });
+  const noticed = (key: string) => store.value.notices.some(notice => notice.key === key);
+  const keep = (notice: State["notices"][number], prompt?: string) => {
     store.value.notices = [...store.value.notices, notice].slice(-maxNotices);
     agent.recordNotice(notice, prompt);
     apps?.publish("item", noticeItem(notice));
-    if (entrance !== app) said();
   };
-  // What Dou finds wrong on its own is said where its scheduled messages go, on Feishu and in the apps, and kept in the
-  // conversation, so "what was that about" has its context. A message Feishu refused for good used to count as delivered.
-  const tell = (key: string, text: string) => {
-    notify(key, text, selfCheck);
-    flush();
+  // A scheduled message, or one a plugin says, stands in the conversation, and the phone is told of it; a change Max made to
+  // the schedule from an app is only kept.
+  const notify = (key: string, text: string, prompt?: string, entrance?: "app" | null) => {
+    const at = Date.now();
+    // Counted in the save that keeps it, and told to the apps after it.
+    if (entrance !== app) store.value.unread.push(at);
+    keep({ key, at, text, ...entrance !== undefined ? { entrance } : {} }, prompt);
+    if (entrance === app) return;
+    setUnread(store.value.unread);
+    void push.notify({ body: text });
   };
+  // What Dou finds wrong on its own is said where its scheduled messages are, and kept in the conversation, so "what was
+  // that about" has its context. A message Feishu refused for good used to count as delivered.
+  const tell = (key: string, text: string) => notify(key, text, selfCheck);
   // Dou checks on itself whenever it has nothing left to do. A file changed in the notes then is no task's work in progress:
   // no commit will take it, it reaches no other device and it cannot be undone. From 2026-11-23 to 11-26 three files sat like
   // that while each reply called them recorded, and only Max reading the chat found it. Each file is reported once.
@@ -426,7 +436,7 @@ export async function serve(location: Location) {
       if (!agent.list().some(task => task.origin === origin)) {
         agent.send(scheduledPrompt(job, due, now, test), origin);
       }
-    } else if (!store.value.outbox.some(item => item.key === "o-" + key)) {
+    } else if (!noticed("o-" + key)) {
       const text = jobText(job, due) + (test ? "（手动运行）" : late(now - due));
       notify("o-" + key, text, `（定时任务${test ? "手动运行" : "到点"}：${job.when}）`);
     }
@@ -458,7 +468,6 @@ export async function serve(location: Location) {
       }
       store.save();
       if (record.over) await end(job);
-      flush();
       return failure;
     } catch (error) {
       if (closing) return;
@@ -498,7 +507,7 @@ export async function serve(location: Location) {
   const sendMissed = (missed: { job: Job; due: number }[], now: number, since: number) => {
     for (const { job, due } of missed) ran(job, due, now);
     const key = "o-" + digest(missed.map(({ job, due }) => job.key + due).join("\n"));
-    if (store.value.outbox.some(item => item.key === key)) return;
+    if (noticed(key)) return;
     const text = `Dou 停了 ${span(now - since)}，这期间到点的提醒：\n\n` +
       missed.sort((a, b) => a.due - b.due).map(({ job, due }) => `- ${when(due, now)} · ${jobText(job, due)}`).join("\n");
     notify(key, text, "（定时任务到点：停机期间）");
@@ -731,14 +740,13 @@ export async function serve(location: Location) {
         if (action === "run") {
           const job = (await workspace.schedule()).jobs.find(job => job.key === key);
           if (!job) throw new Error("这个定时任务已经不在了");
-          if (!feishu) throw new Error("飞书没开，发不出去");
+          if (!feishu) throw new Error("飞书没连上，定时任务现在跑不了");
           const now = Date.now();
           if (job.action === "看") {
             const failure = await look(job, now, now, true);
             if (failure !== undefined) throw new Error(`没看成：${failure}`);
           } else fire(job, now, now, true);
           store.save();
-          flush();
         } else {
           const { events } = await workspace.changeJob(key, action);
           for (const event of events) notify("a-" + digest(event + Date.now()), event, appScheduleEdit, app);
@@ -778,6 +786,8 @@ export async function serve(location: Location) {
       },
     }, fail);
     await agent.resume();
+    // One that ended just before Dou stopped, while its notes were being committed, was told to nobody.
+    for (const task of agent.list()) if (ended(task) && !task.delivered && entrance(task) !== "feishu") deliver(task);
     await openFeishu();
     void check();
     await stopped;

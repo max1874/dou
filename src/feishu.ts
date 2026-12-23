@@ -86,7 +86,7 @@ const unreachable = (error: unknown) => {
 export class Feishu {
   readonly #client: lark.Client;
   readonly #socket: lark.WSClient;
-  // Who receives what Dou starts itself, such as a scheduled reminder: the first listed user.
+  // Who receives what a background task asked on Feishu asks or says: the first listed user.
   readonly #user: string;
   readonly #reactions = new Map<string, Promise<string | undefined>>();
 

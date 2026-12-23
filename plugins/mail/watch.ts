@@ -15,8 +15,8 @@ function identity({ account }: GmailDriver) {
 
 const key = (...parts: string[]) => "m-" + createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24);
 
-// Dou tells Max of each new message in a mailbox he asked it to watch, sender and subject, as a notice in his conversation,
-// in the apps and on Feishu. A watch belongs to Dou, not to a channel (Max, 2026-12-15: none of the entrances in use could
+// Dou tells Max of each new message in a mailbox he asked it to watch, sender and subject, as a notice in his conversation
+// in the apps. A watch belongs to Dou, not to a channel (Max, 2026-12-15: none of the entrances in use could
 // name a channel, so all three of his requests to watch mail came to nothing).
 export function mountMailWatch(ctx: PluginContext, drivers: Map<string, GmailDriver>, resolve: (name: unknown) => GmailDriver) {
   // The offline configuration CLI mounts plugins too. Only the running Core owns a workspace's watches.
@@ -76,7 +76,7 @@ export function mountMailWatch(ctx: PluginContext, drivers: Map<string, GmailDri
   }
 
   ctx.action("watch", {
-    description: "Tell the user about new inbox mail (sender and subject) from a mailbox they named, from now on, in their conversation, the apps and Feishu. Pause on request: the named mailbox, or every watched mailbox when none is named. List shows the watched mailboxes.",
+    description: "Tell the user about new inbox mail (sender and subject) from a mailbox they named, from now on, in their conversation in the Dou apps. Pause on request: the named mailbox, or every watched mailbox when none is named. List shows the watched mailboxes.",
     usage: "dou-tool mail watch --mode start|pause|resume|list [--account <alias or email>]",
     async execute(args, call) {
       const mode = args.mode;

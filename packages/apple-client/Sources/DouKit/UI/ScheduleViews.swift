@@ -77,7 +77,7 @@ public struct JobDetail: View {
     private let id: Schedule.Job.ID
     @State private var error: String?
     @State private var confirmsDelete = false
-    /// A run in flight, then done: it lands in Feishu, not on this screen, so the button says it went.
+    /// A run in flight, then done: it lands in the conversation, not on this screen, so the button says it went.
     @State private var run: Run?
     private enum Run { case running, sent }
     /// What Max just switched to, shown at once until the schedule confirms it.

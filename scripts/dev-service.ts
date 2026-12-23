@@ -69,7 +69,7 @@ const tasks = [
   task(3, 2 * hour, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我",
     // Ranges in tildes, as the weather job writes them: only `~~` may strike through (five replies lost words to it in December).
     "明天北京晴，-3~6 度，北风 2~3 级，早上出门多穿一件。"),
-  task(6, 30 * 60_000, "app", "每月 5 号提醒我换视频会员", "加好了，下次是 12 月 5 日 08:00，发到飞书。", {
+  task(6, 30 * 60_000, "app", "每月 5 号提醒我换视频会员", "加好了，下次是 12 月 5 日 08:00。", {
     steps: [{ name: "read", subject: "定时任务.md" }, { name: "edit", subject: "定时任务.md" }], changes: ["定时任务.md"],
     commit: "已提交 a1b2c3d", events: ["已加定时任务 · 每月 5 日 08:00 · 该换视频会员了"], took: 13700 }),
   task(4, 40 * 60_000, "app", "这周定下来哪些事？",
@@ -204,7 +204,7 @@ async function script(messages: Message[]): Promise<{ text?: string[]; calls?: o
   if (user.includes("提醒")) {
     if (step === 0) return { calls: [call("read", { path: "定时任务.md" })] };
     if (step === 1) return { calls: [call("edit", { path: "定时任务.md", old_text: "- （停）每天 23:00", new_text: "- 每周三 23:00 · 发：浇花\n- （停）每天 23:00" })] };
-    return { text: ["加好了，", "每周三 23:00 ", "发到飞书。"], pause: 150 };
+    return { text: ["加好了，", "每周三 23:00 ", "提醒你。"], pause: 150 };
   }
   if (user.includes("记")) {
     if (step === 0) return { calls: [call("read", { path: "Decisions.md" })] };

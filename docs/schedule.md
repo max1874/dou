@@ -9,9 +9,9 @@ Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessio
 ## What Max will see
 
 - In Feishu or an app he says "每月 5 号提醒我换视频会员". Dou adds one line to the schedule note in `~/AI`, commits and pushes it like any other note change, and answers with the next time it will fire.
-- At 08:00 on the 5th a Feishu message from Dou arrives: "该换视频会员了". The timetable records the occurrence once. Feishu can receive a second copy if its acknowledgement was lost and the retry comes more than an hour later.
+- At 08:00 on the 5th Dou says "该换视频会员了" in the conversation, and the iPhone shows it as a notification. Until 2026-12-23 it went to Feishu; Max now wants only what he asks there to be answered there (`AGENTS.md`).
 - If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
-- A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the Feishu conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
+- A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
 - Asked, Dou says which jobs there are, when each runs next and what it last did. The macOS and iPhone apps show the same jobs as a timetable, grouped by how often each comes, and a job in its inspector or sheet.
 
 ## The schedule note
@@ -56,12 +56,12 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 
 - **`schedule.ts`** (new, no I/O): parses the note into jobs and computes a job's occurrences between two instants. Each job's identity is its normalised line, so editing a line makes it a new job.
 - **Workspace**: after a `write` or `edit` touches the schedule note, it parses the result; if any list item is not a valid job, the change is refused and the tool returns which line and why, so the model fixes it in the same task. A job that silently never fires is the failure this prevents.
-- **Service**: owns the clock, when its Feishu entrance is on (jobs are sent there). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
-  - `发` is sent to Max's Feishu chat by the program, with no model call; the text is also added to the Feishu conversation history so a reply like "推迟一天" has its context.
-  - `做` becomes a task in the Feishu conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: it moves to the background when Max sends a message, waits behind a message of his queued with it, one commit if it changed notes, never rerun after a change. Its answer is sent as a new message rather than a reply. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou skips sending to Feishu and omits it from chat history (while keeping the full run in trace).
+- **Service**: owns the clock, when its Feishu entrance is on (from when jobs were sent there; it still keeps a second Dou from firing them). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
+  - `发` is said in the conversation by the program, with no model call, and pushed to the iPhone; the text is in the history, so a reply like "推迟一天" has its context.
+  - `做` becomes a task in the conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: it moves to the background when Max sends a message, waits behind a message of his queued with it, one commit if it changed notes, never rerun after a change. Its answer is pushed to the iPhone. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou shows and pushes nothing and omits it from chat history (while keeping the full run in trace). What such a job asks or tells Max on the way stays, as a notice.
   - `看` runs its script beside the clock, never two looks of one job at once, and stops it when Dou stops.
 - **Dou's own job** (`consolidation.ts`, 2026-12-17): beside the note's jobs the service runs one of its own, `每天 03:00 · 做「每晚整理」`, a silent-monitor `做` job that consolidates the conversation into the notes ([architecture](architecture.md), "Memory and recovery"). It is not a line in the note, because a folder that starts empty has no schedule note to carry it, and the apps' timetable does not list it.
-- The service saves the occurrence and its outgoing message together and retries a pending delivery after a restart with the original UUID. Feishu dedups that UUID for one hour, so if the first send succeeded and its acknowledgement was lost, a retry after that window can deliver a second copy; the app's history still holds one reminder. [Feishu send API](https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create) · [Compared with other products](competitors.md#remind-me-even-if-im-away)
+- The service saves the occurrence, its message and the unread count together, so a repeated check after a crash adds nothing. A push that cannot connect is tried again for an hour, not across a restart: the message is then in the apps and in the number on their icons. [Compared with other products](competitors.md#remind-me-even-if-im-away)
 
 ## Missed occurrences
 
@@ -69,9 +69,9 @@ The timetable calculates the next date from the rule itself. A fifth weekday can
 
 With Feishu connected, the Core records a new reminder as soon as it reads the schedule containing it. A reminder added between clock checks can therefore fire at the next check or survive a restart across its first deadline. An entry already overdue when Dou first reads it starts from that observation.
 
-On start, each job contributes only its latest missed occurrence: a reminder missed for three days, or a one-off date that passed while Dou was off, fires once. One late reminder carries a delay such as “（晚了 3 小时）”; several late fixed reminders arrive together in due-time order, and reminders sent separately from one check also go out in that order, each Feishu send finishing before the next starts. A temporary send failure keeps that notice for a later retry and lets the others through. Scheduled work still runs as a task.
+On start, each job contributes only its latest missed occurrence: a reminder missed for three days, or a one-off date that passed while Dou was off, fires once. One late reminder carries a delay such as “（晚了 3 小时）”; several late fixed reminders arrive together in due-time order, and reminders said separately from one check stand in that order. Scheduled work still runs as a task.
 
-The clock records an occurrence together with the task or outgoing reminder that represents it, so a crash while preparing another job leaves unfinished reminders due. Pausing and resuming a job skips the paused interval, even when both happen between clock checks; resuming an active job again keeps its due time. A message already queued keeps its key through pauses, restarts and a schedule note that no longer parses.
+The clock records an occurrence together with the task or reminder that represents it, so a crash while preparing another job leaves unfinished reminders due. Pausing and resuming a job skips the paused interval, even when both happen between clock checks; resuming an active job again keeps its due time.
 
 ## Moving off Hermes
 

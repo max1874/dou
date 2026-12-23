@@ -39,7 +39,7 @@ Products close to Dou, recorded so a later design choice can be checked against 
 
 - **Dou now:** reminders are lines in a Markdown note. After downtime each job contributes its latest missed occurrence, all in one chronological summary marked late; a paused job stays silent; a second restart adds nothing. A reminder added just before its deadline survives a restart across it. Sparse and far rules (February 29, the fifth Monday of February, a date in 2032, lunar months, an outage until 2035) give the right next date. A real Feishu request on December 1 registered a reminder visible from the paired Mac. [Scheduled tasks](schedule.md#missed-occurrences)
 - **Others:** Hermes resends a missed reminder only within its two-minute grace unless catch-up is enabled per job, and it rejected the fifth-Monday rule. Cindy drops a one-off that fell due while they were stopped.
-- **Gap:** Feishu dedups a resend for one hour, so an acknowledgement lost for longer can deliver a second copy (reproduced with a local receiver, not seen live). Delivery at a real deadline of a Feishu-registered reminder is still to be observed.
+- **Gap:** since 2026-12-23 a reminder is in the apps and pushed to the iPhone, no longer sent to Feishu. A push that cannot connect is tried again for an hour, not across a restart; delivery at a real deadline is still to be observed.
 
 ### A decision spoken in a voice message
 

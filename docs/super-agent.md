@@ -33,7 +33,7 @@ On 2026-11-18 Max decided that the hard split does not fit Dou. The split pays o
 
 These are the prototype's mechanisms to consider as each capability arrives.
 
-- **Anything Dou does without being asked.** Start in a mode that only records what it would have done, and switch it on after Max has read the record. The prototype calls this `observe` and makes it the default. For new mail Max chose an explicit subscription: name the mailbox, show new senders and subjects as notices in the conversation (which Feishu also receives), and pause when asked; since 2026-12-15 the watch is Dou's, not a channel's. The primary Mac's mail plugin owns the subscription and the provider position.
+- **Anything Dou does without being asked.** Start in a mode that only records what it would have done, and switch it on after Max has read the record. The prototype calls this `observe` and makes it the default. For new mail Max chose an explicit subscription: name the mailbox, show new senders and subjects as notices in the conversation, and pause when asked; since 2026-12-15 the watch is Dou's, not a channel's. The primary Mac's mail plugin owns the subscription and the provider position.
 - **Outward actions other than mail.** Each needs its own authorization and recovery rule, as mail drafts have.
 - **Tone on a chat channel.** Confirm a request once and name what will be done, stay quiet while working, and before sending anything ask what Max can now do with it. This is prompt text in the prototype, and reads well.
 

@@ -1,8 +1,9 @@
-import { createPrivateKey, sign } from "node:crypto";
+import { createPrivateKey, randomUUID, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect } from "node:http2";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { errorMessage } from "./harness.ts";
 
 export type PushEnv = "production" | "sandbox";
@@ -22,7 +23,11 @@ export type PushConfig = {
 const tokenPattern = /^[0-9a-f]{64,200}$/iu;
 const maxDevices = 16;
 const badgeSettleMs = 3000;
-const badgeRetryMs = 60_000;
+// A dropped connection is tried again soon, then every minute, for an hour.
+const retrySoonMs = 5000;
+const retrySoon = 12;
+const retryMs = 60_000;
+const giveUpMs = 3600_000;
 const jwtLifetimeMs = 45 * 60_000;
 const defaultTopic = "com.max1874.dou";
 const defaultHosts: Record<PushEnv, string> = {
@@ -68,10 +73,11 @@ export class Push {
   readonly #hosts: Record<PushEnv, string>;
   #devices: Device[] = [];
   #jwt?: { token: string; issuedAt: number };
-  // The number on the phones' icon: what it should be, and what they were last told.
+  // The number on the phones' icon: what it should be, what each was last told, and which are being told.
   #badge = 0;
-  #badgeSent?: number;
+  readonly #badgeSent = new Map<string, number>();
   #settling?: NodeJS.Timeout;
+  readonly #badging = new Set<string>();
 
   constructor(stateDir: string, config: PushConfig = {}) {
     this.#file = join(stateDir, "push.json");
@@ -110,41 +116,51 @@ export class Push {
   async notify(message: { title?: string; body: string; task?: number }) {
     const body = clipBody(message.body);
     if (!body) return;
-    await this.#deliver({ alert: { title: message.title ?? "Dou", body }, sound: "default" }, message.task);
+    const aps = { alert: { title: message.title ?? "Dou", body }, sound: "default" };
+    await Promise.all(this.#devices.map(device => this.#deliver(device, aps, message.task)));
   }
 
   /** Sets the number on the icon: with the next alert, or on its own once it has held, since what Max is looking at is read as it is said. */
-  badge(count: number, after = badgeSettleMs) {
+  badge(count: number) {
     this.#badge = count;
     clearTimeout(this.#settling);
     this.#settling = setTimeout(() => {
-      this.#settling = undefined;
-      if (this.#badge !== this.#badgeSent) void this.#deliver({});
-    }, after).unref();
+      for (const device of this.#devices) {
+        // One already on its way carries the count of the moment it gets through.
+        if (this.#badging.has(device.token) || this.#badge === this.#badgeSent.get(device.token)) continue;
+        this.#badging.add(device.token);
+        void this.#deliver(device, {}).finally(() => this.#badging.delete(device.token));
+      }
+    }, badgeSettleMs).unref();
   }
 
-  async #deliver(aps: object, task?: number) {
-    if (!this.configured || !this.#devices.length) return;
-    this.#badgeSent = this.#badge;
-    const payload = JSON.stringify({ aps: { ...aps, badge: this.#badge }, ...(task !== undefined ? { task } : {}) });
-    const stale = new Set<string>();
-    await Promise.all(this.#devices.map(async device => {
+  // Tried until Apple answers: from the Mac mini 14 of 20 connections were dropped before TLS (2026-12-23), and a reminder
+  // reaches Max away from the Mac by nothing else. Should an answer be what was lost, the same collapse ID replaces the
+  // first copy on the phone.
+  async #deliver(device: Device, aps: object, task?: number) {
+    if (!this.configured) return;
+    const id = randomUUID();
+    const began = Date.now();
+    for (let attempt = 1; ; attempt++) {
+      const badge = this.#badge;
       try {
-        const res = await this.#send(device, payload);
-        if (res.status === 410 || res.reason === "BadDeviceToken" || res.reason === "Unregistered") {
-          stale.add(device.token);
-        } else if (res.status !== 200) {
-          console.error(`Dou APNs delivery failed (${device.env}): ${res.status} ${res.reason ?? ""}`.trim());
-        }
+        const { status, reason = "" } = await this.#send(device, JSON.stringify({ aps: { ...aps, badge }, ...(task !== undefined ? { task } : {}) }), id);
+        if (!status || status === 429 || status >= 500) throw new Error(status ? `${status} ${reason}`.trim() : "closed without an answer");
+        if (attempt > 1) console.error(`Dou APNs answered at attempt ${attempt} (${device.env})`);
+        if (status === 200) {
+          this.#badgeSent.set(device.token, badge);
+          // It changed on the way, such as read on the Mac.
+          if (this.#badge !== badge) this.badge(this.#badge);
+        } else if (status === 410 || reason === "BadDeviceToken" || reason === "Unregistered") {
+          this.#devices = this.#devices.filter(({ token }) => token !== device.token);
+          this.#save();
+        } else console.error(`Dou APNs delivery failed (${device.env}): ${status} ${reason}`.trim());
+        return;
       } catch (error) {
-        console.error(`Dou APNs delivery error (${device.env}):`, errorMessage(error));
-        this.#badgeSent = undefined;
-        if (!this.#settling) this.badge(this.#badge, badgeRetryMs);
+        if (attempt === 1) console.error(`Dou APNs delivery error, trying again (${device.env}):`, errorMessage(error));
+        if (Date.now() - began > giveUpMs) return console.error(`Dou APNs gave up after ${attempt} attempts (${device.env})`);
+        await delay(attempt < retrySoon ? retrySoonMs : retryMs, undefined, { ref: false });
       }
-    }));
-    if (stale.size) {
-      this.#devices = this.#devices.filter(device => !stale.has(device.token));
-      this.#save();
     }
   }
 
@@ -160,7 +176,7 @@ export class Push {
     return token;
   }
 
-  #send(device: Device, payload: string): Promise<{ status: number; reason?: string }> {
+  #send(device: Device, payload: string, id: string): Promise<{ status: number; reason?: string }> {
     return new Promise((resolve, reject) => {
       const host = this.#hosts[device.env];
       const client = connect(host, { rejectUnauthorized: !host.startsWith("http://") && !host.includes("127.0.0.1") });
@@ -179,6 +195,7 @@ export class Push {
         "apns-topic": this.#topic,
         "apns-push-type": "alert",
         "apns-priority": "10",
+        "apns-collapse-id": id,
         "content-type": "application/json",
       });
       req.setTimeout(10_000, () => {
