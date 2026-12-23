@@ -39,7 +39,7 @@ Safety boundaries, settled 2026-11-21:
 
 The Core never passes JS tool callbacks into a harness. Every SDK owns its own file, search, shell and skill tools, and reaches the Core's capabilities through one CLI over a private Unix socket. No MCP and no hooks are involved:
 
-- `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints a per-task token, injected through `request.env` with the socket path and `PATH` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`).
+- `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints a per-task token, injected through `request.env` with the socket path and `PATH` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`). `BU_NAME` goes with them, so the `open-browser-use` skill gives each task its own tabs.
 - `bin/dou-tool` works the same inside every SDK: `cite`, `recall`, `digest`, `stop`, `ask`, `answer`, `schedule`, `keep`, `delegate`, and `dou-tool <plugin> <action>` for plugin actions. The Core handles them all in `agent.ts`.
 - After any SDK finishes a turn, the Core reconciles the workspace (`workspace.reconcile()`): `dou-sdk` reports its named writes and brackets each shell command so the workspace sees which files it changed; a harness without that falls back to a turn-wide Git comparison. The workspace reverts an edit to `AGENTS.md` / `CLAUDE.md` or an unreadable `定时任务.md`, computes schedule events, and commits the changed notes as one revertible commit.
 

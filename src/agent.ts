@@ -1014,6 +1014,8 @@ export class Agent {
           DOU_BRIDGE_SOCK: this.#bridge.socketPath,
           DOU_TASK_TOKEN: token,
           PATH: this.#binDir,
+          // browser-harness keeps one set of tabs per name; without one, tasks running together would drive the same tab.
+          BU_NAME: `dou-${task.id}`,
         },
       }, {
         beforeFileWrite, beforeCommand,
