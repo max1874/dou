@@ -388,12 +388,12 @@ export async function serve(location: Location) {
   // What Dou finds wrong on its own is said where its scheduled messages are, and kept in the conversation, so "what was
   // that about" has its context. A message Feishu refused for good used to count as delivered.
   const tell = (key: string, text: string) => notify(key, text, selfCheck);
+  // A task waiting for Max's answer holds no changes.
+  const quiet = () => !closing && agent.list().every(task => ended(task) || asking(task));
   // Dou checks on itself whenever it has nothing left to do. A file changed in the notes then is no task's work in progress:
   // no commit will take it, it reaches no other device and it cannot be undone. From 2026-11-23 to 11-26 three files sat like
   // that while each reply called them recorded, and only Max reading the chat found it. Each file is reported once.
   const check = async () => {
-    // A task waiting for Max's answer holds no changes.
-    const quiet = () => !closing && agent.list().every(task => ended(task) || asking(task));
     if (!quiet()) return;
     try {
       const paths = await workspace.stranded();
@@ -479,16 +479,20 @@ export async function serve(location: Location) {
       publishSchedule();
     }
   };
-  // A 看 job that is over leaves the note; if the note cannot be changed now, the next check tries again.
+  // A job that is over leaves the note; if the note cannot be changed now, the next check tries again.
   const end = (job: Job) => workspace.changeJob(job.key, "end").then(() => { delete store.value.schedule[job.key]; })
     .catch(error => console.error("Dou could not take a finished job out of the schedule:", errorMessage(error)));
-  // Its last time has passed. Max hears of it only when it never told him anything.
+  // Its last time has passed. Max hears of it only when it never told him anything: a wait that saw nothing, or a time already
+  // gone when it was written.
   const expire = async (job: Job) => {
     const record = store.value.schedule[job.key]!;
+    const heard = record.over || job.paused || (job.action === "看" ? record.told : record.fired);
     record.over = true;
-    if (!record.told) {
-      notify("o-" + digest(job.key + "end" + Date.now()), (record.failures ?? 0) >= 3 ? `「${job.name}」到期了，最后几次都没看成。` : `「${job.name}」到期了，一直没等到。`,
-        `（定时任务「${job.name}」到期，不再看了）`);
+    if (!heard) {
+      const name = `「${clip(job.name ?? job.text)}」`;
+      const why = job.action !== "看" ? `写的时间（${job.when}）已经过了，没有执行，这一条拿掉了。`
+        : (record.failures ?? 0) >= 3 ? "到期了，最后几次都没看成。" : "到期了，一直没等到。";
+      notify("o-" + digest(job.key + "end" + Date.now()), name + why, `（定时任务${name}到期，已经拿掉）`);
     }
     store.save();
     await end(job);
@@ -531,17 +535,7 @@ export async function serve(location: Location) {
       let since = now;
       for (const job of current.values()) {
         const record = records[job.key] ??= unseen(job);
-        if (job.action === "看" && !job.paused && !looks.has(job.key)) {
-          if (record.over) {
-            await end(job);
-            continue;
-          }
-          if (next(job, now) === undefined && latest(job, record.checked, now) === undefined) {
-            await expire(job);
-            continue;
-          }
-        }
-        const due = job.paused ? undefined : latest(job, record.checked, now);
+        const due = job.paused || record.over ? undefined : latest(job, record.checked, now);
         if (due === undefined) {
           record.checked = now;
           continue;
@@ -569,6 +563,12 @@ export async function serve(location: Location) {
         }
       }
       for (const key of Object.keys(records)) if (!current.has(key)) delete records[key];
+      // A job with no time left leaves the note, once no task is at work that may be writing there or be the job itself.
+      for (const job of current.values()) {
+        const record = records[job.key]!;
+        if (quiet() && !looks.has(job.key) &&
+          (record.over || next(job, now) === undefined && latest(job, record.checked, now) === undefined)) await expire(job);
+      }
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
       const problem = errors.join("\n");
       if (problem && problem !== unreadable) {

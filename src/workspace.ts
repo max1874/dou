@@ -401,8 +401,8 @@ export class Workspace {
     return { path: citation.path, line: citation.line, quote };
   }
 
-  // A change to one scheduled job that an app asks for, or the end of a 看 job, made by the program on that job's line and
-  // committed on its own.
+  // A change to one scheduled job that an app asks for, or the end of one with no time left, made by the program on that
+  // job's line and committed on its own.
   async changeJob(key: string, change: "pause" | "resume" | "delete" | "end") {
     const done = await this.#serial(async () => {
       await this.#assertWriteReady(scheduleNote);

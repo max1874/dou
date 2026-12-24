@@ -38,6 +38,8 @@ A job may carry a short name in 「」 right after 发 or 做 (Max, 2026-11-26: 
 
 The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below).
 
+**A job with no time left leaves the note** (Max, 2026-12-24, at a one-off job of five days before whose page said 不会再到: "这种定时任务不应该还留着"; 17 such lines had piled up). A single date once it has fired, a countdown or a range after its last day, whatever its kind and also when paused: the program takes the line out and commits it ("Dou: end a finished job"), at the first check with no task at work, so a `做` job's line stays until its task has ended. Nothing is said, except for a job that never fired because its time was already past when Dou first read it. What it said stays in the conversation, and the line in the note's git history.
+
 ## Waiting for something to happen
 
 「看」 is a job at a short interval that looks instead of speaking (Max, 2026-12-22: "其实本质是间隔比较短的定时任务呢", to a design that had made watching an ability of its own with a name and a page). Until then this note left intervals under a day out on purpose, and Dou met two requests, tickets going on sale and a hospital queue, with scripts it left running by hand: no app showed them, nothing could stop them, a restart ended them unsaid, and they wrote their alerts into the note as past-dated `发` lines.
@@ -45,7 +47,7 @@ The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; 
 - **Time**: `每 N 分钟` or `每 N 小时`, from 1 minute to 24 hours, and optionally `，至 YYYY-MM-DD` or `，至 YYYY-MM-DD HH:MM`. Only 看 repeats within a day: a 做 job every 5 minutes would be 288 model runs a day.
 - **What it runs**: a script of the workspace (`.ts`, `.mjs` or `.js`) and its arguments, with the Core's own Node, for at most 60 s. Never a shell command: the note syncs from other devices, and a line in it must not run whatever it says. It needs a 「name」, since its text is no sentence to show.
 - **What Max hears**: what the script prints, when it has a line that the last thing it told him did not. Something gone from a list is no news. No model is called. The script says how things stand now; what was already said is the program's to remember, across restarts and a changed interval or end.
-- **When it ends**: a last line `DONE` from the script, or its last time passing. The program takes the line out of the note and commits it. An end that passes with nothing ever told is said once ("到期了，一直没等到").
+- **When it ends**: a last line `DONE` from the script, or its last time passing, as for any job. An end that passes with nothing ever told is said once ("到期了，一直没等到").
 - **When it cannot look**: the script exits with an error or runs out of time. The third failure in a row is said once, with the reason, and it goes on trying.
 
 It looks as soon as Dou first sees it, and once after a time away. The apps list it with the other jobs; its page shows what it last told Max and what its latest looks came to.

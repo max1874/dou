@@ -24,8 +24,8 @@ export type State = {
   // Persistent topic channels on the same Dou (e.g. "mail"); absent/undefined means the main Dou thread.
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
-  // marked) for the apps' run history. A 看 job also keeps what it last told Max, how many looks in a row failed, and that it
-  // is over while its line is still to be taken out of the note.
+  // marked) for the apps' run history, and that it is over while its line is still to be taken out of the note. A 看 job also
+  // keeps what it last told Max and how many looks in a row failed.
   schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true }>;
   // What background tasks asked on Feishu ask or say, recorded before it is sent, until Feishu has taken it.
   outbox: { key: string; text: string }[];
