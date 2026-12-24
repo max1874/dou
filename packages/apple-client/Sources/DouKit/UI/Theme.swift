@@ -139,7 +139,7 @@ public struct Face: View {
             .overlay(alignment: .bottomTrailing) {
                 if let online {
                     Circle()
-                        .fill(online ? AnyShapeStyle(Tokens.ok) : AnyShapeStyle(.tertiary))
+                        .fill(online ? AnyShapeStyle(Tokens.ok) : AnyShapeStyle(Tokens.danger))
                         .strokeBorder(.background, lineWidth: 2)
                         .frame(width: max(size * 0.3, 11), height: max(size * 0.3, 11))
                         .offset(x: 1, y: 1)

@@ -46,8 +46,15 @@ public extension View {
 public extension ToolbarContent {
     /// Goes with the system's own controls where iPhone Duo stands them at the side. Dou's icons are views, which would
     /// otherwise hold a bar of their own across the top.
-    @ToolbarContentBuilder func standsAtSide(_ stands: Bool = true) -> some ToolbarContent {
-        if #available(iOS 27.1, *) { axisBehavior(stands ? .verticalPreferred : .automatic) } else { self }
+    @ToolbarContentBuilder func standsAtSide() -> some ToolbarContent {
+        if #available(iOS 27.1, *) { axisBehavior(.verticalPreferred) } else { self }
+    }
+}
+
+public extension EnvironmentValues {
+    /// Whether the bars stand at the side, where an icon fits and words do not.
+    var barsAtSide: Bool {
+        if #available(iOS 27.1, *) { toolbarVerticalEdge != nil } else { false }
     }
 }
 

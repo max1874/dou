@@ -26,18 +26,7 @@ struct MainView: View {
             .background { Tokens.canvas.ignoresSafeArea(.all) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showsAccount = true } label: {
-                        HStack(spacing: 8) {
-                            Face(size: 30)
-                            if let trouble { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
-                        }
-                    }
-                    .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
-                }
-                .sharedBackgroundVisibility(.hidden)
-                // His trouble is said in words, which only a bar across the top has room for.
-                .standsAtSide(trouble == nil)
+                FaceItem(trouble: trouble) { showsAccount = true }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { path.append(.search) } label: { Icon(.search, size: 20) }.accessibilityLabel("搜索")
                     Button { path.append(.opened(.schedule)) } label: { Icon(.clock, size: 20) }.accessibilityLabel("定时任务")
@@ -183,6 +172,27 @@ private struct Search: View {
         .navigationBarTitleDisplayMode(.inline)
         // At the top, in the bar: at the foot the field floats over the results and their words show through it.
         .searchable(text: $text, isPresented: $focused, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索说过的话")
+    }
+}
+
+/// Dou's face, and his trouble with it: in words across the top, as a red dot on the face at the side.
+private struct FaceItem: ToolbarContent {
+    @Environment(\.barsAtSide) private var atSide
+    let trouble: String?
+    let open: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    Face(size: 30, online: atSide && trouble != nil ? false : nil)
+                    if let trouble, !atSide { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
+                }
+            }
+            .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
+        }
+        .sharedBackgroundVisibility(.hidden)
+        .standsAtSide()
     }
 }
 
