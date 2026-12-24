@@ -29,6 +29,7 @@ struct ConnectView: View {
                 onboardingBody
             }
         }
+        .clearOfFold()
         .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
         .scrollBounceBehavior(.basedOnSize)
         .toolbar { if current != nil { CloseItem() } }
@@ -232,6 +233,8 @@ struct ConnectView: View {
         .padding(.horizontal, 28)
         .padding(.top, 96)
         .padding(.bottom, 24)
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
         .motion(.presence, value: error)
     }
 
@@ -391,27 +394,30 @@ private struct Typed: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("手动输入地址").font(.title3.weight(.semibold)).padding(.bottom, 4)
-            Group {
-                field("地址") {
-                    TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
+        // Scrolls where the keyboard leaves less than its height.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("手动输入地址").font(.title3.weight(.semibold)).padding(.bottom, 4)
+                Group {
+                    field("地址") {
+                        TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                    }
+                    field("口令") { SecureField("口令", text: $token, prompt: Text("主 Mac 上 Dou 给的口令")) }
                 }
-                field("口令") { SecureField("口令", text: $token, prompt: Text("主 Mac 上 Dou 给的口令")) }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
+                Button("连接", action: submit)
+                    .buttonStyle(InkButtonStyle())
+                    .disabled(address.isEmpty || token.isEmpty)
+                    .padding(.top, 8)
             }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
-            Button("连接", action: submit)
-                .buttonStyle(InkButtonStyle())
-                .disabled(address.isEmpty || token.isEmpty)
-                .padding(.top, 8)
-            Spacer(minLength: 0)
+            .padding(24)
+            .padding(.top, 8)
         }
-        .padding(24)
-        .padding(.top, 8)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// Typed on the page itself, over a rule, as the Mac's first run does.

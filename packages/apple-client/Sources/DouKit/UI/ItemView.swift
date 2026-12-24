@@ -506,16 +506,11 @@ struct Answer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.steps.isEmpty ? "" : item.stepsLine)
         .messageMenu(item.answered, extra: menuActions)
-        .popover(item: $detail) { which in
-            switch which {
-            case .citations:
-                CitationsDetailView(citations: item.citations) { detail = nil }
-            case .links:
-                WebSourcesDetailView(links: item.links) { detail = nil }
-            case .receipt:
-                ReceiptDetailView(item: item, close: { detail = nil }, confirmsUndo: $confirmsUndo, undoing: $undoing)
-            }
-        }
+        #if os(macOS)
+        .popover(item: $detail, content: details)
+        #else
+        .sheet(item: $detail, content: details)
+        #endif
         .confirmationDialog("撤销这次改动？", isPresented: $confirmsUndo) {
             Button("撤销", role: .destructive) {
                 undoing = true
@@ -529,6 +524,17 @@ struct Answer: View {
             Text("\(item.changes.map(\.noteName).joined(separator: "、")) 会回到 Dou 改之前的样子。")
         }
         .motion(.swap, value: item.status)
+    }
+
+    @ViewBuilder private func details(_ which: AnswerDetail) -> some View {
+        switch which {
+        case .citations:
+            CitationsDetailView(citations: item.citations) { detail = nil }
+        case .links:
+            WebSourcesDetailView(links: item.links) { detail = nil }
+        case .receipt:
+            ReceiptDetailView(item: item, close: { detail = nil }, confirmsUndo: $confirmsUndo, undoing: $undoing)
+        }
     }
 
     @ViewBuilder private func replyBody(_ text: String) -> some View {
@@ -722,7 +728,6 @@ private struct DetailSheet<Content: View>: View {
         .frame(width: 320)
         .frame(maxHeight: 380)
         #else
-        .presentationCompactAdaptation(.sheet)
         .presentationDetents(sheetHeight > 0 ? [.height(min(max(sheetHeight + 12, 160), 460)), .large] : [.medium])
         .presentationDragIndicator(.visible)
         #endif

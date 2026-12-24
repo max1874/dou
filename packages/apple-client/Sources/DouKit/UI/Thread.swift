@@ -134,44 +134,48 @@ public struct ThreadView: View {
                     .text(.caption)
                     .foregroundStyle(.secondary)
                     ForEach(parts(item)) { part in
-                        switch part {
-                        case .steps(_, let steps):
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(Array(steps.enumerated()), id: \.offset) { _, step in Text(step.line).lineLimit(1).truncationMode(.middle) }
-                            }
-                            .text(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 38)
-                        case .said(let entry):
-                            Speaker(dou: entry.from == .dou, at: entry.at) { ReplyText(entry.text) }
-                        case .end:
-                            if !item.isActive {
-                                Speaker(dou: true, at: item.ended) { Answer(item: item, bubbled: false) }
-                            } else if item.asking == nil {
-                                Speaker(dou: true, at: nil) {
-                                    HStack(spacing: 12) {
-                                        Standing(item: item)
-                                        Spacer(minLength: 0)
-                                        Button("停止") {
-                                            stopping = true
-                                            Task {
-                                                await actions.stop(item)
-                                                stopping = false
+                        Group {
+                            switch part {
+                            case .steps(_, let steps):
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in Text(step.line).lineLimit(1).truncationMode(.middle) }
+                                }
+                                .text(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 38)
+                            case .said(let entry):
+                                Speaker(dou: entry.from == .dou, at: entry.at) { ReplyText(entry.text) }
+                            case .end:
+                                if !item.isActive {
+                                    Speaker(dou: true, at: item.ended) { Answer(item: item, bubbled: false) }
+                                } else if item.asking == nil {
+                                    Speaker(dou: true, at: nil) {
+                                        HStack(spacing: 12) {
+                                            Standing(item: item)
+                                            Spacer(minLength: 0)
+                                            Button("停止") {
+                                                stopping = true
+                                                Task {
+                                                    await actions.stop(item)
+                                                    stopping = false
+                                                }
                                             }
+                                            .buttonStyle(Quiet())
+                                            .disabled(stopping)
                                         }
-                                        .buttonStyle(Quiet())
-                                        .disabled(stopping)
+                                        .text(.footnote)
                                     }
-                                    .text(.footnote)
                                 }
                             }
                         }
+                        .placed(part.id)
                     }
                 }
                 .padding(20)
                 .frame(maxWidth: Tokens.column)
                 .frame(maxWidth: .infinity)
             }
+            .keepsPlace()
             // Opens on Max's words, as a thread is read from where it began.
             .defaultScrollAnchor(.top)
             .safeAreaBar(edge: .bottom, spacing: 0) {

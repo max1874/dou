@@ -139,6 +139,7 @@ public struct ConversationList<Header: View, Composer: View>: View {
         let rows = rows
         ScrollViewReader { proxy in
             scrollContainer(rows)
+                .keepsPlace(!following)
                 // Let messages scroll underneath the floating Liquid Glass header and composer so real glass refraction shows,
                 // softened at both edges by the system's progressive scroll edge effect instead of an opaque erase mask.
                 .scrollEdgeEffectStyle(.soft, for: .all)
@@ -217,6 +218,7 @@ public struct ConversationList<Header: View, Composer: View>: View {
                 }
                 .frame(maxWidth: Tokens.column, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .placed(row.id)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: Tokens.exchangeGap / 2, leading: 20, bottom: Tokens.exchangeGap / 2, trailing: 20))

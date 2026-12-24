@@ -28,7 +28,7 @@ public struct SearchResults: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(day.items) { ItemView(item: $0) }
+                    ForEach(day.items) { ItemView(item: $0).placed($0.id) }
                 }
                 if hasMore {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity).task { await load(more: true) }
@@ -39,6 +39,7 @@ public struct SearchResults: View {
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
+        .keepsPlace()
         .overlay {
             if let error {
                 ContentUnavailableView { Label("没能搜索", icon: .search, size: 44) } description: { Text(error) }

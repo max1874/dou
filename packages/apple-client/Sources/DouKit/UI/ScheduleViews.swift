@@ -26,6 +26,7 @@ public struct ScheduleList: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
+                .readingColumn()
             }
         }
     }
@@ -147,6 +148,7 @@ public struct JobDetail: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 16)
+            .readingColumn()
         }
         .safeAreaInset(edge: .bottom) {
             Button(run == .sent ? "已运行" : run == .running ? "正在运行…" : "运行") {
@@ -168,7 +170,7 @@ public struct JobDetail: View {
             #endif
         }
         #if os(iOS)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { menu(job, isPaused) } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { menu(job, isPaused) }.standsAtSide() }
         #endif
         .confirmationDialog("删除「\(job.title)」？", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) { Task { error = await actions.act(job, .delete) } }

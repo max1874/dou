@@ -56,6 +56,12 @@ struct ImageViewer: View {
                             }
                         })
             }
+            // The picture is fitted anew when the screen changes size; the same part of it stays in the middle.
+            .onGeometryChange(for: CGSize.self, of: \.size) { old, new in
+                guard old != new, fit(in: old) > 0 else { return }
+                let ratio = fit(in: new) / fit(in: old)
+                offset = bounded(CGSize(width: offset.width * ratio, height: offset.height * ratio), in: new, scale: zoom)
+            }
             .ignoresSafeArea()
             HStack(spacing: 12) {
                 ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
@@ -78,8 +84,12 @@ struct ImageViewer: View {
         return CGSize(width: x + (offset.width - x) * scale / zoom, height: y + (offset.height - y) * scale / zoom)
     }
 
+    private func fit(in size: CGSize) -> CGFloat {
+        min(size.width / image.size.width, size.height / image.size.height)
+    }
+
     private func bounded(_ offset: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
-        let fit = min(size.width / image.size.width, size.height / image.size.height)
+        let fit = fit(in: size)
         let x = max((image.size.width * fit * scale - size.width) / 2, 0)
         let y = max((image.size.height * fit * scale - size.height) / 2, 0)
         return CGSize(width: clamp(offset.width, -x, x), height: clamp(offset.height, -y, y))

@@ -22,6 +22,7 @@ struct MainView: View {
             ConversationList(lines: lines, covered: !path.isEmpty || showsAccount || viewing != nil, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
                 Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
             }
+            .clearOfFold()
             .background { Tokens.canvas.ignoresSafeArea(.all) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -35,22 +36,28 @@ struct MainView: View {
                     .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
                 }
                 .sharedBackgroundVisibility(.hidden)
+                // His trouble is said in words, which only a bar across the top has room for.
+                .standsAtSide(trouble == nil)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { path.append(.search) } label: { Icon(.search, size: 20) }.accessibilityLabel("搜索")
                     Button { path.append(.opened(.schedule)) } label: { Icon(.clock, size: 20) }.accessibilityLabel("定时任务")
                 }
+                .standsAtSide()
             }
             .navigationDestination(for: Screen.self) { screen in
-                switch screen {
-                case .search: Search()
-                case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
-                case .opened(.job(let id)):
-                    JobDetail(id)
-                case .opened(.note(let reference)):
-                    NoteView(reference).navigationTitle(reference.path.noteName)
-                case .opened(.thread(let id)):
-                    ThreadView(id).navigationTitle("话题")
+                Group {
+                    switch screen {
+                    case .search: Search()
+                    case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
+                    case .opened(.job(let id)):
+                        JobDetail(id)
+                    case .opened(.note(let reference)):
+                        NoteView(reference).navigationTitle(reference.path.noteName)
+                    case .opened(.thread(let id)):
+                        ThreadView(id).navigationTitle("话题")
+                    }
                 }
+                .clearOfFold()
             }
         }
         .sheet(isPresented: $showsAccount) {

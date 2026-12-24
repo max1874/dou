@@ -52,6 +52,7 @@ public struct NoteView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
+                    .readingColumn()
             }
         }
         .task(id: online) {
@@ -84,11 +85,13 @@ public struct NoteView: View {
                 }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
-                        NoteLine(number: index + 1, text: lines[index], cited: line == index + 1).id(Position.line(index + 1))
+                        NoteLine(number: index + 1, text: lines[index], cited: line == index + 1).placed(Position.line(index + 1)).id(Position.line(index + 1))
                     }
                 }
                 .padding(.vertical, 10)
+                .readingColumn()
             }
+            .keepsPlace()
             .onChange(of: target, initial: true) { _, target in
                 if let target { scroll.scrollTo(target, anchor: explanation == nil ? .center : .top) }
             }
@@ -103,6 +106,7 @@ public struct NoteView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
+        .readingColumn()
     }
 }
 
