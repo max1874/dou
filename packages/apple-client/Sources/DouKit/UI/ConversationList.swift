@@ -121,7 +121,9 @@ public struct ConversationList<Composer: View>: View {
         // own messages here, or were said in its thread.
         let said = conversation.items.flatMap { item -> [Row] in
             guard item.threaded else { return [.item(item)] }
-            return [.item(item)] + item.thread.filter { $0.from == .dou }.map { .later(item, $0) } + (item.ended == nil ? [] : [.later(item, nil)])
+            // One Max stopped before it said anything ends without a word.
+            let ends = item.ended != nil && (item.status != .stopped || !item.text.isEmpty || item.answeredInThread)
+            return [.item(item)] + item.thread.filter { $0.from == .dou }.map { .later(item, $0) } + (ends ? [.later(item, nil)] : [])
         }
         for row in said.sorted(by: { $0.at < $1.at }) {
             while let line = lines.first, line.at < row.at {
