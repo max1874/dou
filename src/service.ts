@@ -775,7 +775,8 @@ export async function serve(location: Location) {
               .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
               .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]
             : [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
-          return { at, due, test, result, said: said?.text ?? "" };
+          const running = said?.status === "进行中" || said?.status === "排队中";
+          return { at, due, test, result: running ? "running" : result, said: said?.text || said?.failure || "" };
         }).reverse() };
       },
       note: (path, source) => workspace.note(path, source),

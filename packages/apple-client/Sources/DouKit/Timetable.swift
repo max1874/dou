@@ -42,13 +42,18 @@ public extension Schedule.Job {
     /// Whether the job looks at something every so often and speaks only when it has changed.
     var watches: Bool { action == "看" }
 
-    /// The hour it comes at: as written, or of its next time for one that comes every few minutes.
-    var time: String { when.split(separator: " ").last { $0.contains(":") }.map(String.init) ?? next?.clock ?? "" }
+    /// The hour it comes at: as written, or of its next time for one that comes every few minutes, whose only written hour is
+    /// when it ends.
+    var time: String {
+        guard !watches, let written = when.matches(of: /(\d{1,2})[:：](\d{2})/).last else { return next?.clock ?? "" }
+        return String(repeating: "0", count: 2 - written.1.count) + written.1 + ":" + written.2
+    }
 
     /// How often it comes, without the hour: "每天", "12 月 4 日 周五".
     var rule: String {
         var rule = shown.when.replacing("\u{00a0}", with: " ")
-        if rule.hasSuffix(time) { rule.removeLast(time.count) }
+        if !watches, let clock = rule.range(of: time) { rule.removeSubrange(clock) }
+        rule.replace(" ，", with: "，")
         return rule.trimmingCharacters(in: .whitespaces)
     }
 }

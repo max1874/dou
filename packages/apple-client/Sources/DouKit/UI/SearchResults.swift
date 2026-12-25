@@ -122,7 +122,7 @@ private struct SearchResults: View {
         .environment(\.searched, query.split(whereSeparator: \.isWhitespace).map(String.init))
         // Typing waits a moment before asking, and each new query drops the one before.
         .task(id: query) {
-            guard !query.isEmpty else { return (items, notes, hasMore, asked) = ([], [], false, nil) }
+            guard !query.isEmpty else { return (items, notes, hasMore, asked, error) = ([], [], false, nil, nil) }
             try? await Task.sleep(for: .milliseconds(220))
             if !Task.isCancelled { await load(more: false) }
         }
@@ -164,7 +164,7 @@ private struct SearchResults: View {
     }
 }
 
-/// The side of an exchange that says it, or both when what holds the words is a file or a source.
+/// The side of an exchange that says all of it, or both when the words are spread over them, a file or a source.
 private struct FoundItem: View {
     @Environment(\.searched) private var searched
     let item: Item
@@ -176,9 +176,9 @@ private struct FoundItem: View {
         } else {
             ItemView(item: item)
             // A background task's answer stands elsewhere in the conversation; here it belongs to its question.
-            if item.threaded { Answer(item: item) }
+            if item.isExchange, item.threaded { Answer(item: item) }
         }
     }
 
-    private func holds(_ text: String) -> Bool { searched.contains { text.localizedCaseInsensitiveContains($0) } }
+    private func holds(_ text: String) -> Bool { searched.allSatisfy { text.localizedCaseInsensitiveContains($0) } }
 }

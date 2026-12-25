@@ -212,6 +212,8 @@ final class Model {
         catch { lines.append(LocalLine(text: "没能清除这台 Mac 的配对。请检查 Dou 配置文件夹的写入权限。")); return }
         conversation.disconnect()
         conversation = Conversation()
+        // What was open belongs to the Dou just left.
+        (page, showsPanel, opened, search, viewing, lines) = (.talk, false, [], "", nil, [])
         use(nil)
     }
 

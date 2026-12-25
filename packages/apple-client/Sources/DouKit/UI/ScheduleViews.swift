@@ -131,9 +131,11 @@ public struct JobDetail: View {
                 #else
                 let clock: CGFloat = 92
                 #endif
-                Text(job.time).sized(clock, .ultraLight).tracking(-clock * 0.03).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                    .padding(.leading, -4)
-                    .opacity(isPaused ? 0.42 : 1)
+                if !job.time.isEmpty {
+                    Text(job.time).sized(clock, .ultraLight).tracking(-clock * 0.03).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                        .padding(.leading, -4)
+                        .opacity(isPaused ? 0.42 : 1)
+                }
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(Text(job.title))  \(Text(job.rule).foregroundStyle(.secondary))").sized(titleSize)
@@ -164,7 +166,8 @@ public struct JobDetail: View {
                 run = .running
                 Task {
                     error = await actions.act(job, .run)
-                    self.run = error == nil ? .sent : nil
+                    guard error == nil else { return self.run = nil }
+                    self.run = .sent
                     try? await Task.sleep(for: .seconds(3))
                     self.run = nil
                 }
@@ -218,8 +221,7 @@ public struct JobDetail: View {
             }
         }
         .buttonStyle(PressStyle())
-        .disabled(words.isEmpty)
-        .environment(\.isEnabled, true)
+        .allowsHitTesting(!words.isEmpty)
     }
 
     private func load(_ job: Schedule.Job) async {
@@ -268,6 +270,7 @@ private extension JobRun {
         case "told": return "已告诉你"
         case "same": return "没变化"
         case "failed": return "没看成"
+        case "running": return "正在做"
         default: break
         }
         if test == true { return sends ? "手动发送" : "手动运行" }

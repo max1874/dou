@@ -45,7 +45,7 @@ struct Later: View {
             if quoted {
                 Button { item.task.map { actions.open(.thread($0)) } } label: {
                     HStack(spacing: 6) {
-                        Text(item.words).lineLimit(1)
+                        Text(item.headline).lineLimit(1)
                         Icon(.forward, size: 11)
                     }
                     .text(.caption)
@@ -72,6 +72,7 @@ public struct ThreadView: View {
     let id: Int
     @State private var draft = ""
     @State private var stopping = false
+    @State private var unheard: String?
 
     public init(_ id: Int) { self.id = id }
 
@@ -142,7 +143,14 @@ public struct ThreadView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 Group {
                     if item.asking != nil {
-                        Composer(draft: $draft, attachments: nil, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
+                        VStack(alignment: .leading, spacing: 0) {
+                            // What he said into it was not heard: it goes when he tries again.
+                            if let unheard { Trouble(unheard).padding(.horizontal, 20) }
+                            Composer(draft: $draft, attachments: nil, send: { text, _ in
+                                unheard = nil
+                                return await actions.answer(item, text)
+                            }, stop: { _ in }, failed: { unheard = $0 })
+                        }
                     } else if item.isActive {
                         Button("停下") {
                             stopping = true

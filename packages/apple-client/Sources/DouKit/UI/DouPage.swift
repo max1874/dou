@@ -91,7 +91,7 @@ private struct TaskRow: View {
     var body: some View {
         Button { item.task.map { actions.open(.thread($0)) } } label: {
             Line(first: first) {
-                Text(item.words).lineLimit(1)
+                Text(item.headline).lineLimit(1)
                 Spacer(minLength: 12)
                 if item.isActive {
                     Color.clear.frame(width: 20, height: 1)

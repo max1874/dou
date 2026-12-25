@@ -70,6 +70,8 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 
     /// What Max said, which the bubble shows beside the pictures and files themselves.
     public var words: String { caption ?? prompt }
+    /// Them in one line, or what came without any: "（发了 1 张图）".
+    var headline: String { words.isEmpty ? prompt : words }
 
     /// Images attached directly to this message (excluding images carried by a quoted Feishu message).
     public var ownImages: [String] {
