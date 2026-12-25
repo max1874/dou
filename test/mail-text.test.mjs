@@ -22,3 +22,8 @@ test("text nobody would see is left out and counted", () => {
     assert.ok(hidden >= 6, html);
   }
 });
+
+test("a picture button and a bad character reference do not cost the mail its words", () => {
+  assert.equal(htmlToSafeText(`<td style="font-size:0"><a href="https://example.com/a"><img src="q" alt="Accept"></a></td>`).text, "Accept <https://example.com/a>");
+  assert.equal(htmlToSafeText(`a &#1114112; &amp;lt;b`).text, "a &lt;b");
+});

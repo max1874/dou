@@ -92,13 +92,15 @@ export async function outcome(ask: NonNullable<Harness["ask"]>, signal: AbortSig
     `<before>\n${clip(before, 1_200)}\n</before>`, `<asked>\n${clip(request, 4_000)}\n</asked>`,
     `<calls>\n${calls.join("\n") || "none"}\n</calls>`, `<recorded>\n${recorded || "no note was changed; the program records nothing else"}\n</recorded>`, `<reply>\n${clip(reply, 6_000)}\n</reply>`,
   ].join("\n\n").toWellFormed());
-  const said = JSON.parse(/\{[\s\S]*\}/u.exec(text)?.[0] ?? "") as { result?: unknown; seen?: unknown; why?: unknown };
-  if (said.result !== "办成" && said.result !== "没办成" && said.result !== "不确定") throw new Error("the check gave no verdict: " + text.slice(0, 200));
-  const why = String(said.why ?? "").slice(0, 200);
-  const shown = Number(said.seen) || 0;
+  const { result, seen, why } = JSON.parse(/\{[\s\S]*\}/u.exec(text)?.[0] ?? "") as { result?: unknown; seen?: unknown; why?: unknown };
+  if (result !== "办成" && result !== "没办成" && result !== "不确定" || !Number.isInteger(seen) || Number(seen) < 0 || typeof why !== "string" || !why) {
+    throw new Error("the check gave no verdict: " + text.slice(0, 200));
+  }
   // It must point at a call that was made and worked.
-  const unfounded = said.result === "办成" && shown > 0 && (!tried[shown - 1] || tried[shown - 1]!.error !== undefined);
-  return { outcome: unfounded ? { result: "不确定", why: `说办成了，但指的那一步没有成功：${why}` } as Outcome : { result: said.result, why } as Outcome, seen: shown, usage };
+  const shown = tried[Number(seen) - 1];
+  const unfounded = result === "办成" && seen !== 0 && (!shown || shown.error !== undefined);
+  const found: Outcome = unfounded ? { result: "不确定", why: `说办成了，但指的那一步没有成功：${why.slice(0, 200)}` } : { result, why: why.slice(0, 200) };
+  return { outcome: found, seen, usage };
 }
 
 function briefPrompt(prompt: string, max = 120): string {
@@ -311,6 +313,7 @@ function saidTask(task: Task, reply = told(task)) {
       ...(task.additions?.length ? { additions: task.additions } : {}),
       ...task.presented ? { presented: true } : {},
       ...task.failure ? { failure: task.failure } : {},
+      ...task.outcome ? { outcome: task.outcome } : {},
       ...(task.files?.length ? { files: task.files.map(({ name, size, path, textPath, source }) => ({ name, size, path, textPath, source })) } : {}),
       ...task.thread?.length ? { thread: task.thread } : {},
       citations: task.citations, links: task.links, quote: task.quote, changes: task.changes, commit: task.commit, revision: task.revision } };
@@ -789,15 +792,17 @@ export class Agent {
   async #judge(task: Task, tried: readonly Tried[]) {
     const harness = this.#harnesses.default;
     if (!harness.ask) return;
-    const before = this.#store.value.history.findLast(turn => turn.task !== task.id && (turn.at ?? 0) < task.at);
+    const before = this.#inView(task).findLast(turn => (turn.at ?? 0) < task.at);
+    const thread = task.thread?.map(({ from, text }) => `\n${from === "dou" ? "Assistant" : "User"}, while it ran: ${text}`).join("") ?? "";
     const pictures = task.images?.length ? `\n（附了 ${task.images.length} 张图，助手看得到）` : "";
     try {
       const { outcome: found, seen, usage } = await outcome(harness.ask.bind(harness), AbortSignal.any([this.#ending.signal, AbortSignal.timeout(120_000)]), {
-        request: asked(task) + pictures + filed(task.files),
+        request: asked(task) + pictures + filed(task.files) + thread,
         before: before && `User: ${before.prompt}\nAssistant: ${before.reply}`,
         reply: task.result, tried,
         recorded: [...task.changes.length ? [changeReceipt(task.changes, task.commit)] : [], ...task.events].join("\n"),
       });
+      if (this.#closing) return;
       task.outcome = found;
       this.#store.save();
       this.#trace.write({ task: task.id, kind: "outcome", ...found, seen, usage });
@@ -919,12 +924,7 @@ export class Agent {
         ...asking(other) ? { asking: other.thread!.at(-1)!.text } : other.thread?.at(-1)?.said ? { said: other.thread.at(-1)!.text } : {} }))) + "）\n" : "";
     const own = this.#turn(task);
     if (own && running) own.running = running;
-    // The main app displays exchanges from every channel. Its model must see the same
-    // recent question the person is answering. Private inbox arrivals live outside history.
-    const everywhere = task.origin === "app" && !task.topic;
-    const recent = this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply &&
-      (everywhere || (turn.topic ?? "") === (task.topic ?? "")));
-    const historyTurns = recentTurns(recent);
+    const historyTurns = recentTurns(this.#inView(task));
     const shown = new Map<string, Turn>();
     for (const turn of historyTurns.toReversed()) {
       for (const name of (turn.images ?? []).toReversed()) if (shown.size < recentImages && !shown.has(name)) shown.set(name, turn);
@@ -1189,6 +1189,14 @@ export class Agent {
         ...(task.status === "未完成" ? { images: undefined } : {}),
         ...task.files ? { files: task.files } : {} });
     }
+  }
+
+  // The main app displays exchanges from every channel. Its model must see the same
+  // recent question the person is answering. Private inbox arrivals live outside history.
+  #inView(task: Task) {
+    const everywhere = task.origin === "app" && !task.topic;
+    return this.#store.value.history.filter(turn => turn.task !== task.id && turn.reply &&
+      (everywhere || (turn.topic ?? "") === (task.topic ?? "")));
   }
 
   #turn(task: Task) {

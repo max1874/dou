@@ -45,23 +45,15 @@ export function decodeHeader(raw: string): string {
   }).replace(invisiblePattern, "").trim();
 }
 
+const entities: Record<string, string> = { nbsp: " ", zwnj: "", zwj: "", shy: "", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+// In one pass, so that a written-out "&amp;lt;" stays the "&lt;" its author meant.
 export function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/giu, " ")
-    .replace(/&(?:zwnj|zwj|shy);/giu, "")
-    .replace(/&amp;/giu, "&")
-    .replace(/&lt;/giu, "<")
-    .replace(/&gt;/giu, ">")
-    .replace(/&quot;/giu, '"')
-    .replace(/&#39;|&apos;/giu, "'")
-    .replace(/&#x([0-9a-fA-F]+);/gu, (_m, hex: string) => {
-      const code = parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#(\d+);/gu, (_m, dec: string) => {
-      const code = parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
-    });
+  return text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(nbsp|zwnj|zwj|shy|amp|lt|gt|quot|apos));/giu, (_m, hex?: string, dec?: string, name?: string) => {
+    if (name) return entities[name.toLowerCase()]!;
+    const code = hex ? parseInt(hex, 16) : parseInt(dec!, 10);
+    return code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : "";
+  });
 }
 
 const unread = new Set(["script", "style", "noscript", "template", "svg", "title"]);
@@ -72,20 +64,25 @@ const closes: Record<string, string[]> = { p: ["p"], li: ["li"], td: ["td", "th"
 const containers = new Set(["table", "ul", "ol"]);
 
 type Look = { gone: boolean; tiny: boolean; unseen: boolean; color: string; background: string };
-type Open = { name: string; look: Look; href?: string; from: number };
+type Open = { name: string; look: Look; href?: string; from: number; pictures: number };
 
 const seen = ({ gone, tiny, unseen, color, background }: Look) => !gone && !tiny && !unseen && color !== background && color !== "transparent";
 
 // A CSS or HTML color, one spelling for each: "#rrggbb", "transparent", or the name as written.
 function colorOf(value: string): string {
   const color = value.toLowerCase().replace(/\s+/gu, "");
-  const [, r, g, b] = /^#(.)(.)(.)$/u.exec(color) ?? [];
+  if (/^#(?:...0|.{6}00)$/u.test(color)) return "transparent";
+  const [, r, g, b] = /^#(.)(.)(.).?$/u.exec(color) ?? [];
   if (r) return `#${r}${r}${g}${g}${b}${b}`;
   if (/^rgba\((?:\d+,){3}0?\.?0*\)$/u.test(color)) return "transparent";
+  if (/^#.{8}$/u.test(color)) return color.slice(0, 7);
   const rgb = /^rgba?\((\d+),(\d+),(\d+)/u.exec(color);
   if (rgb) return "#" + rgb.slice(1).map(part => Number(part).toString(16).padStart(2, "0")).join("");
   return color === "white" ? "#ffffff" : color === "black" ? "#000000" : color;
 }
+
+// HTML's own color attributes may leave out the "#".
+const legacyColor = (value = "") => value.toLowerCase().replace(/^(?=(?:[0-9a-f]{3}){1,2}$)/u, "#");
 
 // A tag's attributes, the first of a name winning as in a browser.
 function attributesOf(tag: string): Map<string, string> {
@@ -103,28 +100,29 @@ function lookOf(name: string, attributes: Map<string, string>, parent: Look): Lo
   const own = { ...parent };
   if (attributes.has("hidden")) own.gone = true;
   const paint = (value: string) => {
-    const color = /url\(|gradient/u.test(value) ? "picture" : colorOf(/^(?:#[0-9a-f]+|rgba?\([^)]*\)|[a-z]+)/u.exec(value)?.[0] ?? "transparent");
+    const color = /url\(|gradient/u.test(value) ? "picture" : colorOf(/#[0-9a-f]+|rgba?\([^)]*\)|\b(?:white|black)\b/u.exec(value)?.[0] ?? /^[a-z]+/u.exec(value)?.[0] ?? "transparent");
     if (!/^(?:transparent|none|inherit|initial|unset)$/u.test(color)) own.background = color;
   };
-  paint((attributes.get("bgcolor") ?? "").toLowerCase());
-  if (name === "font" && attributes.get("color")) own.color = colorOf(attributes.get("color")!);
-  let height = "", overflow = "";
+  paint(legacyColor(attributes.get("bgcolor")));
+  if (name === "font" && attributes.get("color")) own.color = colorOf(legacyColor(attributes.get("color")));
+  const flat: Record<string, boolean> = {};
+  let overflow = "";
   for (const declaration of (attributes.get("style") ?? "").toLowerCase().split(";")) {
     const colon = declaration.indexOf(":");
     const property = declaration.slice(0, Math.max(colon, 0)).trim();
     const value = declaration.slice(colon + 1).replace(/!\s*important/u, "").trim();
-    if (!property || !value) continue;
+    if (!property || !value || value === "inherit" || value === "unset") continue;
     const zero = Number.parseFloat(value) === 0;
     if (property === "display" && value === "none" || property === "opacity" && zero) own.gone = true;
     else if (property === "visibility") own.unseen = value === "hidden" || value === "collapse";
     // Mail builders set 0 on a cell and a real size on the words in it; a relative size of nothing is still nothing.
     else if (property === "font-size") own.tiny = zero || parent.tiny && /(?:[^r]em|%)$/u.test(value);
-    else if (property === "max-height" || property === "height") height = value;
+    else if (property === "max-height" || property === "height") flat[property] = zero;
     else if (property === "overflow") overflow = value;
-    else if (property === "color") own.color = value === "inherit" ? parent.color : colorOf(value);
+    else if (property === "color") own.color = colorOf(value);
     else if (property === "background" || property === "background-color") paint(value);
   }
-  if (overflow === "hidden" && Number.parseFloat(height) === 0) own.gone = true;
+  if (overflow === "hidden" && (flat.height || flat["max-height"])) own.gone = true;
   return own;
 }
 
@@ -136,20 +134,23 @@ export function htmlToSafeText(html: string): { text: string; hidden: number } {
   const stack: Open[] = [];
   const open = new Map<string, number>();
   const linked = new Set<string>();
-  let out = "", hidden = 0;
+  // Pieces, not one growing string: reading back a link's words would copy all of it each time.
+  const out: string[] = [];
+  let hidden = 0, pictures = 0;
   const now = (): Look => stack.at(-1)?.look ?? { gone: false, tiny: false, unseen: false, color: "#000000", background: "#ffffff" };
-  const say = (source: string) => {
+  const say = (source: string, look = now()) => {
     const text = decodeHtmlEntities(source.replace(/\s+/gu, " "));
-    if (seen(now())) out += text;
+    if (seen(look)) out.push(text);
     else hidden += sanitizePlainText(text).length;
   };
   const pop = () => {
-    const { name, look, href, from } = stack.pop()!;
+    const { name, look, href, from, pictures: before } = stack.pop()!;
     open.set(name, open.get(name)! - 1);
     if (!href) return;
-    const text = out.slice(from);
-    // A picture without words links too, once: the same address usually stands beside words as well.
-    if (text.trim() ? !text.includes(href) : !linked.has(href) && seen(look)) out += ` <${href}>`;
+    const words = out.slice(from).join("").split(/\s+/u).filter(Boolean);
+    // Words that are the address itself need no other. A picture without words links too, unless that address already stands.
+    if (words.length ? words.some(word => [word, word + "/", "mailto:" + word].includes(href)) : linked.has(href) || pictures === before && !seen(look)) return;
+    out.push(` <${href}>`);
     linked.add(href);
   };
   for (let at = 0; at < html.length;) {
@@ -181,11 +182,12 @@ export function htmlToSafeText(html: string): { text: string; hidden: number } {
         while (stack.at(-1)!.name !== name) pop();
         pop();
       }
-      if (blocks.has(name)) out += "\n";
+      if (blocks.has(name)) out.push("\n");
       continue;
     }
+    if (name === "svg" && tag.endsWith("/>")) continue;
     if (unread.has(name)) {
-      const closing = new RegExp(`</${name}`, "giu");
+      const closing = new RegExp(`</${name}(?=[\\s/>])`, "giu");
       closing.lastIndex = at;
       const found = closing.exec(html);
       if (!found) break;
@@ -196,20 +198,25 @@ export function htmlToSafeText(html: string): { text: string; hidden: number } {
       const left = stack.findLastIndex(item => containers.has(item.name) || closes[name]!.includes(item.name));
       if (left >= 0 && !containers.has(stack[left]!.name)) while (stack.length > left) pop();
     }
-    if (name === "br" || blocks.has(name)) out += "\n";
-    else if (name === "td" || name === "th") out += " ";
+    if (name === "br" || blocks.has(name)) out.push("\n");
+    else if (name === "td" || name === "th") out.push(" ");
     const attributes = attributesOf(tag);
-    if (name === "img") say(attributes.get("alt") ?? "");
+    if (name === "img") {
+      // Neither the size nor the color of the words around it hides a picture.
+      const look = { ...lookOf(name, attributes, now()), tiny: false, color: "picture" };
+      if (seen(look)) pictures++;
+      say(attributes.get("alt") ?? "", look);
+    }
     if (empty.has(name) || name.includes(":") && tag.endsWith("/>")) continue;
     // No real mail nests this deep; in one that does, each tag could cost a search through all the others.
     if (stack.length >= 512) { hidden += html.length - at; break; }
     const url = name === "a" ? attributes.get("href") ?? "" : "";
     const href = /^(?:https?|mailto):/iu.test(url) && URL.canParse(url) ? new URL(url).href : undefined;
-    stack.push({ name, look: lookOf(name, attributes, now()), href, from: out.length });
+    stack.push({ name, look: lookOf(name, attributes, now()), href, from: out.length, pictures });
     open.set(name, (open.get(name) ?? 0) + 1);
   }
   while (stack.length) pop();
-  return { text: sanitizePlainText(out.replace(/[ \t]+/gu, " ").replace(/ ?\n ?/gu, "\n")), hidden };
+  return { text: sanitizePlainText(out.join("").replace(/[ \t]+/gu, " ").replace(/ ?\n ?/gu, "\n")), hidden };
 }
 
 export function sanitizePlainText(text: string): string {
@@ -229,7 +236,8 @@ export function wrapUntrustedEmail(
 ): { body: string; truncated: boolean; totalChars: number } {
   const clean = sanitizePlainText(body);
   const truncated = clean.length > maxChars;
-  const slice = truncated ? clean.slice(0, maxChars) + "\n...[truncated]" : clean;
+  // Cut between words: half a link looks like a whole one.
+  const slice = truncated ? clean.slice(0, maxChars).replace(/\S{1,4000}$/u, "") + `\n...[truncated: ${clean.length} characters in all, --max-chars ${clean.length} reads them]` : clean;
   // Prevent untrusted content from closing our delimiter tag.
   const escaped = slice.replace(/<\/?untrusted_email\b[^>]*>/giu, "[escaped-tag]");
   const wrapped = [
