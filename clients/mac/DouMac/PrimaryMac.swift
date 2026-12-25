@@ -55,6 +55,12 @@ final class PrimaryMac {
     static var managesModelKey: Bool { !files.fileExists(atPath: remote.path) && (try? installation().settings) != nil }
     private var checkedLogin = false
     private(set) var loginNotice: String?
+    /// Whether a host is running and watched from here until it ends.
+    private var watching = false
+    private var tried = ContinuousClock.now
+    private var pause = Duration.seconds(1)
+    /// Told why a host that ended could not be started again.
+    var failed: ((Error) -> Void)?
 
     private static func message(_ text: String, code: Int = 1) -> NSError {
         NSError(domain: "Dou.PrimaryMac", code: code, userInfo: [NSLocalizedDescriptionKey: text])
@@ -314,7 +320,11 @@ final class PrimaryMac {
         }, restartNotification: restartNotification(for: install.state))
     }
 
+    /// Runs this Mac's Dou for as long as the app is open: a host that ends, however it ends, is started again. So whoever
+    /// means to stop it quits the app first.
     func start() throws {
+        guard !watching else { return }
+        tried = .now
         let install = try Self.installation()
         _ = try Self.notesFolder()
         if !Self.isolated && !checkedLogin {
@@ -328,10 +338,22 @@ final class PrimaryMac {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/DouHost")
         guard [node, helper].allSatisfy({ Self.files.isExecutableFile(atPath: $0.path) }),
               Self.files.isReadableFile(atPath: script.path) else { throw Self.message("这份 Dou.app 缺少运行文件，请重新安装。") }
-        // If the previous host already owns this workspace, leave its live work alone.
+        // If the previous host already owns this workspace, leave its live work alone and wait for its lock.
         // The helper takes this same lock again before spawning Node, closing the race between starters.
         do { close(try Self.hostLock(in: install.state)) }
-        catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) { return }
+        catch let error as NSError where error.domain == "Dou.PrimaryMac" && error.code == Int(EWOULDBLOCK) {
+            watching = true
+            let path = install.state.appending(path: "host.lock").path
+            Thread.detachNewThread {
+                let lock = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+                if lock >= 0 {
+                    while flock(lock, LOCK_EX) != 0, errno == EINTR {}
+                    close(lock)
+                }
+                Task { @MainActor in self.hostEnded() }
+            }
+            return
+        }
 
         var env = Self.launchEnvironment
         // DOU_STATE_DIR also moves the plugin settings, so it is set only for a state outside the default folder.
@@ -355,6 +377,22 @@ final class PrimaryMac {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = output
+        process.terminationHandler = { _ in Task { @MainActor in self.hostEnded() } }
         try process.run()
+        watching = true
+    }
+
+    private func hostEnded() {
+        watching = false
+        // One that keeps ending soon after it starts is tried less and less often, down to once a minute.
+        pause = tried.duration(to: .now) > .seconds(60) ? .seconds(1) : min(pause * 2, .seconds(60))
+        Task {
+            try? await Task.sleep(for: pause)
+            do { try start() } catch {
+                failed?(error)
+                // Missing notes wait for the owner to pick them again.
+                if !(error is NotesMissing) { hostEnded() }
+            }
+        }
     }
 }
