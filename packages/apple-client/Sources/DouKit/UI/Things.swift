@@ -26,7 +26,7 @@ public struct ThingsView: View {
             let things = Schedule.Things(conversation.schedule?.jobs ?? [])
             ScrollView {
                 if wide {
-                    HStack(alignment: .top, spacing: min(120, size.width - 1080 + 40)) {
+                    HStack(alignment: .top, spacing: min(120, max(48, size.width - 1040))) {
                         next(things).frame(maxWidth: 540)
                         if !things.watched.isEmpty { WatchedList(jobs: things.watched).frame(maxWidth: 540) }
                     }

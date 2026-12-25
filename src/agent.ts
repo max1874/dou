@@ -586,7 +586,7 @@ export class Agent {
   }
 
   recordNotice({ key, at, text, entrance, topic }: State["notices"][number], prompt?: string, quiet = false) {
-    this.#supersede();
+    if (!quiet) this.#supersede();
     if (prompt) this.#history({ at, prompt, reply: text, notice: key, ...entrance !== null && { entrance: entrance ?? "schedule" }, ...topic ? { topic } : {}, ...quiet && { quiet } });
   }
 

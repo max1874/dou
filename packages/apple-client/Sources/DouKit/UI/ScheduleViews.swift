@@ -127,7 +127,8 @@ public struct JobDetail: View {
         // A reminder says the same words every time, unless they count something: 「还有 {剩余天数} 天」.
         let said = job.sends && !job.watches && !job.text.contains("{") ? "" : run.said
         // One that found nothing to tell Max still says how things stood, kept for the latest run alone.
-        let words = said.isEmpty && !job.sends && run.result == nil && run.at == job.runs.last?.at ? job.found?.text ?? "" : said
+        let found = job.found.flatMap { $0.at >= run.at && run.at == job.runs.last?.at ? $0.text : nil }
+        let words = said.isEmpty && !job.sends && run.result == nil ? found ?? "" : said
         let isOpen = opened == run.at
         return Button { withMotion(.expand) { opened = isOpen ? nil : run.at } } label: {
             Line(alignment: .firstTextBaseline) {

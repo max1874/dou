@@ -5,7 +5,7 @@ export const scheduleNote = "定时任务.md";
 // A 做 job with nothing to report answers NO_ALERT, perhaps with a note on the same line ("NO_ALERT（仍是 1.3.1）"), and nothing
 // is sent (the note says so). What it writes on the lines after is meant for Max and goes without the token: on 2026-12-05
 // (#232) "NO_ALERT\n\n顺带一句：原来那个抓取脚本取不到数了…" was silenced whole.
-const silent = /^(`?)NO_ALERT\1(?!\w)[^\n]*/u;
+const silent = /^`?NO_ALERT(?!\w)[^\n]*/u;
 export const isSilentReply = (text: string) => silent.test(text.trim()) && !text.trim().includes("\n");
 export function scheduledReply(text: string) {
   const rest = text.trim().replace(silent, "").trim();
@@ -88,7 +88,7 @@ const fill = (job: Job, text: string, time?: number) =>
 const leadingEmoji = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic})\s*/v;
 
 // The job in a few words, as it reads at `time`: its name, or the first line of its text.
-export const jobTitle = (job: Job, time?: number) =>
+export const jobTitle = (job: Job, time = next(job, Date.now()) ?? latest(job, -Infinity, Date.now())) =>
   fill(job, job.name ?? job.text.replace(leadingEmoji, "").split("\n")[0]!, time);
 
 // The name as the note has it, emoji included.
@@ -319,8 +319,9 @@ export function parseSchedule(text: string) {
       continue;
     }
     const [, paused, rawWhen, action, label = "", body] = item;
-    const emoji = leadingEmoji.exec(label)?.[0] ?? "", name = label.slice(emoji.length);
-    const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), ...(emoji ? { emoji: emoji.trim() } : {}), text: body!, paused: Boolean(paused) };
+    // A name of an emoji alone is still a name.
+    const rest = label.replace(leadingEmoji, ""), name = rest || label, emoji = rest && label.slice(0, -rest.length).trim();
+    const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), ...(emoji ? { emoji } : {}), text: body!, paused: Boolean(paused) };
     if (action === "看") {
       const parsed = interval(rawWhen!.replace(/\s+/gu, ""));
       const problem = typeof parsed === "string" ? parsed : !name ? "的「看」缺少「短名字」"
@@ -377,16 +378,24 @@ export function next(job: Job, after: number) {
 
 export const sameDay = (time: number | undefined, now: number) => time !== undefined && midnightOf(time) === midnightOf(now);
 
-// The time Max ticked off, and when he did.
+// A time Max ticked off, and when he did.
 export type Done = { due: number; at: number };
 
 // The time of a job that stands on the list of what comes next: today's, over or not, else the one after it. One he ticked
 // stays, ticked, for the rest of that day; then the next takes its place, and a job about one thing has none.
-export function standing(job: Job, done: Done | undefined, now: number) {
-  if (done && sameDay(done.at, now)) return { due: done.due, done: true };
-  if (done && job.once) return;
-  const due = next(job, Math.max(midnightOf(now) - 1, done?.due ?? 0));
+export function standing(job: Job, done: readonly Done[], now: number) {
+  const today = done.findLast(({ at }) => sameDay(at, now));
+  if (today) return { due: today.due, done: true };
+  const due = undone(job, done, midnightOf(now) - 1);
   return due === undefined ? undefined : { due, done: false };
+}
+
+// The next time after `after` that Max has not ticked off.
+export function undone(job: Job, done: readonly Done[], after: number) {
+  if (job.once && done.length) return;
+  let due = next(job, after);
+  while (due !== undefined && done.some(done => done.due === due)) due = next(job, due);
+  return due;
 }
 
 // A time as Max reads it: "12 月 5 日 周六 08:00", with the year when it is not this year.

@@ -5,7 +5,7 @@ import { chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat
 import type { BigIntStats } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./harness.ts";
-import { jobLabel, jobTitle, next, parseSchedule, scheduleNote, when } from "./schedule.ts";
+import { jobLabel, jobTitle, next, parseSchedule, scheduleNote, undone, when } from "./schedule.ts";
 import type { Done, Job } from "./schedule.ts";
 
 // What every task carries: who the user is and what is still open, and what goes where (Max, 2026-12-23). AGENTS.md is for
@@ -60,9 +60,9 @@ function parts(path: string) {
   return path.split("/");
 }
 
-function nextRun(job: Job, now: number) {
+function nextRun(job: Job, now: number, done: readonly Done[] = []) {
   if (job.paused) return "paused";
-  const time = next(job, now);
+  const time = undone(job, done, now);
   return time ? when(time, now) : "no further run";
 }
 
@@ -71,7 +71,7 @@ function nextRun(job: Job, now: number) {
 // event instead of emitting separate add + delete lines.
 function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
   const label = (job: Job) => job.name ?? job.text;
-  const describe = (job: Job) => `${job.when} · ${job.name ? jobTitle(job, next(job, Date.now())) : job.text}`;
+  const describe = (job: Job) => `${job.when} · ${job.name ? jobTitle(job) : job.text}`;
   const old = new Map(before.map(job => [job.key, job]));
   const now = new Map(after.map(job => [job.key, job]));
   const added = after.filter(job => !old.has(job.key));
@@ -476,22 +476,22 @@ export class Workspace {
   }
 
   // Validated schedule summary with next run times and what Max ticked off, served to every harness via `dou-tool schedule`.
-  async scheduleSummary(records: Record<string, { done?: Done }>) {
+  async scheduleSummary(records: Record<string, { done?: Done[] }>) {
     const parsed = await this.schedule();
     const now = Date.now();
     return {
       valid: parsed.errors.length === 0,
       errors: parsed.errors,
       jobs: parsed.jobs.map(job => {
-        const done = records[job.key]?.done;
+        const done = records[job.key]?.done ?? [];
         return {
           when: job.when,
           action: job.action,
           ...(jobLabel(job) ? { name: jobLabel(job) } : {}),
           text: job.text,
           paused: job.paused,
-          next: done && job.once ? "done" : nextRun(job, Math.max(now, done?.due ?? 0)),
-          ...(done ? { ticked: when(done.due, now) } : {}),
+          next: job.once && done.length ? "done" : nextRun(job, now, done),
+          ...(done.length ? { ticked: done.map(({ due }) => when(due, now)).join("、") } : {}),
         };
       }),
     };
