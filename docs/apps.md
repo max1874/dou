@@ -6,8 +6,8 @@ Status (2026-12-15): the macOS app runs on the Mac mini (primary) and Max's MacB
 
 Windows onto Max's one Dou, which runs on the Mac mini, his cloud (`AGENTS.md`, "Where Dou runs"). They own nothing: the conversation, tasks, schedule and notes stay in the service. The Apple apps are native Swift and share the `DouKit` package (`packages/apple-client`); the Android app is native Kotlin. All show the one conversation whichever entrance a message came from: the app, Feishu, or a scheduled job.
 
-- **macOS app** (`clients/mac`): as built, the primary runs its embedded service and the paired secondary opens that same conversation; under Max's 2026-12-04 decision no Mac will run the Core, which is not built yet. Both have a rail, the conversation and an inspector for a job or a note. The primary keeps a menu-bar item when its window closes.
-- **iPhone app** (`clients/ios`): the same conversation in a phone layout; scheduled jobs as a list, each job and each note as a sheet.
+- **macOS app** (`clients/mac`): as built, the primary runs its embedded service and the paired secondary opens that same conversation; under Max's 2026-12-04 decision no Mac will run the Core, which is not built yet. Both have a rail (Dou's face, the conversation, the schedule, search), the page it names, and one panel at the right for whatever is opened from it: a job, a note, a background task's thread, or Dou's own page (his background tasks, the services he is connected to, pairing, text size). A window too narrow for both shows the panel over the page. The primary keeps a menu-bar item when its window closes.
+- **iPhone app** (`clients/ios`): the same conversation in a phone layout; Dou's face, the schedule and search stand at the top of the conversation, and everything opens as a page pushed on it.
 - **Android app** (`clients/android`, paused since 2026-12-10): Kotlin and Jetpack Compose, the iPhone app's screens as of that day; checked on Max's own phone over wireless adb (no emulator on Max's machines).
 - Development and acceptance happen on Max's Mac against a throwaway service (test notes, stand-in or live model); the Mac mini is production (Max, 2026-11-19: "macmini 你当作最后的 prod 环境就好了").
 
@@ -47,9 +47,9 @@ An **item** is one entry of the conversation, with these fields always present: 
 
 ## Look
 
-The colours, sizes and durations that are Dou's own live in `design/tokens.json`, and its icons in `design/icons`; `node scripts/tokens.ts` writes them out for Swift and Kotlin (icons for Swift so far). The Mac and the iPhone share their views in `DouKit/UI`; Android has the same design in Compose.
+The colours, sizes and durations that are Dou's own live in `design/tokens.json`, and its icons in `design/icons`; `node scripts/tokens.ts` writes them out for Swift. The Mac and the iPhone share their views in `DouKit/UI`; the paused Android app keeps the look it had.
 
-Looking at a change (`AGENTS.md`, "UI"): on the Mac, a Debug build with `DOU_CAPTURE=1` against `node scripts/dev-service.ts <port> <dir>` (`Capture.swift` lists the switches); on the iPhone, the `Dou` simulator with `DOU_ADDRESS`, `DOU_TOKEN` and `DOU_SHOW` (`MainView.swift`). A primary Mac's pages come from a made-up `DOU_CONFIG_DIR` and `DOU_STATE_DIR` (recovery) or `DOU_CAPTURE_AS=primary|secondary` (Settings); the simulator shows the scanner with black for the camera (`DOU_SHOW=scan`).
+Looking at a change (`AGENTS.md`, "UI"): on the Mac, a Debug build with `DOU_CAPTURE=1` against `node scripts/dev-service.ts <port> <dir>` (`Capture.swift` lists the switches); on the iPhone, the `Dou` simulator with `DOU_ADDRESS`, `DOU_TOKEN` and `DOU_SHOW` (`MainView.swift`). A primary Mac's pages come from a made-up `DOU_CONFIG_DIR` and `DOU_STATE_DIR` (recovery) or `DOU_CAPTURE_AS=primary|secondary` (Dou's page and Gmail); the simulator shows the scanner with black for the camera (`DOU_SHOW=scan`).
 
 ## Away from home
 

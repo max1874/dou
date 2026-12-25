@@ -150,6 +150,8 @@ public struct JobDetail: View {
                         .padding(.top, 24)
                 }
                 if let error { Trouble(error).padding(.top, 20) }
+                // What Dou's schedule keeps says when it ran, before he is asked what it said, or when he cannot be.
+                let runs = runs.isEmpty ? job.runs.reversed().map { JobRun(at: $0.at, due: $0.due, test: $0.test, result: $0.result, said: "") } : runs
                 if !runs.isEmpty {
                     VStack(spacing: 0) { ForEach(runs.prefix(5), id: \.at) { row($0, of: job) } }.padding(.top, 30)
                 }
@@ -182,8 +184,8 @@ public struct JobDetail: View {
         }
         .onChange(of: job.paused) { paused = nil }
         // Read again when it runs: the schedule says so, and what it said follows once Dou has said it.
-        .task(id: [job.runs.last?.at.description, conversation.connection == .online ? "" : nil]) { await load(job) }
-        .onChange(of: conversation.items.last { !$0.isActive }?.id) { Task { await load(job) } }
+        .task(id: [job.runs.last?.at.description, job.runs.last?.result, conversation.connection == .online ? "" : nil]) { await load(job) }
+        .onChange(of: conversation.items.filter { $0.entrance == .schedule && !$0.isActive }.map { $0.endedAt ?? $0.at }.max()) { Task { await load(job) } }
         .motion(.presence, value: runs)
     }
 
@@ -199,7 +201,8 @@ public struct JobDetail: View {
 
     /// When it ran and what it said, one line of it until it is pressed.
     private func row(_ run: JobRun, of job: Schedule.Job) -> some View {
-        let words = job.sends && !job.watches ? "" : run.said
+        // A reminder says the same words every time, unless they count something: 「还有 {剩余天数} 天」.
+        let words = job.sends && !job.watches && !job.text.contains("{") ? "" : run.said
         let isOpen = opened == run.at
         return Button { withMotion(.expand) { opened = isOpen ? nil : run.at } } label: {
             Line(alignment: .firstTextBaseline) {
@@ -221,9 +224,8 @@ public struct JobDetail: View {
 
     private func load(_ job: Schedule.Job) async {
         guard let client = conversation.client else { return }
-        // A Dou from before it kept what a run said still knows when it ran.
-        runs = (try? await client.runs(of: job.key))
-            ?? job.runs.reversed().map { JobRun(at: $0.at, due: $0.due, test: $0.test, result: $0.result, said: "") }
+        // A Dou from before it kept what a run said does not answer.
+        if let said = try? await client.runs(of: job.key), !Task.isCancelled { runs = said }
     }
 
     private func menu(_ job: Schedule.Job) -> some View {

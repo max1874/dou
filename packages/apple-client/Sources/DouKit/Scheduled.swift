@@ -6,7 +6,8 @@ public struct Scheduled: Sendable {
     public let name: String
     /// The job it came from, while the job is still there.
     public let job: Schedule.Job.ID?
-    /// The job's own name, and how late it went out or that Max ran it: a reminder without either needs no label over it.
+    /// The job's own name or what it asks, and how late it went out or that Max ran it: a reminder without either needs no
+    /// label over it.
     public let caption: String?
     /// What was said, without the "（晚了 13 小时）" Feishu needs at its end.
     public let text: String
@@ -31,14 +32,17 @@ public struct Scheduled: Sendable {
         }
         let said = item.kind == .notice ? text : item.scheduleInstruction
         // A job's text up to its first placeholder ({剩余天数}) is what every message it sends starts with.
-        let job = jobs.first { job in
+        // Of two that both start it, the longer is the one.
+        let job = jobs.filter { job in
             let fixed = job.text.prefix { $0 != "{" }
             return !fixed.isEmpty && said.hasPrefix(fixed) && (when == nil || job.when == when)
-        }
+        }.max { $0.text.prefix { $0 != "{" }.count < $1.text.prefix { $0 != "{" }.count }
         name = job?.name ?? (item.kind == .notice ? "定时提醒" : "定时任务")
         self.job = job?.id
         let extra = item.isScheduledTest ? "手动运行" : late
-        caption = job?.name != nil || extra != nil ? [name, extra].compactMap { $0 }.joined(separator: " · ") : nil
+        // An answer to a job without a name, or one that is over and gone, says what was asked.
+        let label = job?.name ?? (item.kind == .task ? said : extra == nil ? nil : name)
+        caption = label.map { [$0, extra].compactMap { $0 }.joined(separator: " · ") }
         self.text = text
     }
 }

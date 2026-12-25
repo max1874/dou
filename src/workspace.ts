@@ -444,7 +444,7 @@ export class Workspace {
   // The notes that hold every word, for an app's search: those named for them first, then those that say them most, each at the
   // first line that does. The index and the agents' instructions mention everything and are about nothing.
   async search(query: string, limit = 8) {
-    const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+    const words = [...new Set(query.toLowerCase().split(/\s+/u).filter(Boolean))].slice(0, 8);
     if (!words.length) return [];
     const found: { path: string; line?: number; named: boolean; count: number }[] = [];
     for await (const path of this.#walkNotes()) {

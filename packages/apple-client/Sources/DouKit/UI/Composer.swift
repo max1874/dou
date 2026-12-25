@@ -167,7 +167,9 @@ public struct Composer: View {
                 .allowsHitTesting(false)
             }
             .contentShape(.circle)
+            .accessibilityElement()
             .accessibilityLabel(voice.recording ? "发送" : "说话")
+            .accessibilityAddTraits(.isButton)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged {

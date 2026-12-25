@@ -352,8 +352,10 @@ public struct ConversationList<Composer: View>: View {
         switch row {
         case .item(let item): if item.isExchange { ItemView(item: item).prompt } else { ItemView(item: item) }
         case .answer(let item): Answer(item: item)
-        // Under its own card or its last line, a task's words need not be quoted again.
-        case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
+        // Under its own card or its last line, a task's words need not be quoted again, unless Max answered in its thread, which
+        // only that line leads back to.
+        case .later(let item, let entry):
+            Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task || (entry == nil && item.answeredInThread))
         case .line(let line): Failure(line: line) { dismiss(line) }
         case .outgoing(let message): OutgoingView(message: message)
         }

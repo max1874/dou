@@ -9,6 +9,7 @@ import VisionKit
 final class Pairing {
     var scanning = false
     private(set) var checking = false
+    private var attempt: Task<Void, Never>?
     var error: String?
     let scans = DataScannerViewController.isSupported
     /// Takes the account once Dou has answered with it.
@@ -21,21 +22,31 @@ final class Pairing {
             error = scanned ? "这不是 Dou 的配对码" : "剪贴板里不是 Dou 的配对链接"
             return
         }
-        Task { await check(account) }
+        check(account)
     }
 
     /// Saves the account only once the service answers with it, so a typo is caught here rather than in the conversation.
-    func check(_ account: Account) async {
+    /// The last one asked for is the one that counts, however late an earlier one answers.
+    func check(_ account: Account) {
+        attempt?.cancel()
         checking = true
-        defer { checking = false }
-        do {
-            try await DouClient.verify(account)
-            try account.save()
-            error = nil
-            connected(account)
-        } catch {
-            self.error = error.localizedDescription
+        attempt = Task {
+            var failure: String?
+            do { try await DouClient.verify(account) } catch { failure = error.localizedDescription }
+            guard !Task.isCancelled else { return }
+            checking = false
+            if failure == nil {
+                do { try account.save() } catch { failure = error.localizedDescription }
+            }
+            error = failure
+            if failure == nil { connected(account) }
         }
+    }
+
+    /// Whatever is still being asked no longer counts: Max disconnected.
+    func cancel() {
+        attempt?.cancel()
+        checking = false
     }
 }
 
@@ -109,7 +120,10 @@ struct PhonePage: View {
                 .buttonStyle(FootStyle())
                 .foregroundStyle(Tokens.danger)
                 .confirmationDialog("断开后要重新扫码才能连上", isPresented: $forgetting, titleVisibility: .visible) {
-                    Button("断开", role: .destructive, action: forget)
+                    Button("断开", role: .destructive) {
+                        pairing.cancel()
+                        forget()
+                    }
                 }
         }
         .motion(.presence, value: pairing.error)
@@ -191,7 +205,7 @@ struct AddressPage: View {
             pairing.error = "地址要像 http://10.0.0.2:8686 这样"
             return
         }
-        Task { await pairing.check(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines))) }
+        pairing.check(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 }
 

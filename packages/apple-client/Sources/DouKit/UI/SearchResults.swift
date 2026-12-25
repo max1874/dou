@@ -144,16 +144,17 @@ private struct SearchResults: View {
         let query = query
         guard !query.isEmpty else { return }
         do {
-            async let history = conversation.fetchHistory(before: more ? items.map(\.at).min() : nil, query: query, limit: 30)
             // A Dou from before it searched notes has none to show.
             async let found = more ? notes : (try? conversation.client?.notes(matching: query)) ?? []
-            let (page, matching) = try await (history, found)
+            let page = try await conversation.fetchHistory(before: more ? items.map(\.at).min() : nil, query: query, limit: 30)
             guard query == self.query, !Task.isCancelled else { return }
             let known = Set(more ? items.map(\.id) : [])
             items = ((more ? items : []) + page.items.filter { !known.contains($0.id) }).sorted { $0.at > $1.at }
-            notes = matching
             hasMore = page.hasMore && !page.items.isEmpty
             error = nil
+            let matching = await found
+            guard query == self.query, !Task.isCancelled else { return }
+            notes = matching
         } catch {
             guard query == self.query, !Task.isCancelled else { return }
             hasMore = false

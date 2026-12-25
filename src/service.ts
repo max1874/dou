@@ -761,7 +761,8 @@ export async function serve(location: Location) {
         if (left.length < store.value.unread.length) setUnread(left);
         return { ok: true };
       },
-      // A run is found among what was said by what it was sent under: a message by its key, a task by its words and time.
+      // A run is found among what was said by what it was sent under: a message by its key, a task by its words, and of those
+      // that say the same, as two runs by hand in a minute do, the one sent when it ran.
       runs: async key => {
         const job = (await workspace.schedule()).jobs.find(job => job.key === key);
         if (!job) return { runs: [] };
@@ -771,7 +772,8 @@ export async function serve(location: Location) {
           const notice = "o-" + digest(job.action === "看" ? job.key + at : job.key + due + (test ? "test" : ""));
           const said = job.action === "做"
             ? [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...archived.map(archivedItem)]
-              .find(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
+              .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
+              .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]
             : [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
           return { at, due, test, result, said: said?.text ?? "" };
         }).reverse() };

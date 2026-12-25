@@ -160,6 +160,9 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
 
     /// The task Dou is working on in the conversation now; the composer can stop it or send it to the background.
     public var isInConversation: Bool { status == .running && !background }
+    /// Whether Max said something in its thread, which the conversation does not repeat.
+    var answeredInThread: Bool { thread.contains { $0.from == .max } }
+
     public var isActive: Bool { status == .running || status == .queued }
 
     /// Whether Max ran this scheduled task by hand; before 2026-12-04 such a run was called 试跑.
