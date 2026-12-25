@@ -387,8 +387,7 @@ extension View {
 }
 
 public extension View {
-    /// What scrolls fades into the page under the bar. The system's own effect blurs a dark bubble there into a grey cloud on
-    /// the iPhone, and on the Mac becomes a bar with a line under it once the window is resized.
+    /// What scrolls fades into the page under the bar, where the system's own effect blurs a dark bubble into a grey cloud.
     func fadesUnderBar() -> some View { modifier(FadesUnderBar()) }
 }
 

@@ -46,6 +46,8 @@ struct MainView: View {
         .frame(minWidth: 620, minHeight: 460)
         .motion(.panel, value: model.showsPanel)
         .toolbar(removing: .title)
+        // In a wide window (1,626 pt, not 1,560) the system draws a blurred bar with a line under it.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar {
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
