@@ -907,15 +907,6 @@ export async function serve(location: Location) {
     for (const task of agent.list()) if (ended(task) && !task.delivered && entrance(task) !== "feishu") deliver(task);
     await openFeishu();
     void check();
-    // Before 2026-12-25 what a job of Dou's found was only in what it said.
-    for (const job of (await workspace.schedule().catch(() => ({ jobs: [] }))).jobs) {
-      const record = store.value.schedule[job.key];
-      if (job.action === "发" || !record || record.found) continue;
-      const last = record.told ? { at: record.runs?.findLast(run => run.result === "told")?.at ?? record.fired ?? record.checked, said: record.told }
-        : runsOf(job)[0];
-      if (last?.said.trim()) record.found = { at: last.at, text: clip(gist(last.said)) };
-    }
-    store.save();
     await stopped;
   } finally {
     shutdown();
