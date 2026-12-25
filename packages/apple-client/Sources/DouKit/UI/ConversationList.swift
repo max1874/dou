@@ -79,11 +79,14 @@ public struct ConversationList<Composer: View>: View {
     }
 
     private enum Row: Identifiable {
-        case item(Item), later(Item, ThreadEntry?), line(LocalLine), outgoing(Outgoing)
+        /// `answer` stands under the `item` that asked, a row of its own: the iPhone's list gives a whole row one menu, so
+        /// a long press on what Dou said answered Max's own words.
+        case item(Item), answer(Item), later(Item, ThreadEntry?), line(LocalLine), outgoing(Outgoing)
 
         var id: String {
             switch self {
             case .item(let item): item.id
+            case .answer(let item): item.id + "-answer"
             case .later(let item, let entry): item.id + "-" + (entry.map { String($0.at.timeIntervalSince1970) } ?? "end")
             case .line(let line): line.id.uuidString
             case .outgoing(let message): message.id.uuidString
@@ -91,7 +94,7 @@ public struct ConversationList<Composer: View>: View {
         }
         var at: Date {
             switch self {
-            case .item(let item): item.at
+            case .item(let item), .answer(let item): item.at
             case .later(let item, let entry): entry?.at ?? item.ended ?? item.at
             case .line(let line): line.at
             case .outgoing(let message): message.at
@@ -99,13 +102,13 @@ public struct ConversationList<Composer: View>: View {
         }
         var task: Int? {
             switch self {
-            case .item(let item), .later(let item, _): item.task
+            case .item(let item), .answer(let item), .later(let item, _): item.task
             case .line, .outgoing: nil
             }
         }
         var entrance: Item.Entrance {
             switch self {
-            case .item(let item), .later(let item, _): item.entrance
+            case .item(let item), .answer(let item), .later(let item, _): item.entrance
             case .line, .outgoing: .app
             }
         }
@@ -126,6 +129,7 @@ public struct ConversationList<Composer: View>: View {
                 lines.removeFirst()
             }
             rows.append(row)
+            if case .item(let item) = row, item.isExchange, !item.threaded { rows.append(.answer(item)) }
         }
         // Still on its way, so after everything Dou has: nothing he says can answer it yet.
         return rows + lines.map(Row.line) + conversation.outgoing.map(Row.outgoing)
@@ -346,7 +350,8 @@ public struct ConversationList<Composer: View>: View {
 
     @ViewBuilder private func rowContent(_ row: Row, index: Int, in rows: [Row]) -> some View {
         switch row {
-        case .item(let item): ItemView(item: item)
+        case .item(let item): if item.isExchange { ItemView(item: item).prompt } else { ItemView(item: item) }
+        case .answer(let item): Answer(item: item)
         // Under its own card or its last line, a task's words need not be quoted again.
         case .later(let item, let entry): Later(item: item, entry: entry, quoted: index == 0 || rows[index - 1].task != item.task)
         case .line(let line): Failure(line: line) { dismiss(line) }

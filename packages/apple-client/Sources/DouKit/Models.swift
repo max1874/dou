@@ -115,6 +115,9 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
         thread = try c.decodeIfPresent([ThreadEntry].self, forKey: .thread) ?? []
     }
 
+    /// Something Max said and Dou answers, rather than something Dou says by himself.
+    var isExchange: Bool { kind == .task && entrance != .schedule }
+
     /// Gone to the background: from here on it is a thread, and what it says comes later in the conversation.
     public var threaded: Bool { background && task != nil }
 

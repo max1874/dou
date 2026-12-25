@@ -170,7 +170,7 @@ private struct FoundItem: View {
 
     var body: some View {
         let asked = holds(item.words), answered = holds(item.text)
-        if item.kind == .task, item.entrance != .schedule, asked != answered {
+        if item.isExchange, asked != answered {
             if asked { ItemView(item: item).prompt } else { Answer(item: item) }
         } else {
             ItemView(item: item)

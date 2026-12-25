@@ -38,7 +38,7 @@ private struct MessageMenu: ViewModifier {
         // the right-click alone: a drag still selects, ⌘C copies the selection, a link still opens.
         content.overlay { SecondaryClick(actions: actions) }
         #else
-        content.contextMenu {
+        content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: BubbleSize.radius, style: .continuous)).contextMenu {
             ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                 if action.separated && index > 0 { Divider() }
                 Button(action.title, role: action.destructive ? .destructive : nil, action: action.run)
