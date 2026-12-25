@@ -1,6 +1,6 @@
 import { fstatSync } from "node:fs";
-import { unlink } from "node:fs/promises";
-import { createServer } from "node:net";
+import { rename, unlink } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -177,26 +177,34 @@ export async function prepareWorkspace(folder: string, name?: string, email?: st
 // One Core serves a workspace: the one listening on `path`, over which nothing has talked since the terminal went (2026-12-08).
 // It is taken before anything else opens: opening the bridge replaces the running Core's socket, and every task there loses
 // `dou-tool`.
-async function claim(path: string) {
+async function claim(path: string): Promise<Server> {
   const server = createServer(socket => socket.destroy());
-  const listen = async () => {
+  try {
     server.listen(path);
     await once(server, "listening");
     return server;
-  };
-  try { return await listen(); } catch (error) {
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
   }
-  const running = await connect(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ECONNREFUSED") throw error;
+  const answers = (at: string) => connect(at).then(socket => Boolean(socket.destroy()), (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ECONNREFUSED" && error.code !== "ENOENT") throw error;
+    return false;
   });
-  if (running) {
-    running.destroy();
-    throw new Error("Dou 已在这个工作区运行。");
+  if (!await answers(path)) {
+    // Left by a Core that was killed. It is moved aside and asked again before it goes: another Core starting now may have
+    // cleared it already and be listening here.
+    const aside = `${path}.${process.pid}`;
+    const moved = await rename(path, aside).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    });
+    if (!moved || !await answers(aside)) {
+      if (moved) await unlink(aside);
+      return claim(path);
+    }
+    await rename(aside, path);
   }
-  // Left by a Core that was killed.
-  await unlink(path);
-  return listen();
+  throw new Error("Dou 已在这个工作区运行。");
 }
 
 export async function serve(location: Location) {
