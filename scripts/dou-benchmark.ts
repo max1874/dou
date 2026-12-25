@@ -6,7 +6,7 @@
 // Feishu, and commands that would act outside the notes refused (DOU_EXEC=readonly). Run it on the Mac that holds the real
 // state and notes.
 //
-// Usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <another checkout of this repo>]
+// Usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <another checkout of this repo>] [--notes <folder>]
 //
 // The set is the user's own messages and stays outside this repo (Max's: ~/.config/dou/benchmark/set.json on the primary Mac):
 //   { "notes": "<the notes repository, a folder of the home directory>", "memory": "<state>/memory", "env": "<file with DOU_API_KEY, DOU_BASE_URL, DOU_MODEL>",
@@ -19,10 +19,11 @@
 // the notes and what memory can recall. `was` is the length of the reply it really got, and `kind` on a message overrides its case's.
 // `cites` names the note its answer must quote, for a question whose answer is in the notes. `afterCommit` is what the notes repository does on
 // its own after a push (Max's regenerates its index), run on the copy after each commit.
+// `--notes` lays a folder of notes over each copy, for what Dou knows today and did not when the message was said (Howto/).
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -45,8 +46,8 @@ type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
   citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, runs: { type: "string" } } });
-if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <checkout>]");
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, runs: { type: "string" }, notes: { type: "string" } } });
+if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <checkout>] [--notes <folder>]");
 const runs = options.runs === undefined ? 1 : Number(options.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
 const set = JSON.parse(readFileSync(positionals[0], "utf8")) as Benchmark;
@@ -207,6 +208,11 @@ try {
     const commit = git("rev-list", "-1", `--before=${Math.floor(at / 1000)}`, tip);
     git("checkout", "--quiet", "--force", "--detach", commit);
     git("clean", "--quiet", "-fd");
+    if (options.notes) {
+      cpSync(options.notes, notes, { recursive: true });
+      git("add", "--all");
+      git("commit", "--quiet", "--allow-empty", "-m", "Notes laid over for the benchmark");
+    }
     seed(at, 1000);
     let service = await launch(at);
     // The lines this case has added to the notes so far, by file: a later answer drawn from the notes cites one of them.

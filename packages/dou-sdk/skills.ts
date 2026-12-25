@@ -92,17 +92,14 @@ export function discoverSkills(roots: readonly string[]): SkillMeta[] {
 }
 
 /**
- * Formats discovered skills as a prompt index; full instructions are loaded on demand via the `skill` tool. A description is
- * given whole: when to use the skill stands at its end, and cut to 84 characters `manage-music` no longer said it adds songs
- * (2026-12-23, #508).
+ * Names the discovered skills; what each is for, and its instructions, are loaded on demand via the `skill` tool. Their
+ * descriptions were half of what every message carried. What the user asks for again and again is found by its Howto note, whose
+ * description holds the user's words for it, not by a skill recognized from half a description (2026-12-23, #508).
  */
 export function formatSkillsPrompt(skills: readonly SkillMeta[]): string {
   if (!skills.length) return "";
-  const lines = skills.map(s => `- ${s.name}: ${s.description}`);
-  return [
-    "Available skills (call `skill` with the name to load full instructions when needed):",
-    ...lines,
-  ].join("\n");
+  return "Skills, by name. When one may fit what is asked, call `skill` with its name; it begins with what it is for: " +
+    skills.map(({ name }) => name).join(", ");
 }
 
 export const skillToolDefinition: Tool = tool(
