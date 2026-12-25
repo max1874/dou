@@ -141,7 +141,16 @@ final class Model {
     private func selectPrimary() {
         guard !isPrimary else { return }
         role = .primary
-        primary.failed = { [weak self] in self?.primaryFailed($0) }
+        primary.restarted = { [weak self] in self?.primaryRestarted($0) }
+    }
+
+    /// A conversation reconnects by itself. Without one, the first connection gave up before this host was there.
+    private func primaryRestarted(_ error: Error?) {
+        if let error { return primaryFailed(error) }
+        Task {
+            while starting { try? await Task.sleep(for: .seconds(1)) }
+            if account == nil { retryPrimary() }
+        }
     }
 
     func recoverNotes(_ folder: URL, authorName: String, authorEmail: String) async -> String? {

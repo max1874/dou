@@ -59,8 +59,9 @@ final class PrimaryMac {
     private var watching = false
     private var tried = ContinuousClock.now
     private var pause = Duration.seconds(1)
-    /// Told why a host that ended could not be started again.
-    var failed: ((Error) -> Void)?
+    private var retry: Task<Void, Never>?
+    /// Told that a host that ended was started again, or why it could not be.
+    var restarted: ((Error?) -> Void)?
 
     private static func message(_ text: String, code: Int = 1) -> NSError {
         NSError(domain: "Dou.PrimaryMac", code: code, userInfo: [NSLocalizedDescriptionKey: text])
@@ -324,6 +325,7 @@ final class PrimaryMac {
     /// means to stop it quits the app first.
     func start() throws {
         guard !watching else { return }
+        retry?.cancel()
         tried = .now
         let install = try Self.installation()
         _ = try Self.notesFolder()
@@ -386,10 +388,13 @@ final class PrimaryMac {
         watching = false
         // One that keeps ending soon after it starts is tried less and less often, down to once a minute.
         pause = tried.duration(to: .now) > .seconds(60) ? .seconds(1) : min(pause * 2, .seconds(60))
-        Task {
-            try? await Task.sleep(for: pause)
-            do { try start() } catch {
-                failed?(error)
+        retry = Task {
+            guard (try? await Task.sleep(for: pause)) != nil else { return }
+            do {
+                try start()
+                restarted?(nil)
+            } catch {
+                restarted?(error)
                 // Missing notes wait for the owner to pick them again.
                 if !(error is NotesMissing) { hostEnded() }
             }

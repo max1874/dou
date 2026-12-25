@@ -54,7 +54,7 @@ A `Harness` has:
 
 `HarnessRegistry` holds the harnesses. `src/service.ts` registers all three at start, `dou-sdk` first; `DOU_HARNESS` (`dou-sdk` by default) chooses which one runs the conversation, and any of them can be named in `dou-tool delegate --harness <id>`. The Mac app passes no `DOU_HARNESS`, so only a launcher env file can set it.
 
-The `claude` and `codex` CLIs announce a file they are about to write but cannot be refused it, so `claude-sdk` and `codex-sdk` ignore `beforeFileWrite`. For a delegated worker the Core takes the note's write lock when the write is announced; if another task holds it, the worker is stopped and `dou-tool delegate` fails with the reason.
+The `claude` and `codex` CLIs announce a file they are about to write but cannot be refused it, so `claude-sdk` and `codex-sdk` ignore `beforeFileWrite`. For a delegated worker the Core takes the note's write lock when the write is announced; if another task holds it, the worker is stopped and `dou-tool delegate` fails with the reason. The CLI does not wait for the Core, so a write that lands first stays in the file and goes into the other task's commit; the failure says so. A note that held uncommitted edits before the task began is never put in its commit for a worker's sake.
 
 Known gaps: `dsh-sdk` announces no writes, and what any worker writes through a shell command is not announced either, so neither takes the lock; nor does `claude-sdk` or `codex-sdk` when `DOU_HARNESS` makes it run the conversation; and both SDKs start their CLIs without disabling the user's own MCP servers, which those CLIs may load (inferred from the arguments, not observed).
 
