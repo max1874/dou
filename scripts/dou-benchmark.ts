@@ -34,7 +34,7 @@ type Expect = {
   writes?: string[];
   forbids?: string[];
   cites?: string;
-  /** What it must have turned to (a Howto note, a skill), as a pattern over its steps. */
+  /** What it must have turned to (a Howto note, a skill), as a pattern over the name and arguments of each call that worked. */
   uses?: string;
   noWeb?: boolean;
   maxQuestions?: number;
@@ -44,9 +44,10 @@ type Expect = {
 type Step = { text?: string; images?: string[]; gap?: number; later?: boolean; kind?: string; was?: number; cites?: string; expect?: Expect };
 type Case = { id: string; kind: string; at: string; say: Step[] };
 type Benchmark = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
+type Call = { task: number; kind: string; name: string; arguments: string; error?: string };
 type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
-  citations: { path: string; line: number; quote: string }[]; steps: { name: string; subject: string }[]; links: unknown[] };
+  citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, runs: { type: "string" }, notes: { type: "string" } } });
 if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <checkout>] [--notes <folder>]");
@@ -57,7 +58,7 @@ const code = options.code ?? join(dirname(fileURLToPath(import.meta.url)), "..")
 const only = options.only?.split(",");
 const cases = set.cases.filter(({ id }) => !only || only.includes(id));
 
-function checkExpect(expect: Expect | undefined, item: Item, questions: number): string[] | undefined {
+function checkExpect(expect: Expect | undefined, item: Item, calls: Call[], questions: number): string[] | undefined {
   if (!expect) return undefined;
   const failures: string[] = [];
   if (item.status !== "已完成") failures.push(`status=${item.status}`);
@@ -70,7 +71,7 @@ function checkExpect(expect: Expect | undefined, item: Item, questions: number):
   if (expect.cites && !item.citations.some(({ path }) => path === expect.cites)) {
     failures.push(`missing citation ${expect.cites}`);
   }
-  if (expect.uses && !item.steps.some(({ name, subject }) => new RegExp(expect.uses!, "u").test(`${name} ${subject}`))) {
+  if (expect.uses && !calls.some(call => !call.error && new RegExp(expect.uses!, "u").test(`${call.name} ${call.arguments}`))) {
     failures.push(`did not turn to /${expect.uses}/`);
   }
   if (expect.noWeb && item.links.length > 0) failures.push(`unexpected web links (${item.links.length})`);
@@ -214,7 +215,8 @@ try {
     git("checkout", "--quiet", "--force", "--detach", commit);
     git("clean", "--quiet", "-fd");
     if (options.notes) {
-      cpSync(options.notes, notes, { recursive: true });
+      // Files only: its repository would bring a remote back, and a link would lead to the notes it points at.
+      cpSync(options.notes, notes, { recursive: true, dereference: true, filter: path => basename(path) !== ".git" });
       git("add", "--all");
       git("commit", "--quiet", "--allow-empty", "-m", "Notes laid over for the benchmark");
     }
@@ -262,7 +264,7 @@ try {
             mustNotMatch: [...(acc?.mustNotMatch ?? []), ...(step.expect.mustNotMatch ?? [])],
           } : acc, undefined);
           const tools = readdirSync(join(state, "trace")).flatMap(name => readFileSync(join(state, "trace", name), "utf8").split("\n").filter(Boolean))
-            .map(line => JSON.parse(line) as { task: number; kind: string; name?: string; arguments?: unknown; error?: string })
+            .map(line => JSON.parse(line) as Call)
             .filter(event => event.task === task && event.kind === "tool");
           // The one way left to read today's notes: naming the real folder in full.
           if (tools.some(event => JSON.stringify(event.arguments).includes(set.notes + "/"))) {
@@ -292,7 +294,7 @@ try {
             }
           }
           const questions = (item.text.replace(/https?:\/\/\S+/gu, "").match(/[?？]/gu) ?? []).length;
-          const evalFailures = checkExpect(mergedExpect, item, questions);
+          const evalFailures = checkExpect(mergedExpect, item, tools, questions);
           const row: Row = { run, id: each.id, kind: first.later ? "later" : first.kind ?? each.kind, later: Boolean(first.later), item,
             was: mine.reduce<number | undefined>((sum, step) => step.was === undefined ? sum : (sum ?? 0) + step.was, undefined),
             questions, echoed: repeated(item.text, added), fromNote, cited, evalFailures };
