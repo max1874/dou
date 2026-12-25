@@ -16,7 +16,8 @@ import SwiftUI
 /// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
 ///   for the pairing link a development Dou does not have; `DOU_SHOW=photo` opens the conversation's last picture.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
-///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys.
+///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys, and `key=cmd+shift+t` presses
+///   that shortcut, printing `key <shortcut> taken|not taken`.
 ///   `field=<x>,<y>` clicks a native text field, then `text=<fixture text>` types without using the system pasteboard.
 ///   `menu=<x>,<y>,<item>` right-clicks through the app's own dispatch, prints `menu <titles>` of what opens, closes it as it
 ///   opens and chooses that item.
@@ -165,6 +166,21 @@ private struct CaptureModifier: ViewModifier {
                     window.sendEvent(event)
                 }
                 try? await Task.sleep(for: .milliseconds(400))
+                continue
+            }
+            if point.hasPrefix("key=") {
+                let parts = point.dropFirst(4).split(separator: "+")
+                let flags: NSEvent.ModifierFlags = [parts.contains("cmd") ? .command : [], parts.contains("shift") ? .shift : []]
+                if let key = parts.last.map(String.init),
+                   let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                                                keyCode: 0) {
+                    let taken = window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+                    print("key \(parts.joined(separator: "+")) \(taken ? "taken" : "not taken")")
+                    fflush(stdout)
+                }
+                try? await Task.sleep(for: .milliseconds(600))
                 continue
             }
             if point.hasPrefix("menu=") {

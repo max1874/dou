@@ -250,7 +250,7 @@ private struct ConnectionSettings: View {
     }
 
     private func importFile(_ url: URL) async {
-        guard model.isPrimary, let client = model.conversation.client, !busy else { return }
+        guard model.runsDou, let client = model.conversation.client, !busy else { return }
         busy = true
         defer { busy = false }
         let scoped = url.startAccessingSecurityScopedResource()

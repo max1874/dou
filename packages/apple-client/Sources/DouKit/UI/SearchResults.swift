@@ -69,8 +69,14 @@ public struct SearchPage: View {
                     .allowsHitTesting(false)
                 }
             }
-            // Once: back from a note, the keyboard would cover what Max came back to.
-            .onAppear { if !opened { (opened, focused) = (true, true) } }
+            // Once: back from a note, the keyboard would cover what Max came back to. A turn later, since the
+            // Mac's field is not there yet to take the cursor when the page appears.
+            .task {
+                guard !opened else { return }
+                opened = true
+                await Task.yield()
+                focused = true
+            }
     }
 
     /// As wide as what stands under it before there are words.
