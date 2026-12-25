@@ -164,7 +164,7 @@ struct SetupView: View {
                     if model.needsNoteAuthor { authorFields(submit: confirmFolder).padding(.top, 14) }
                 }
                 if let error { Trouble(error.trimmingCharacters(in: ["。"])).padding(.top, 20) }
-                Group {
+                VStack(spacing: 0) {
                     if choice == nil {
                         Button("选择它现在的位置", action: chooseRecoveryFolder).buttonStyle(PillStyle())
                     } else {
