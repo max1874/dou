@@ -16,7 +16,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseSchedule } from "../src/schedule.ts";
+import { digest, parseSchedule } from "../src/schedule.ts";
 
 const [port, directory, host = "127.0.0.1"] = [Number(process.argv[2]), process.argv[3], process.argv[4]];
 if (!port || !directory) throw new Error("usage: node scripts/dev-service.ts <port> <directory>");
@@ -138,8 +138,9 @@ const weather = seeded.find(job => job.name === "明日天气")!, hundred = seed
 const nightly = (n: number) => { const due = Math.floor((now - n * day) / day) * day + 14 * 3600_000; return { at: due + 40_000, due }; };
 // What the weather job said each of those nights, as its page lists it.
 if (!process.env.DOU_DEV_EMPTY) ["北京多云 -2~7℃，北风 3 级", "北京小雪 -5~1℃，下午转晴，路上滑", "北京晴 -6~4℃", "北京晴 -4~6℃，早晚温差大", "北京阴 -3~3℃，有轻度霾"].forEach((said, index) => {
-  const { at } = nightly(index + 1);
-  tasks.push(task(80 + index, now - at, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我", said));
+  const { at, due } = nightly(index + 1);
+  tasks.push(task(80 + index, now - at, "s-" + digest(weather.key + due), "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我", said,
+    index === 3 ? { status: "未完成", failure: "模型的连接断了，回复没写完。" } : index === 4 ? { status: "已停止", result: "" } : {}));
 });
 tasks.sort((left, right) => left.at - right.at);
 const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [

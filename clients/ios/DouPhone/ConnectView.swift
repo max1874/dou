@@ -26,15 +26,18 @@ final class Pairing {
     }
 
     /// Saves the account only once the service answers with it, so a typo is caught here rather than in the conversation.
-    /// The last one asked for is the one that counts, however late an earlier one answers.
+    /// The last one asked for is the one that counts, however late an earlier one answers, and a pairing link opened meanwhile
+    /// counts over them all.
     func check(_ account: Account) {
         attempt?.cancel()
         checking = true
+        let before = Account.saved()
         attempt = Task {
             var failure: String?
             do { try await DouClient.verify(account) } catch { failure = error.localizedDescription }
             guard !Task.isCancelled else { return }
             checking = false
+            guard Account.saved() == before else { return }
             if failure == nil {
                 do { try account.save() } catch { failure = error.localizedDescription }
             }

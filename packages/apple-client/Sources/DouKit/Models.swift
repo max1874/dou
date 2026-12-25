@@ -173,7 +173,7 @@ public struct Item: Codable, Identifiable, Hashable, Sendable {
     /// The scheduled instruction without its `"定时任务到点了（…）："` wrapper.
     public var scheduleInstruction: String {
         guard entrance == .schedule else { return prompt }
-        if let range = prompt.range(of: "：") ?? prompt.range(of: ":") {
+        if let range = prompt.range(of: "）：") ?? prompt.range(of: "：") ?? prompt.range(of: ":") {
             return String(prompt[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return prompt

@@ -187,8 +187,8 @@ public struct JobDetail: View {
         }
         .onChange(of: job.paused) { paused = nil }
         // Read again when it runs: the schedule says so, and what it said follows once Dou has said it.
-        .task(id: [job.runs.last?.at.description, job.runs.last?.result, conversation.connection == .online ? "" : nil]) { await load(job) }
-        .onChange(of: conversation.items.filter { $0.entrance == .schedule && !$0.isActive }.map { $0.endedAt ?? $0.at }.max()) { Task { await load(job) } }
+        .task(id: [job.runs.last?.at.description, job.runs.last?.result, conversation.connection == .online ? "" : nil]
+            + conversation.items.filter { $0.entrance == .schedule && !$0.isActive }.map(\.id)) { await load(job) }
         .motion(.presence, value: runs)
     }
 
@@ -271,6 +271,7 @@ private extension JobRun {
         case "same": return "没变化"
         case "failed": return "没看成"
         case "running": return "正在做"
+        case "stopped": return "停下了"
         default: break
         }
         if test == true { return sends ? "手动发送" : "手动运行" }

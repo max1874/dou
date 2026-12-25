@@ -761,22 +761,26 @@ export async function serve(location: Location) {
         if (left.length < store.value.unread.length) setUnread(left);
         return { ok: true };
       },
-      // A run is found among what was said by what it was sent under: a message by its key, a task by its words, and of those
-      // that say the same, as two runs by hand in a minute do, the one sent when it ran.
+      // A reminder said the job's words for that day. What a look told is found by its key, and a task by the origin it was
+      // given, or once archived, which keeps no origin, by its words and the time.
       runs: async key => {
         const job = (await workspace.schedule()).jobs.find(job => job.key === key);
         if (!job) return { runs: [] };
         const runs = store.value.schedule[key]?.runs ?? [];
         const archived = [...new Set(runs.map(({ at }) => dayOf(at)))].flatMap(day => memory.entries(day));
         return { runs: runs.map(({ at, due, test, result }) => {
-          const notice = "o-" + digest(job.action === "看" ? job.key + at : job.key + due + (test ? "test" : ""));
-          const said = job.action === "做"
-            ? [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...archived.map(archivedItem)]
-              .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
-              .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]
-            : [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
-          const running = said?.status === "进行中" || said?.status === "排队中";
-          return { at, due, test, result: running ? "running" : result, said: said?.text || said?.failure || "" };
+          if (job.action === "发") return { at, due, test, result, said: jobText(job, due) };
+          if (job.action === "看") {
+            const notice = "o-" + digest(job.key + at);
+            const told = [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
+            return { at, due, test, result, said: told?.text ?? "" };
+          }
+          const live = agent.list().find(task => task.origin === "s-" + digest(job.key + due + (test ? "test" : "")));
+          const task = live ? isHiddenFromApps(live) ? undefined : item(live) : archived.map(archivedItem)
+            .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
+            .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+          if (live && !ended(live)) return { at, due, test, result: "running", said: "" };
+          return { at, due, test, result: task?.status === "已停止" ? "stopped" : result, said: [task?.text, task?.failure].filter(Boolean).join("\n\n") };
         }).reverse() };
       },
       note: (path, source) => workspace.note(path, source),

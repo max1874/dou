@@ -63,8 +63,11 @@ struct DouApp: App {
             return
         }
         guard paired != account else { return }
+        let before = account
         do {
             try await DouClient.verify(paired)
+            // Paired or disconnected by hand meanwhile: that was the later word.
+            guard account == before else { return }
             if account == nil { adopt(paired) } else { opened = .replace(paired) }
         } catch {
             opened = .failed(error.localizedDescription)

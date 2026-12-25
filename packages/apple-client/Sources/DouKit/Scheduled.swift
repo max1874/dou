@@ -35,7 +35,8 @@ public struct Scheduled: Sendable {
         // Of two that both start it, the longer is the one.
         let job = jobs.filter { job in
             let fixed = job.text.prefix { $0 != "{" }
-            return !fixed.isEmpty && said.hasPrefix(fixed) && (when == nil || job.when == when)
+            let same = item.kind == .task && fixed.count == job.text.count ? said == job.text : said.hasPrefix(fixed)
+            return !fixed.isEmpty && same && (when == nil || job.when == when)
         }.max { $0.text.prefix { $0 != "{" }.count < $1.text.prefix { $0 != "{" }.count }
         name = job?.name ?? (item.kind == .notice ? "定时提醒" : "定时任务")
         self.job = job?.id

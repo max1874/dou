@@ -213,7 +213,7 @@ final class Model {
         conversation.disconnect()
         conversation = Conversation()
         // What was open belongs to the Dou just left.
-        (page, showsPanel, opened, search, viewing, lines) = (.talk, false, [], "", nil, [])
+        (page, showsPanel, opened, search, viewing, lines, draft, attachments) = (.talk, false, [], "", nil, [], "", [])
         use(nil)
     }
 

@@ -107,11 +107,12 @@ extension ItemView {
     var prompt: some View { Prompt(item: item) }
 }
 
-/// Something Dou says on his schedule, under the job's name, which opens the job.
+/// Something Dou says on his schedule, under the job's name, which opens the job, or once that is gone, what it asked in full.
 private struct Said<Content: View>: View {
     @Environment(\.conversationActions) private var actions
     private let scheduled: Scheduled
     private let content: Content
+    @State private var whole = false
 
     init(_ scheduled: Scheduled, @ViewBuilder content: () -> Content) {
         self.scheduled = scheduled
@@ -121,16 +122,15 @@ private struct Said<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let caption = scheduled.caption {
-                Button { scheduled.job.map { actions.open(.job($0)) } } label: {
-                    HStack(spacing: 5) {
+                Button { if let job = scheduled.job { actions.open(.job(job)) } else { withMotion(.expand) { whole.toggle() } } } label: {
+                    HStack(alignment: whole ? .top : .center, spacing: 5) {
                         Icon(.clock, size: 12)
-                        Text(caption).lineLimit(1)
+                        Text(caption).lineLimit(whole ? nil : 1).multilineTextAlignment(.leading)
                     }
                     .text(.caption)
                     .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(PressStyle())
-                .allowsHitTesting(scheduled.job != nil)
                 .padding(.leading, BubbleSize.across)
             }
             content
