@@ -143,11 +143,8 @@ public struct ConversationList<Composer: View>: View {
             scrollContainer(rows)
                 .keepsPlace(!following)
                 // Messages fade out under the head, and end at the field: what passed below it would show around it.
-                .scrollEdgeEffectStyle(.soft, for: .top)
                 .scrollEdgeEffectHidden(true, for: .bottom)
-                #if os(iOS)
-                .modifier(FadesUnderBar())
-                #endif
+                .fadesUnderBar()
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     composer
                         .fadesAbove()
@@ -389,10 +386,20 @@ extension View {
     }
 }
 
-#if os(iOS)
-/// Messages fade into the page under the status bar: the system's own effect blurs a dark bubble there into a grey cloud.
+public extension View {
+    /// What scrolls fades into the page under the bar. The system's own effect blurs a dark bubble there into a grey cloud on
+    /// the iPhone, and on the Mac becomes a bar with a line under it once the window is resized.
+    func fadesUnderBar() -> some View { modifier(FadesUnderBar()) }
+}
+
 private struct FadesUnderBar: ViewModifier {
     @State private var bar: CGFloat = 0
+    /// How far below the bar the fade ends: on the Mac nothing stands in the bar over the page, so it ends with it.
+    #if os(macOS)
+    private let below: CGFloat = 0
+    #else
+    private let below: CGFloat = 24
+    #endif
 
     func body(content: Content) -> some View {
         content
@@ -400,7 +407,7 @@ private struct FadesUnderBar: ViewModifier {
             .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { bar = $0 }
             .overlay(alignment: .top) {
                 VStack(spacing: 0) {
-                    Tokens.paper.frame(height: bar)
+                    Tokens.paper.frame(height: max(0, bar + below - 24))
                     LinearGradient(colors: [Tokens.paper, Tokens.paper.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 24)
                 }
                     .allowsHitTesting(false)
@@ -408,7 +415,6 @@ private struct FadesUnderBar: ViewModifier {
             }
     }
 }
-#endif
 
 private struct Extent: Equatable {
     var content: CGFloat

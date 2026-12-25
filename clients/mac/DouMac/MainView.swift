@@ -24,8 +24,8 @@ struct MainView: View {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
-                case .schedule: ScheduleList(selected: selectedJob)
-                case .search: SearchPage(text: $model.search, close: model.endSearch).id(model.searches)
+                case .schedule: ScheduleList(selected: selectedJob).fadesUnderBar()
+                case .search: SearchPage(text: $model.search, close: model.endSearch).fadesUnderBar().id(model.searches)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -33,6 +33,7 @@ struct MainView: View {
             .overlay(alignment: .trailing) {
                 if model.showsPanel {
                     Panel()
+                        .fadesUnderBar()
                         .frame(maxWidth: wide ? Self.panel : .infinity, maxHeight: .infinity)
                         .background(Tokens.paper, ignoresSafeAreaEdges: .all)
                         .overlay(alignment: .leading) { if wide { Rectangle().fill(Tokens.line).frame(width: 1).ignoresSafeArea() } }

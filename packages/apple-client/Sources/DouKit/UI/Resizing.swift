@@ -44,14 +44,23 @@ public extension View {
 
 #if os(iOS)
 public extension ToolbarContent {
-    /// Goes with the system's own controls where iPhone Duo stands them at the side. Dou's icons are views, which would
-    /// otherwise hold a bar of their own across the top.
-    @ToolbarContentBuilder func standsAtSide() -> some ToolbarContent {
-        if #available(iOS 27.1, *) { axisBehavior(.verticalPreferred) } else { self }
-    }
+    /// Dou's icons stand on the page itself, without the system's glass under them, and go with the system's own controls where
+    /// iPhone Duo stands those at the side: being views, they would otherwise hold a bar of their own across the top.
+    func bare() -> BareToolbar<Self> { BareToolbar(content: self) }
+}
 
-    /// Dou's icons stand on the page itself, without the system's glass under them.
-    @ToolbarContentBuilder func bare() -> some ToolbarContent { sharedBackgroundVisibility(.hidden).standsAtSide() }
+/// A type of its own rather than `some ToolbarContent`: a Release build of the app sees through that to SwiftUI's
+/// `buildLimitedAvailability`, which it cannot link (Xcode 27.3).
+public struct BareToolbar<Content: ToolbarContent>: ToolbarContent {
+    let content: Content
+
+    public var body: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            content.sharedBackgroundVisibility(.hidden).axisBehavior(.verticalPreferred)
+        } else {
+            content.sharedBackgroundVisibility(.hidden)
+        }
+    }
 }
 
 public extension EnvironmentValues {
