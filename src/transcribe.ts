@@ -68,7 +68,7 @@ function readFrame(data: Buffer): { text?: string; last: boolean } {
 /** Speech-to-text of one recorded WAV clip through Doubao, then the lexicon's replacement rules. */
 export async function transcribeAudio(audio: Buffer, config: TranscribeConfig = {}): Promise<{ text: string }> {
   const apiKey = (config.apiKey ?? process.env.DOU_ASR_API_KEY ?? "").trim();
-  if (!apiKey) throw new Error("主 Mac 还没配置语音转写密钥（DOU_ASR_API_KEY）。");
+  if (!apiKey) throw new Error("还没配置语音转写密钥（DOU_ASR_API_KEY）。");
   if (!audio.length) throw new Error("这段录音是空的。");
   if (audio.length > maxAudioBytes) throw new Error("这段录音太长了，分两次说吧。");
   const { rate, pcm } = wavSamples(audio);
