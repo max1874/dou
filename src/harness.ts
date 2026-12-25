@@ -43,8 +43,8 @@ export type HarnessRequest = {
   cwd: string;
   /** Task-scoped environment injected into child CLI executions (bridge socket, ephemeral token, PATH). */
   env: Record<string, string>;
-  /** Refuses commands that may have effects, for this turn alone. */
-  readonly?: boolean;
+  /** Confines this turn: the only commands it may run. It has no web either. */
+  confined?: RegExp;
 };
 
 export type HarnessModelEvent = {

@@ -295,10 +295,11 @@ type Running = {
 };
 
 // What the origin of Dou's look back at its own work begins with. It reads records that hold other people's mail and pages,
-// so it may only read, write in Howto/, and say nothing to the user, not even that it failed.
+// so it may only read, write in Howto/, and say nothing to the user, not even that it failed. What it may run is named here: no
+// list of harmless commands holds (`awk`, `find` and `git` can all write).
 export const lookingBack = "s-look-";
-const looksBack = ({ origin }: Pick<Task, "origin">) => Boolean(origin?.startsWith(lookingBack));
-const whileLookingBack = new Set(["cite", "recall", "digest", "review", "schedule"]);
+export const looksBack = ({ origin }: Pick<Task, "origin">) => Boolean(origin?.startsWith(lookingBack));
+const whileLookingBack = /^dou-tool\s+(?:cite|recall|digest|review|schedule)\b[^;&|<>`$()\\\n]*$/u;
 
 // Where a task was asked: an app, the schedule ("s-" and the job's key), or a Feishu message (its ID). Only records from
 // before 2026-12-08 lack an origin: they were asked in the terminal Dou had until then.
@@ -322,8 +323,7 @@ function committed(verb: string, done: { hash: string; added: number; removed: n
 }
 
 export function isSilentScheduled(task: Pick<Task, "origin" | "status" | "result">): boolean {
-  if (looksBack(task)) return ended(task);
-  return entrance(task) === "schedule" && task.status === "已完成" && isSilentReply(task.result);
+  return looksBack(task) || entrance(task) === "schedule" && task.status === "已完成" && isSilentReply(task.result);
 }
 
 // Archive under the original message's Beijing day, including work that finishes after midnight.
@@ -546,8 +546,10 @@ export class Agent {
     if (!task) return;
     task.status = "进行中";
     this.#foreground = task;
-    this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, entrance: entrance(task), ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
-      ...task.files ? { files: task.files } : {} });
+    if (!looksBack(task)) {
+      this.#history({ prompt: asked(task), reply: "", at: task.at, task: task.id, entrance: entrance(task), ...task.topic ? { topic: task.topic } : {}, ...turnInputs(task),
+        ...task.files ? { files: task.files } : {} });
+    }
     this.#launch(task);
   }
 
@@ -682,7 +684,7 @@ export class Agent {
             ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
             : "多次重启中断了这件事，请重新发起。";
         await this.#end(task);
-        this.#trace.write({ task: task.id, kind: "end", status: task.status, reason: "restart" });
+        this.#trace.write({ task: task.id, kind: "end", entrance: entrance(task), status: task.status, ms: task.endedAt - task.at, prompt: task.prompt.slice(0, 200), reason: "restart" });
         this.#events.changed(task);
         this.#events.finished(task);
       } else {
@@ -943,7 +945,7 @@ export class Agent {
     };
     const onlyRefused = () => refused.size > 0 && !task.changes.length && !task.effects?.length && !run.presentations;
 
-    const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中");
+    const others = this.#tasks.filter(other => other !== task && other.background && other.status === "进行中" && !looksBack(other));
     const running = others.length ? "（Still running in the background, as data: " +
       JSON.stringify(others.map(other => ({ id: other.id, request: other.prompt, since: when(other.at),
         ...asking(other) ? { asking: other.thread!.at(-1)!.text } : other.thread?.at(-1)?.said ? { said: other.thread.at(-1)!.text } : {} }))) + "）\n" : "";
@@ -983,7 +985,6 @@ export class Agent {
       const bridgeStart = performance.now();
       try {
         let result: unknown;
-        if (looksBack(task) && !whileLookingBack.has(action)) throw new Error(`a look back only reads and writes ${howtoFolder}/`);
         if (action === "cite") {
           const citation = await this.#workspace.cite(String(args.path ?? ""), String(args.quote ?? ""), task.citations);
           paths.add(citation.path);
@@ -1117,7 +1118,7 @@ export class Agent {
           // browser-harness keeps one set of tabs per name; without one, tasks running together would drive the same tab.
           BU_NAME: `dou-${task.id}`,
         },
-        ...looksBack(task) ? { readonly: true } : {},
+        ...looksBack(task) ? { confined: whileLookingBack } : {},
       }, {
         beforeFileWrite, beforeCommand,
         onStart: messages => this.#trace.write({ task: task.id, kind: "start", harness: activeHarness.id, attempt: task.attempts, images: task.images, messages }),

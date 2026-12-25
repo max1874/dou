@@ -48,8 +48,8 @@ A `Harness` has:
 - `id` (`"dou-sdk"`, `"claude-sdk"`, `"codex-sdk"`) and `name`, the model label shown to clients (e.g. `"deepseek-flash"`).
 - `capabilities?: { exec, skills, reportsWorkspaceWrites? }`; the Core reads only `reportsWorkspaceWrites`.
 - `run(signal, request, callbacks) → Promise<{ text, links }>`, which runs one turn to completion or throws.
-- `ask?(signal, system, question) → Promise<{ text, usage }>`, optional: one question to the model without tools or conversation. The Core asks it, after a reply is out, whether the task got the user what he asked for (`outcome` on the task and in the trace: 办成, 没办成 or 不确定); a harness without it leaves its tasks unjudged. It judges the reply, not whether Feishu has delivered it.
-  - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`, and `readonly?` (refuse commands that may have effects, for this turn; only `dou-sdk` does).
+- `ask?(signal, system, question) → Promise<{ text, usage }>`, optional: one question to the model without tools or conversation. The Core asks it, after a reply is out, whether the task got the user what he asked for (`outcome` on the task and in the trace: 办成, 没办成 or 不确定); a harness without it leaves its tasks unjudged and has no nightly look back. It judges the reply, not whether Feishu has delivered it.
+  - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`, and `confined?` (the only commands this turn may run, and no web; only `dou-sdk` does it, and only a harness with `ask` gets such a turn from the Core).
   - `callbacks`: `onStart`, `onStepStart`, `onText`, `onStep`, `onWaiting`, `onLink`, `onModel`, `onTool`, `beforeCommand`, `beforeFileWrite` (the per-note write lock) and `onSideEffect`.
 
 `HarnessRegistry` holds the harnesses. `src/service.ts` registers all three at start, `dou-sdk` first; `DOU_HARNESS` (`dou-sdk` by default) chooses which one runs the conversation, and any of them can be named in `dou-tool delegate --harness <id>`. The Mac app passes no `DOU_HARNESS`, so only a launcher env file can set it.

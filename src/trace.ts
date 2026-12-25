@@ -7,10 +7,8 @@ const pageBytes = 30_000;
 
 export type Entry = { time: string; task: number; kind: string } & Record<string, unknown>;
 
-const day = (time: number) => {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}.jsonl`;
-};
+// The Beijing day.
+const day = (time: number) => new Date(time + 8 * 3_600_000).toISOString().slice(0, 10);
 
 const oneLine = (text: unknown, max: number) => middle(String(text ?? "").replace(/\s+/gu, " ").trim(), max);
 // A cut may fall inside a character, which the model's API refuses.
@@ -47,10 +45,10 @@ export class Trace {
   write(entry: { task: number; kind: string } & Record<string, unknown>) {
     if (this.#failed) return;
     try {
-      const today = day(Date.now());
+      const today = `${day(Date.now())}.jsonl`;
       if (today !== this.#today) {
         this.#today = today;
-        const oldest = day(Date.now() - keepDays * 86_400_000);
+        const oldest = `${day(Date.now() - keepDays * 86_400_000)}.jsonl`;
         for (const name of this.#files()) if (name < oldest) rmSync(join(this.#directory, name), { force: true });
       }
       appendFileSync(join(this.#directory, today), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", { mode: 0o600 });
@@ -68,28 +66,32 @@ export class Trace {
     });
   }
 
-  // What was asked of Dou and how it went, for its own look back at night: yesterday's tasks, a day's, those of two weeks whose
-  // words hold any of the given ones (no words: all of them), or one task call by call. Empty when there are none.
-  review({ day: asked, words, task, from }: { day?: unknown; words?: unknown; task?: unknown; from?: unknown }): string {
-    if (task !== undefined) return this.#told(Number(task), Math.max(1, Number(from) || 1));
+  // What was asked of Dou and how it went, a line each, oldest first: yesterday's tasks, a day's, or those of two weeks whose
+  // words hold any of the given ones (no words: all of them).
+  tasks({ day: asked, words }: { day?: unknown; words?: unknown }): string[] {
     const said = typeof words !== "string" ? undefined : words.toLowerCase().split(/\s+/u).filter(Boolean);
     if (asked !== undefined && !/^\d{4}-\d\d-\d\d$/u.test(String(asked))) throw new Error("invalid day: expected YYYY-MM-DD");
-    const wanted = asked ? `${asked}.jsonl` : said ? undefined : day(Date.now() - 86_400_000);
-    const names = this.#files();
-    const rows = names.filter(name => !wanted || name === wanted).flatMap(name => {
-      const entries = this.#entries(name, "tool|end|outcome").concat(
-        // The check of a task that ended at midnight is in the next day's file.
-        names[names.indexOf(name) + 1] ? this.#entries(names[names.indexOf(name) + 1]!, "outcome") : []);
-      return entries.filter(({ kind, entrance }) => kind === "end" && entrance !== "schedule").flatMap(end => {
-        if (said?.length && !said.some(word => String(end.prompt ?? "").toLowerCase().includes(word))) return [];
-        const calls = entries.filter(({ kind, task }) => kind === "tool" && task === end.task);
-        const outcome = entries.find(({ kind, task, result }) => kind === "outcome" && task === end.task && result);
-        const failed = calls.filter(({ error }) => error).length;
-        return [`- #${end.task} ${day(Date.parse(end.time)).slice(0, 10)}「${oneLine(end.prompt, 160)}」${seconds(end.ms)}，${calls.length} 次调用` +
-          (failed ? `（${failed} 次失败）` : "") + `，${end.status}` + (outcome ? `，${outcome.result}：${oneLine(outcome.why, 200)}` : "")];
-      });
+    const wanted = asked ? String(asked) : said ? undefined : day(Date.now() - 86_400_000);
+    // A task may begin before midnight, or be judged after it.
+    const near = wanted && [-1, 0, 1].map(days => `${day(Date.parse(`${wanted}T00:00:00+08:00`) + days * 86_400_000)}.jsonl`);
+    const entries = this.#files().filter(name => !near || near.includes(name)).flatMap(name => this.#entries(name, "tool|end|outcome"));
+    return entries.filter(({ kind, entrance, time }) => kind === "end" && entrance !== "schedule" && (!wanted || day(Date.parse(time)) === wanted)).flatMap(end => {
+      if (said?.length && !said.some(word => String(end.prompt ?? "").toLowerCase().includes(word))) return [];
+      const calls = entries.filter(({ kind, task }) => kind === "tool" && task === end.task);
+      const outcome = entries.find(({ kind, task, result }) => kind === "outcome" && task === end.task && result);
+      const failed = calls.filter(({ error }) => error).length;
+      return [`- #${end.task} ${day(Date.parse(end.time))}「${oneLine(end.prompt, 160)}」${seconds(end.ms)}，${calls.length} 次调用` +
+        (failed ? `（${failed} 次失败）` : "") + `，${end.status}` + (outcome ? `，${outcome.result}：${oneLine(outcome.why, 200)}` : "")];
     });
-    return middle(rows.join("\n"), pageBytes);
+  }
+
+  // The same for Dou's own reading, as far as one command may print, or one task call by call.
+  review({ day, words, task, from }: { day?: unknown; words?: unknown; task?: unknown; from?: unknown }): string {
+    if (task !== undefined) return this.#told(Number(task), Math.max(1, Number(from) || 1));
+    const rows = this.tasks({ day, words });
+    let first = rows.length;
+    for (let left = pageBytes; first && (left -= Buffer.byteLength(rows[first - 1]!) + 1) >= 0;) first--;
+    return [...first ? [`（更早的 ${first} 件没有列出：用 --day 看某一天，或把 --words 说得更具体）`] : [], ...rows.slice(first)].join("\n") || "（没有）";
   }
 
   #told(task: number, from: number): string {
@@ -102,7 +104,7 @@ export class Trace {
     const slow = tools.map(({ ms }, index) => ({ ms: Number(ms), index })).filter(({ ms }) => ms >= 2_000).sort((a, b) => b.ms - a.ms).slice(0, 6);
     const calls = tools.map(({ name, ms, error, arguments: given, result }, index) =>
       `## ${index + 1}. ${name}，${seconds(ms)}${error ? "，失败" : ""}\n${middle(String(given), 2_000)}\n→ ${middle(String(error ?? result ?? ""), 4_000)}`);
-    let page = `# #${task} ${day(Date.parse(end.time)).slice(0, 10)}，${seconds(end.ms)}，${calls.length} 次调用，${end.status}` +
+    let page = `# #${task} ${day(Date.parse(end.time))}，${seconds(end.ms)}，${calls.length} 次调用，${end.status}` +
       `${outcome ? `，${outcome.result}：${outcome.why}` : ""}\n用户：${end.prompt}\n回复：${middle(String(entries.findLast(({ kind, content }) => kind === "model" && content)?.content ?? ""), 2_000)}` +
       (slow.length ? `\n最慢的几步：${slow.map(({ ms, index }) => `第 ${index + 1} 步 ${seconds(ms)}`).join("，")}` : "");
     for (let index = from - 1; index < calls.length; index++) {

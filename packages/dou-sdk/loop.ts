@@ -97,7 +97,7 @@ export async function runLoop(
   const protectedFiles = new Set((config.protectedFiles ?? []).map(name => name.toLowerCase()));
   const readPaths = new Set<string>();
 
-  const webEnabled = model.webToolsEnabled;
+  const webEnabled = model.webToolsEnabled && !request.confined;
 
   const tools: Tool[] = [
     ...fsToolDefinitions,
@@ -163,13 +163,16 @@ export async function runLoop(
     const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : undefined;
     if (!isDouBridgeCommand(command)) callbacks.onStep?.({ name: "exec", subject: purpose });
 
+    if (request.confined && !request.confined.test(command)) {
+      return { output: `Command refused: this task runs only ${request.confined.source}`, failed: true, ms: 0 };
+    }
     const classification = classifyCommand(command);
     if (classification.kind === "blocked") {
       return { output: `Command blocked by policy: ${classification.reason}`, failed: true, ms: Math.round(performance.now() - started) };
     }
 
     if (classification.kind === "mutating") {
-      if (request.readonly || config.execMode === "readonly") {
+      if (config.execMode === "readonly") {
         return {
           output: "Command refused: exec is running in readonly mode and this command may have side effects.",
           failed: true,

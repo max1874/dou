@@ -32,6 +32,11 @@ test("a record is told in pages that leave no call out, and scheduled work is no
     const asked = trace.review({ words: "SONG" });
     assert.match(asked, /^- #7 .*20 次调用，已完成，没办成：not there$/u);
 
+    for (let task = 100; task < 400; task++) trace.write({ task, kind: "end", entrance: "app", status: "已完成", ms: 1_000, prompt: "字".repeat(150) });
+    const all = trace.review({ words: "" });
+    assert.ok(Buffer.byteLength(all) < 32 << 10);
+    assert.equal(all.split("\n").length - 1 + Number(/更早的 (\d+) 件/u.exec(all)?.[1]), 301);
+
     const seen = [];
     for (let from = "1"; from;) {
       const page = trace.review({ task: "7", from });
