@@ -29,7 +29,7 @@ const readOnlyPrefixes = [
   /^(?:\/usr\/bin\/)?textutil\s+-convert\s+txt\s+-stdout\b/u,
   /^(?:rg|grep|egrep|fgrep|find|fd|tree|jq|yq|sort|uniq|cut|tr|awk|sed\s+-n)\b/u,
   /^git\s+(?:status|log|diff|show|branch(?:\s+--list|\s+-a|\s+-v)?|rev-parse|describe|tag(?:\s+-l)?|remote\s+-v)\b/u,
-  /^dou-tool\s+(?:cite|recall|schedule|digest|--help|-h)\b/u,
+  /^dou-tool\s+(?:cite|recall|schedule|digest|review|--help|-h)\b/u,
   // Asking the user, or telling them something, changes nothing a second run could repeat.
   /^dou-tool\s+(?:ask|say)\b/u,
   /^dou-tool\s+mail\s+watch\s+--mode(?:=|\s+)list$/u,

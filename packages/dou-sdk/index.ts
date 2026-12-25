@@ -79,7 +79,7 @@ export class DouSdk {
 
   /** One question to the model: no tools, no conversation, no workspace. */
   async ask(signal: AbortSignal, system: string, question: string): Promise<{ text: string; usage?: Record<string, unknown> }> {
-    const { content, usage } = await this.#model.complete(signal, [{ role: "system", content: system }, { role: "user", content: question }], [], undefined, 8_000);
+    const { content, usage } = await this.#model.complete(signal, [{ role: "system", content: system }, { role: "user", content: question }], [], undefined, 16_384);
     return { text: content.trim(), usage };
   }
 

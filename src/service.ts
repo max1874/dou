@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, asking, ended, entrance, isSilentScheduled } from "./agent.ts";
+import { Agent, asking, ended, entrance, isSilentScheduled, readonlyJob } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -16,7 +16,7 @@ import { createDshSdk } from "../packages/dsh-sdk/index.ts";
 import { cited, isWorkspaceNotePath, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
-import { consolidation } from "./consolidation.ts";
+import { consolidation, lookBack, pickedKinds, pickKinds, review } from "./consolidation.ts";
 import { digest, gist, isSilentReply, jobText, jobTitle, latest, news, next, sameDay, scheduleNote, shown, sighting, standing, undone, watchedScript, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
@@ -520,6 +520,7 @@ export async function serve(location: Location) {
   // A test run from an app goes out the same way, marked, at once.
   const fire = (job: Job, due: number, now: number, test = false) => {
     if (job.action === "看") return void look(job, due, now, test);
+    if (job.key === review.key) return void lookBackOn(job, due, now);
     const key = digest(job.key + due + (test ? "test" : ""));
     ran(job, due, now, test);
     if (job.action === "做") {
@@ -530,6 +531,21 @@ export async function serve(location: Location) {
     } else if (!noticed("o-" + key)) {
       const text = jobText(job, due) + (test ? "（手动运行）" : late(now - due));
       notify("o-" + key, text, `（定时任务${test ? "手动运行" : "到点"}：${job.when}）`);
+    }
+  };
+  // Which kinds of thing yesterday are worth a look back, then a task for each (consolidation.ts).
+  const lookBackOn = async (job: Job, due: number, now: number) => {
+    ran(job, due, now);
+    try {
+      const yesterday = trace.review({});
+      if (!harness.ask || !yesterday) return;
+      const { text } = await harness.ask(AbortSignal.timeout(180_000), pickKinds,
+        `<howto>\n${(await workspace.howtos()).join("\n") || "none yet"}\n</howto>\n<yesterday>\n${yesterday}\n</yesterday>\n<two_weeks>\n${trace.review({ words: "" })}\n</two_weeks>`);
+      for (const kind of closing ? [] : pickedKinds(text)) {
+        agent.send(`定时任务到点了（${job.when}）：${lookBack(kind)}`, readonlyJob + digest(job.key + due + kind.name));
+      }
+    } catch (error) {
+      console.error("Dou could not look back on yesterday:", errorMessage(error));
     }
   };
   // A 看 job runs its script, with no model call, and Max hears of it only when a line of what it says is new. One
@@ -624,7 +640,7 @@ export async function serve(location: Location) {
       const { jobs, errors } = await workspace.schedule();
       const now = Date.now();
       const records = store.value.schedule;
-      const current = jobsByKey([...jobs, consolidation]);
+      const current = jobsByKey([...jobs, consolidation, review]);
       const ready: { job: Job; due: number }[] = [];
       const missed: { job: Job; due: number }[] = [];
       let since = now;

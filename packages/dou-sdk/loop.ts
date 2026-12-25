@@ -169,7 +169,7 @@ export async function runLoop(
     }
 
     if (classification.kind === "mutating") {
-      if (config.execMode === "readonly") {
+      if (request.readonly || config.execMode === "readonly") {
         return {
           output: "Command refused: exec is running in readonly mode and this command may have side effects.",
           failed: true,

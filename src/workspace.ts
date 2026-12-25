@@ -12,6 +12,8 @@ import type { Done, Job } from "./schedule.ts";
 // coding agents; it stands in only while the folder has no page about its user.
 export const aboutNote = "Me/关于我.md";
 const indexNote = "INDEX.md";
+// How Dou does what it is asked for again and again: a note for each kind of thing, written by Dou.
+export const howtoFolder = "Howto";
 const noteLimit = 4 << 20;
 
 export type Citation = { path: string; line: number; quote: string; source?: string };
@@ -245,6 +247,18 @@ export class Workspace {
     return this.#carried;
   }
 
+  // Each note on how to do something, with what it is for: Dou carries this list, and reads a note when a message is that thing.
+  async howtos(): Promise<string[]> {
+    const lines: string[] = [];
+    for await (const path of this.#walkNotes(howtoFolder)) {
+      if (path === `${howtoFolder}/${indexNote}`) continue;
+      const text = await this.#read(path, 128 << 10).then(note => note.text, () => "");
+      const head = text.startsWith("---\n") ? text.slice(4, Math.max(4, text.indexOf("\n---", 4))) : "";
+      lines.push(`- ${path}: ${/^description:\s*(.+)$/mu.exec(head)?.[1]?.replace(/^(["'])(.*)\1$/u, "$2") ?? ""}`);
+    }
+    return lines;
+  }
+
   // These files change under a running service (an editor's save, a git pull); a read that lands mid-change keeps the last good copy.
   // Works seamlessly even on a brand-new empty folder or an unstructured Obsidian vault with neither note.
   async context(): Promise<string> {
@@ -259,6 +273,8 @@ export class Workspace {
       const sections: string[] = [];
       if (this.#prefix) sections.push("The selected notes folder is part of a larger Git repository. Dou records changes locally. The owner handles pulls and pushes for the repository.");
       sections.push(...carried.map(note => `--- Workspace ${note.path} ---\n${note.text}`));
+      const howtos = await this.howtos();
+      if (howtos.length) sections.push(`--- ${howtoFolder}/ ---\n${howtos.join("\n")}`);
       if (!about || !index) {
         const files: string[] = [];
         for await (const rel of this.#walkNotes()) {

@@ -1,7 +1,9 @@
-import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const keepDays = 14;
+// What one command may print before exec cuts it is 32 KiB.
+const pageBytes = 30_000;
 
 export type Entry = { time: string; task: number; kind: string } & Record<string, unknown>;
 
@@ -9,6 +11,12 @@ const day = (time: number) => {
   const date = new Date(time);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}.jsonl`;
 };
+
+const oneLine = (text: unknown, max: number) => middle(String(text ?? "").replace(/\s+/gu, " ").trim(), max);
+// A cut may fall inside a character, which the model's API refuses.
+const middle = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max / 2)} …（略 ${text.length - max} 字）… ${text.slice(-max / 2)}`.toWellFormed();
+const seconds = (ms: unknown) => `${(Number(ms) / 1000).toFixed(1)} 秒`;
 
 // Every model call and tool call of every task, in full, one JSON line each, a file per day under the workspace's private
 // state. It is what tuning and the benchmark read; it is kept for two weeks and never sent anywhere. A trace that
@@ -49,5 +57,58 @@ export class Trace {
     } catch (error) {
       this.#fail(error);
     }
+  }
+
+  // The day's lines of the kinds asked for. A task's first line holds its whole prompt, so the kind is read before the line is.
+  #entries(name: string, kinds: string, task = "\\d+"): Entry[] {
+    const wanted = new RegExp(`^\\{"time":"[^"]+","task":${task},"kind":"(?:${kinds})"`, "u");
+    return readFileSync(join(this.#directory, name), "utf8").split("\n").flatMap(line => {
+      if (!wanted.test(line)) return [];
+      try { return [JSON.parse(line) as Entry]; } catch { return []; }
+    });
+  }
+
+  // What was asked of Dou and how it went, for its own look back at night: yesterday's tasks, a day's, those of two weeks whose
+  // words hold any of the given ones (no words: all of them), or one task call by call. Empty when there are none.
+  review({ day: asked, words, task, from }: { day?: unknown; words?: unknown; task?: unknown; from?: unknown }): string {
+    if (task !== undefined) return this.#told(Number(task), Math.max(1, Number(from) || 1));
+    const said = typeof words !== "string" ? undefined : words.toLowerCase().split(/\s+/u).filter(Boolean);
+    if (asked !== undefined && !/^\d{4}-\d\d-\d\d$/u.test(String(asked))) throw new Error("invalid day: expected YYYY-MM-DD");
+    const wanted = asked ? `${asked}.jsonl` : said ? undefined : day(Date.now() - 86_400_000);
+    const names = this.#files();
+    const rows = names.filter(name => !wanted || name === wanted).flatMap(name => {
+      const entries = this.#entries(name, "tool|end|outcome").concat(
+        // The check of a task that ended at midnight is in the next day's file.
+        names[names.indexOf(name) + 1] ? this.#entries(names[names.indexOf(name) + 1]!, "outcome") : []);
+      return entries.filter(({ kind, entrance }) => kind === "end" && entrance !== "schedule").flatMap(end => {
+        if (said?.length && !said.some(word => String(end.prompt ?? "").toLowerCase().includes(word))) return [];
+        const calls = entries.filter(({ kind, task }) => kind === "tool" && task === end.task);
+        const outcome = entries.find(({ kind, task, result }) => kind === "outcome" && task === end.task && result);
+        const failed = calls.filter(({ error }) => error).length;
+        return [`- #${end.task} ${day(Date.parse(end.time)).slice(0, 10)}「${oneLine(end.prompt, 160)}」${seconds(end.ms)}，${calls.length} 次调用` +
+          (failed ? `（${failed} 次失败）` : "") + `，${end.status}` + (outcome ? `，${outcome.result}：${oneLine(outcome.why, 200)}` : "")];
+      });
+    });
+    return middle(rows.join("\n"), pageBytes);
+  }
+
+  #told(task: number, from: number): string {
+    if (!Number.isSafeInteger(task)) throw new Error("review needs a task's number");
+    const entries = this.#files().flatMap(name => this.#entries(name, "model|tool|end|outcome", String(task)));
+    const end = entries.findLast(({ kind }) => kind === "end");
+    if (!end) throw new Error(`no finished task #${task} in the last ${keepDays} days`);
+    const outcome = entries.findLast(({ kind, result }) => kind === "outcome" && result);
+    const tools = entries.filter(({ kind }) => kind === "tool");
+    const slow = tools.map(({ ms }, index) => ({ ms: Number(ms), index })).filter(({ ms }) => ms >= 2_000).sort((a, b) => b.ms - a.ms).slice(0, 6);
+    const calls = tools.map(({ name, ms, error, arguments: given, result }, index) =>
+      `## ${index + 1}. ${name}，${seconds(ms)}${error ? "，失败" : ""}\n${middle(String(given), 2_000)}\n→ ${middle(String(error ?? result ?? ""), 4_000)}`);
+    let page = `# #${task} ${day(Date.parse(end.time)).slice(0, 10)}，${seconds(end.ms)}，${calls.length} 次调用，${end.status}` +
+      `${outcome ? `，${outcome.result}：${outcome.why}` : ""}\n用户：${end.prompt}\n回复：${middle(String(entries.findLast(({ kind, content }) => kind === "model" && content)?.content ?? ""), 2_000)}` +
+      (slow.length ? `\n最慢的几步：${slow.map(({ ms, index }) => `第 ${index + 1} 步 ${seconds(ms)}`).join("，")}` : "");
+    for (let index = from - 1; index < calls.length; index++) {
+      if (index >= from && Buffer.byteLength(page) + Buffer.byteLength(calls[index]!) > pageBytes) return `${page}\n\n还有：dou-tool review --task ${task} --from ${index + 1}`;
+      page += "\n\n" + calls[index];
+    }
+    return page;
   }
 }
