@@ -72,9 +72,9 @@ export class Trace {
     const said = typeof words !== "string" ? undefined : words.toLowerCase().split(/\s+/u).filter(Boolean);
     if (asked !== undefined && !/^\d{4}-\d\d-\d\d$/u.test(String(asked))) throw new Error("invalid day: expected YYYY-MM-DD");
     const wanted = asked ? String(asked) : said ? undefined : day(Date.now() - 86_400_000);
-    // A task may begin before midnight, or be judged after it.
-    const near = wanted && [-1, 0, 1].map(days => `${day(Date.parse(`${wanted}T00:00:00+08:00`) + days * 86_400_000)}.jsonl`);
-    const entries = this.#files().filter(name => !near || near.includes(name)).flatMap(name => this.#entries(name, "tool|end|outcome"));
+    // A task may begin days before it ends, or be judged after midnight.
+    const last = wanted && `${day(Date.parse(`${wanted}T00:00:00+08:00`) + 86_400_000)}.jsonl`;
+    const entries = this.#files().filter(name => !last || name <= last).flatMap(name => this.#entries(name, "tool|end|outcome"));
     return entries.filter(({ kind, entrance, time }) => kind === "end" && entrance !== "schedule" && (!wanted || day(Date.parse(time)) === wanted)).flatMap(end => {
       if (said?.length && !said.some(word => String(end.prompt ?? "").toLowerCase().includes(word))) return [];
       const calls = entries.filter(({ kind, task }) => kind === "tool" && task === end.task);

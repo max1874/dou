@@ -299,7 +299,7 @@ type Running = {
 // list of harmless commands holds (`awk`, `find` and `git` can all write).
 export const lookingBack = "s-look-";
 export const looksBack = ({ origin }: Pick<Task, "origin">) => Boolean(origin?.startsWith(lookingBack));
-const whileLookingBack = /^dou-tool\s+(?:cite|recall|digest|review|schedule)\b[^;&|<>`$()\\\n]*$/u;
+const whileLookingBack = /^dou-tool (?:cite|recall|digest|review|schedule)\b[^;&|<>`$()\\\r\n]*$/u;
 
 // Where a task was asked: an app, the schedule ("s-" and the job's key), or a Feishu message (its ID). Only records from
 // before 2026-12-08 lack an origin: they were asked in the terminal Dou had until then.
@@ -577,7 +577,7 @@ export class Agent {
     task.endedAt = Date.now();
     if (queued) {
       task.delivered = true;
-      this.#memory.keep(saidTask(task));
+      if (!isSilentScheduled(task)) this.#memory.keep(saidTask(task));
     }
     if (idle) this.#remember(task);
     this.#store.save();
