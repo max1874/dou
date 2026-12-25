@@ -596,11 +596,11 @@ export async function serve(location: Location) {
       let since = now;
       for (const job of current.values()) {
         const record = records[job.key] ??= unseen(job);
-        const due = job.paused || record.over || job.once && record.done?.length ? undefined : latest(job, record.checked, now);
-        // What Max ticked off is not said.
+        const due = job.paused || record.over ? undefined : latest(job, record.checked, now);
+        // What Max ticked off is not said, and no other time of a thing that is done.
         const ticked = record.done?.find(done => done.due === due);
         if (ticked) ticked.held = true;
-        if (due === undefined || ticked) {
+        if (due === undefined || ticked || job.once && record.done?.length) {
           record.checked = now;
           continue;
         }
