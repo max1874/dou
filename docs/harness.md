@@ -40,7 +40,7 @@ Safety boundaries, settled 2026-11-21:
 The Core never passes JS tool callbacks into a harness. Every SDK owns its own file, search, shell and skill tools, and reaches the Core's capabilities through one CLI over a private Unix socket. No MCP and no hooks are involved:
 
 - `src/bridge.ts` listens on `<state>/bridge.sock` (mode `0600`) and mints a per-task token, injected through `request.env` with the socket path and `PATH` (`DOU_BRIDGE_SOCK`, `DOU_TASK_TOKEN`). `BU_NAME` goes with them, so the `open-browser-use` skill gives each task its own tabs.
-- `bin/dou-tool` works the same inside every SDK: `cite`, `recall`, `digest`, `stop`, `ask`, `answer`, `schedule`, `keep`, `delegate`, and `dou-tool <plugin> <action>` for plugin actions. The Core handles them all in `agent.ts`.
+- `bin/dou-tool` works the same inside every SDK: `cite`, `recall`, `digest`, `review`, `stop`, `ask`, `answer`, `schedule`, `keep`, `delegate`, and `dou-tool <plugin> <action>` for plugin actions. The Core handles them all in `agent.ts`.
 - After any SDK finishes a turn, the Core reconciles the workspace (`workspace.reconcile()`): `dou-sdk` reports its named writes and brackets each shell command so the workspace sees which files it changed; a harness without that falls back to a turn-wide Git comparison. The workspace reverts an edit to `AGENTS.md` / `CLAUDE.md` or an unreadable `定时任务.md`, computes schedule events, and commits the changed notes as one revertible commit.
 
 A `Harness` has:
@@ -49,7 +49,7 @@ A `Harness` has:
 - `capabilities?: { exec, skills, reportsWorkspaceWrites? }`; the Core reads only `reportsWorkspaceWrites`.
 - `run(signal, request, callbacks) → Promise<{ text, links }>`, which runs one turn to completion or throws.
 - `ask?(signal, system, question) → Promise<{ text, usage }>`, optional: one question to the model without tools or conversation. The Core asks it, after a reply is out, whether the task got the user what he asked for (`outcome` on the task and in the trace: 办成, 没办成 or 不确定); a harness without it leaves its tasks unjudged. It judges the reply, not whether Feishu has delivered it.
-  - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`.
+  - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`, and `readonly?` (refuse commands that may have effects, for this turn; only `dou-sdk` does).
   - `callbacks`: `onStart`, `onStepStart`, `onText`, `onStep`, `onWaiting`, `onLink`, `onModel`, `onTool`, `beforeCommand`, `beforeFileWrite` (the per-note write lock) and `onSideEffect`.
 
 `HarnessRegistry` holds the harnesses. `src/service.ts` registers all three at start, `dou-sdk` first; `DOU_HARNESS` (`dou-sdk` by default) chooses which one runs the conversation, and any of them can be named in `dou-tool delegate --harness <id>`. The Mac app passes no `DOU_HARNESS`, so only a launcher env file can set it.

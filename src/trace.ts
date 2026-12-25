@@ -19,7 +19,7 @@ const middle = (text: string, max: number) =>
 const seconds = (ms: unknown) => `${(Number(ms) / 1000).toFixed(1)} 秒`;
 
 // Every model call and tool call of every task, in full, one JSON line each, a file per day under the workspace's private
-// state. It is what tuning and the benchmark read; it is kept for two weeks and never sent anywhere. A trace that
+// state. It is what tuning, the benchmark and Dou's own look back at night read; it is kept for two weeks. A trace that
 // cannot be written must not stop the agent: the first failure goes to the host log and tracing stops.
 export class Trace {
   readonly #directory: string;

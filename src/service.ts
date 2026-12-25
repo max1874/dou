@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Agent, asking, ended, entrance, isSilentScheduled, readonlyJob } from "./agent.ts";
+import { Agent, asking, ended, entrance, isSilentScheduled, lookingBack } from "./agent.ts";
 import type { Quote, Task } from "./agent.ts";
 import { Bridge } from "./bridge.ts";
 import { errorMessage, HarnessRegistry } from "./harness.ts";
@@ -542,7 +542,7 @@ export async function serve(location: Location) {
       const { text } = await harness.ask(AbortSignal.timeout(180_000), pickKinds,
         `<howto>\n${(await workspace.howtos()).join("\n") || "none yet"}\n</howto>\n<yesterday>\n${yesterday}\n</yesterday>\n<two_weeks>\n${trace.review({ words: "" })}\n</two_weeks>`);
       for (const kind of closing ? [] : pickedKinds(text)) {
-        agent.send(`定时任务到点了（${job.when}）：${lookBack(kind)}`, readonlyJob + digest(job.key + due + kind.name));
+        agent.send(`定时任务到点了（${job.when}）：${lookBack(kind)}`, lookingBack + digest(job.key + due + kind.name));
       }
     } catch (error) {
       console.error("Dou could not look back on yesterday:", errorMessage(error));
