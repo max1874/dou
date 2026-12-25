@@ -73,7 +73,7 @@ private struct JobRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 22) {
                 Text(row.time).sized(width > 56 ? 17 : 19, .light).monospacedDigit().foregroundStyle(.secondary)
                     .fixedSize().frame(minWidth: width, alignment: .leading)
-                Text(row.job.title).text(.body).lineLimit(1)
+                Text(row.job.title).text(.body).lineLimit(2)
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 12)
