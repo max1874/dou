@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
-import { dirname, extname, isAbsolute, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { errorMessage } from "./harness.ts";
 import { jobLabel, jobTitle, next, parseSchedule, scheduleNote, undone, when } from "./schedule.ts";
 import type { Done, Job } from "./schedule.ts";
@@ -541,6 +541,12 @@ export class Workspace {
     });
   }
 
+  // The note a worker names by its own path, absolute or from its folder; nothing when that is no note here.
+  noteAt(path: string, cwd: string): string | undefined {
+    const note = relative(this.#root, resolve(cwd, path));
+    return isWorkspaceNotePath(note) ? note : undefined;
+  }
+
   // Before a harness writes a note, refuse what the commit at the end of the task could not take.
   beforeNoteWrite(path: string, content: string) {
     return this.#serial(async () => {
@@ -711,14 +717,14 @@ export class Workspace {
     if (!await push()) return "";
     const unsynced = (error: string) => {
       console.error("Dou could not push ~/AI:", error);
-      return "这次改动没同步出去，还在主 Mac 上";
+      return "这次改动还没同步出去";
     };
     // A rebase abort below must never end an operation the owner started.
     if (await this.#gitBusy()) return "笔记历史里还有进行中的操作，这次改动暂未同步";
     try {
       await this.#git("pull", "--rebase", "--quiet");
     } catch (error) {
-      return this.#git("rebase", "--abort").then(() => "别处也改了同一段，这次改动先留在主 Mac 上", () => unsynced(errorMessage(error)));
+      return this.#git("rebase", "--abort").then(() => "别处也改了同一段，这次改动还没同步出去", () => unsynced(errorMessage(error)));
     }
     const failed = await push();
     return failed && unsynced(failed);

@@ -177,7 +177,7 @@ export class DshSdk {
           cleanup();
           const code = (error as NodeJS.ErrnoException).code;
           if (code === "ENOENT") {
-            return reject(new Error(`dsh-sdk 未安装（找不到 ${this.#binary}，可在主 Mac 安装 @deepseek-ai/dsh）`));
+            return reject(new Error(`dsh-sdk 未安装（找不到 ${this.#binary}，要先安装 @deepseek-ai/dsh）`));
           }
           reject(error);
         });

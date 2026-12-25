@@ -119,7 +119,7 @@ export class Model {
       if (failure instanceof TypeError && failure.cause) {
         if (unreachable === retryDelays.length) {
           console.error("model endpoint: unreachable, waiting for it:", `${failure.message} ${String(failure.cause)}`.slice(0, 300));
-          waiting(`连不上模型服务 ${new URL(this.#endpoint).host}，主 Mac 的网络或代理可能断了。通了就接着做，不用重发`);
+          waiting(`连不上模型服务 ${new URL(this.#endpoint).host}，我这边的网络或代理可能断了。通了就接着做，不用重发`);
         }
         await pause(retryDelays[unreachable++] ?? offlineDelay, signal);
       } else {

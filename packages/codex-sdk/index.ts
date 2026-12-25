@@ -93,7 +93,7 @@ function collectPrompt(request: HarnessRequest, imageDir: string): { text: strin
 
 /**
  * Peer Codex CLI harness (`@dou/codex-sdk`).
- * Drives `codex exec --json --ephemeral --full-auto` over stdin/JSONL,
+ * Drives `codex exec --json --ephemeral --sandbox workspace-write` over stdin/JSONL,
  * implementing Dou's exact symmetric `Harness` contract with zero MCP or in-process coupling.
  */
 export class CodexSdk {
@@ -128,7 +128,7 @@ export class CodexSdk {
         "--json",
         "--ephemeral",
         "--skip-git-repo-check",
-        "--full-auto",
+        "--sandbox", "workspace-write",
         "-C", request.cwd,
       ];
       if (this.#model) args.push("-m", this.#model);
@@ -167,6 +167,7 @@ export class CodexSdk {
         let usage: Record<string, unknown> | undefined;
         let failureMessage = "";
         let stepCounter = 1;
+        const reported = new Set<string>();
 
         const handleLine = (line: string) => {
           const trimmed = line.trim();
@@ -178,7 +179,17 @@ export class CodexSdk {
             return;
           }
           const item = event.item;
-          if (event.type === "item.started" && item) {
+          // Told as soon as it is announced, so the note is taken before another task writes it.
+          if (item?.type === "file_change" && Array.isArray(item.changes) && !reported.has(String(item.id))) {
+            reported.add(String(item.id));
+            for (const ch of item.changes) {
+              const path = String(ch.path ?? "");
+              if (!path) continue;
+              const verb = ch.kind === "add" ? "write" : "edit";
+              callbacks.onStep?.({ name: verb, subject: path });
+              callbacks.onSideEffect?.({ tool: verb, summary: path, path });
+            }
+          } else if (event.type === "item.started" && item) {
             if (item.type === "command_execution" && typeof item.command === "string") {
               const cmd = item.command.trim();
               if (!/^dou-tool(?:\s|$)/u.test(cmd)) {
@@ -192,14 +203,6 @@ export class CodexSdk {
             if (item.type === "agent_message" && typeof item.text === "string" && item.text.trim()) {
               finalText = item.text.trim();
               callbacks.onText?.(finalText);
-            } else if (item.type === "file_change" && Array.isArray(item.changes)) {
-              for (const ch of item.changes) {
-                const path = String(ch.path ?? "");
-                if (!path) continue;
-                const verb = ch.kind === "add" ? "write" : "edit";
-                callbacks.onStep?.({ name: verb, subject: path });
-                callbacks.onSideEffect?.({ tool: verb, summary: path, path });
-              }
             } else if (item.type === "command_execution") {
               callbacks.onTool?.({
                 step: ++stepCounter,

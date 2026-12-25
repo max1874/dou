@@ -103,6 +103,18 @@ export async function outcome(ask: NonNullable<Harness["ask"]>, signal: AbortSig
   return { outcome: found, seen, usage };
 }
 
+// Whether a video's page was opened and no picture looked at since. The page gives a title and a description, never the
+// video: on 2026-12-24 (#534) Dou thought "I can't actually watch the video, only the title" and answered as if it had, with
+// the instructions saying not to. Its frames, read as a picture, show what is in it; its speech alone does not (#523).
+const videoSite = /^https?:\/\/(?:[\w-]+\.)*(?:(?:douyin|iesdouyin|tiktok|bilibili|kuaishou|youtube)\.com|b23\.tv|youtu\.be)\//iu;
+function unwatched(tried: readonly Tried[]) {
+  const opened = tried.findLastIndex(({ name, arguments: args, result }) => name === "web_fetch" && result !== undefined &&
+    (result.includes("这是一条视频笔记") || videoSite.test(/"url"\s*:\s*"([^"]*)"/u.exec(args)?.[1] ?? "")));
+  return opened >= 0 && !tried.slice(opened).some(({ name, result }) => name === "read" && result?.includes('"attached":true'));
+}
+const saysUnseen = /没(?:有|能|法)?[^，。！？\n]{0,6}看|看不(?:到|了)|只(?:看|读|拿)到/u;
+const unseen = `（这是 Dou 程序的检查，不是用户说的话）这一轮打开的是视频的页面，只有标题和简介，视频里的画面你一眼都没看过。如果回复谈到了视频的内容：先把视频下载下来，用 ffmpeg 抽帧拼成一张图，用 read 看过再说；拿不到视频，就在回复里直说只看到了标题和简介，不要接着标题往下编。如果回复没有谈视频的内容，原样重新给出。不要提到这次检查。`;
+
 function briefPrompt(prompt: string, max = 120): string {
   const oneLine = prompt.replace(/\s+/gu, " ").trim();
   return oneLine.length > max ? oneLine.slice(0, max) + "…" : oneLine;
@@ -273,8 +285,8 @@ type TurnEdits = { baselineDirty?: Set<string>; beforeSchedule?: Job[]; observed
 type Running = {
   controller: AbortController; done: Promise<void>; again?: boolean; asked?: boolean;
   writing?: Set<string>;
-  // The program has said once that the reply claimed something with nothing behind it: a promise to speak later, or that a
-  // thing cannot be done when no tool was tried.
+  // The program has said once that the reply claimed something with nothing behind it: a promise to speak later, that a
+  // thing cannot be done when no tool was tried, or what is in a video nobody looked at.
   pressed?: boolean;
   tried: Tried[];
   presentations?: { text: string; version?: string }[];
@@ -655,7 +667,7 @@ export class Agent {
         task.status = "未完成";
         task.endedAt = Date.now();
         task.failure = task.effects?.length
-          ? "主 Mac 在办这件事时重启了。上次操作可能已经生效，我没有重复执行。请先在对应的应用或文件里核对结果。" +
+          ? "办这件事时我重启了。上次操作可能已经生效，我没有重复执行。请先在对应的应用或文件里核对结果。" +
             (task.changes.length ? "这次的笔记改动列在下面。" : "")
           : task.changes.length
             ? "重启打断了这件事。它已经动过下面的文件，所以没有自动重做；请看一下再重新发起。"
@@ -894,20 +906,22 @@ export class Agent {
     });
 
     const refused = new Map<string, string>();
+    const take = (path: string) => {
+      for (const other of this.#running.values()) {
+        if (other !== run && other.writing?.has(path)) throw new Error("另一件事正在改这篇笔记，请等它完成再改。");
+      }
+      (run.writing ??= new Set()).add(path);
+    };
     const beforeFileWrite: NonNullable<HarnessCallbacks["beforeFileWrite"]> = async (path, content) => {
       signal.throwIfAborted();
       if (!isWorkspaceNotePath(path)) return void observed?.add(path);
-      const writing = run.writing ??= new Set();
-      const first = !writing.has(path);
+      const first = !run.writing?.has(path);
       try {
-        for (const other of this.#running.values()) {
-          if (other !== run && other.writing?.has(path)) throw new Error("另一件事正在改这篇笔记，请等它完成再改。");
-        }
-        writing.add(path);
+        take(path);
         await this.#workspace.beforeNoteWrite(path, content);
         signal.throwIfAborted();
       } catch (error) {
-        if (first) writing.delete(path);
+        if (first) run.writing?.delete(path);
         refused.set(path, errorMessage(error));
         throw error;
       }
@@ -1025,7 +1039,10 @@ export class Agent {
           const worker = this.#harnesses.get(harnessId);
           const workerCwd = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : this.#workspace.root;
           this.#step(task, { name: "delegate", subject: `${worker.id}: ${brief.slice(0, 60)}` });
-          const workerResult = await worker.run(signal, {
+          // The claude and codex CLIs say which file they are writing but cannot be refused one, so a worker that reaches a
+          // note another task is writing is stopped there.
+          const conflict = new AbortController();
+          const workerResult = await worker.run(AbortSignal.any([signal, conflict.signal]), {
             system: `You are an isolated subharness worker delegated by Dou (the leader harness). Complete the brief cleanly and return a concise, verified result in the user's language. No test or check suites on Max's machines: do not run test runners, focused test files, lint, type checks, build sweeps, or repository preflights locally; verify by exercising the product directly or pushing and reading CI.`,
             history: [],
             prompt: brief,
@@ -1038,10 +1055,15 @@ export class Agent {
               if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);
             },
             onSideEffect: effect => {
-              if (effect.path && isWorkspaceNotePath(effect.path) && workerCwd === this.#workspace.root) {
-                recordNoteWrite(effect.path);
-              } else {
+              try {
+                const note = effect.path && this.#workspace.noteAt(effect.path, workerCwd);
+                if (note) {
+                  take(note);
+                  recordNoteWrite(note);
+                } else (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
+              } catch (error) {
                 (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
+                conflict.abort(error);
               }
               this.#store.save();
             },
@@ -1126,6 +1148,7 @@ export class Agent {
           // A shell command that edited the schedule shows only in its own summary until the turn's reconciliation.
           const scheduled = task.changes.includes(scheduleNote) || task.effects?.some(effect => effect.includes(scheduleNote));
           const claim = !run.tried.length && cannot.test(text) ? "untried"
+            : unwatched(run.tried) && !saysUnseen.test(text) ? "unseen"
             : entrance(task) !== "schedule" && !scheduled && promisesLater(text) ? "unbacked" : undefined;
           if (!claim) return;
           run.pressed = true;
@@ -1133,7 +1156,7 @@ export class Agent {
           // What streamed to the apps is not the answer; nor is it what a stop or failure from here would leave.
           task.result = "";
           this.#events.changed(task);
-          return claim === "untried" ? untried : unbacked;
+          return { untried, unseen, unbacked }[claim];
         },
         onSideEffect: effect => {
           // An attempt being stopped or started over writes and runs nothing more.
