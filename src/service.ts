@@ -883,8 +883,8 @@ export async function serve(location: Location) {
       const record = store.value.schedule[job.key];
       if (job.action === "发" || !record || record.found) continue;
       const last = record.told ? { at: record.runs?.findLast(run => run.result === "told")?.at ?? record.fired ?? record.checked, said: record.told }
-        : runsOf(job).find(run => run.said);
-      if (last) record.found = { at: last.at, text: clip(last.said.split("\n").find(line => line.trim())!.trim()) };
+        : runsOf(job).find(run => run.said.trim());
+      if (last?.said.trim()) record.found = { at: last.at, text: clip(last.said.trim().split("\n")[0]!) };
     }
     store.save();
     await stopped;

@@ -53,10 +53,11 @@ public struct ThingsView: View {
     @ViewBuilder private func next(_ things: Schedule.Things) -> some View {
         let shown = fitting(things.days)
         VStack(alignment: .leading, spacing: 0) {
-            Heading("接下来").padding(.bottom, 8)
-            ForEach(conversation.schedule?.errors ?? [], id: \.self) { Trouble($0).padding(.vertical, 6) }
-            if things.days.isEmpty, conversation.schedule != nil {
-                Text("没有等着你做的事").text(.body).foregroundStyle(.secondary).padding(.vertical, 12)
+            // Before the first schedule has come, a title would stand over nothing.
+            if let schedule = conversation.schedule {
+                Heading("接下来").padding(.bottom, 8)
+                ForEach(schedule.errors, id: \.self) { Trouble($0).padding(.vertical, 6) }
+                if things.days.isEmpty { Text("没有等着你做的事").text(.body).foregroundStyle(.secondary).padding(.vertical, 12) }
             }
             DayList(days: shown)
             if shown.count < things.days.count || !things.paused.isEmpty { More(after: shown.last?.id ?? "", first: shown.isEmpty) }

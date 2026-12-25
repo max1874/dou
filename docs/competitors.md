@@ -187,6 +187,7 @@ Compared 2026-12-14 from their own pages (Max: "来看看 muse dot 和 cue"); no
 | Background work | A dedicated cloud computer per person (Muse Secure VM) that keeps going with the app closed, with a full record of what it did and plans | Its own cloud computer; a stuck task waits for you; its browser can be watched and taken over | A computer per agent |
 | Its own identity | A Muse email address; pays with Stripe Link single-use cards | Its own `@dotmail.com` address, fixed once set | Its own email, phone number and wallet per agent |
 | Outside actions | A separate agent, Sentinel, gates the network; asks before sending or paying | Three tiers: the most sensitive (passwords, transfers) only by you, deletions asked each time, recurring messages pre-approved; one approved send is not a standing one; user rules | Pays within a budget you set |
+| Where connections are managed | Connected in the conversation, managed in Settings → Connectors | Customize → Plugins | Not documented |
 | Price and reach | Mostly free plus a subscription; US 2026-09-08, Singapore 10-27, EU 12-07 | In Plus and Pro, EU, UK and Switzerland included; business plans billed from 2027-01-14 | Invite code, free; iOS in review |
 
 For Dou (discussion, nothing decided):
