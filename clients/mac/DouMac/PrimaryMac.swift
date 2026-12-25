@@ -56,7 +56,7 @@ final class PrimaryMac {
     private var checkedLogin = false
     private(set) var loginNotice: String?
     /// Whether a host is running and watched from here until it ends.
-    private var watching = false
+    private var watching = false { didSet { if watching { retry?.cancel() } } }
     private var tried = ContinuousClock.now
     private var pause = Duration.seconds(1)
     private var retry: Task<Void, Never>?
@@ -325,7 +325,6 @@ final class PrimaryMac {
     /// means to stop it quits the app first.
     func start() throws {
         guard !watching else { return }
-        retry?.cancel()
         tried = .now
         let install = try Self.installation()
         _ = try Self.notesFolder()

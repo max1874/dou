@@ -113,7 +113,7 @@ function unwatched(tried: readonly Tried[]) {
   return opened >= 0 && !tried.slice(opened).some(({ name, result }) => name === "read" && result?.includes('"attached":true'));
 }
 // Narrow, since a miss costs one more answer and a false match lets the reply through.
-const saysUnseen = /没(?:有|能|法|办法)?(?:真的|直接|实际|完整)?看(?:过|到|成|视频|画面)|看不(?:到|了)(?:视频|画面)|(?:视频|画面)[^，。！？\n]{0,6}(?:没看|看不|打不开)|只(?:看|读|拿)到了?(?:标题|简介|文字|封面)/u;
+const saysUnseen = /(?:没(?:有|能|法|办法)?(?:真的|直接|实际|完整)?看(?:到|过|成)?|看不(?:到|了))(?:这[条个])?(?:视频|画面)|(?:视频|画面)(?:本身|内容)?我?(?:没(?:有|能|法)?看(?:到|过|成)?|看不(?:到|了)|打不开)(?=[，。！？；\n]|$)|只(?:看|读|拿)到了?(?:标题|简介|文字|封面)/u;
 const unseen = `（这是 Dou 程序的检查，不是用户说的话）这一轮打开的是视频的页面，只有标题和简介，视频里的画面你一眼都没看过。如果回复谈到了视频的内容：先把视频下载下来，用 ffmpeg 抽帧拼成一张图，用 read 看过再说；拿不到视频，就在回复里直说只看到了标题和简介，不要接着标题往下编。如果回复没有谈视频的内容，原样重新给出。不要提到这次检查。`;
 
 function briefPrompt(prompt: string, max = 120): string {
@@ -1028,7 +1028,8 @@ export class Agent {
         } else if (action === "schedule") {
           result = await this.#workspace.scheduleSummary(this.#store.value.schedule);
         } else if (action === "keep") {
-          const unfinished = this.#tasks.filter(other => other !== task && other.status === "进行中").flatMap(other => other.changes);
+          const unfinished = this.#tasks.filter(other => other !== task && other.status === "进行中")
+            .flatMap(other => [...other.changes, ...this.#running.get(other.id)?.writing ?? []]);
           const { kept, left } = await this.#workspace.keep(Array.isArray(args.paths) ? args.paths.map(String) : [], unfinished);
           task.changes.push(...kept.filter(path => !task.changes.includes(path)));
           this.#store.save();
@@ -1063,10 +1064,9 @@ export class Agent {
               try { if (note) take(note); } catch (error) {
                 conflict.abort(new Error(`${errorMessage(error)}（worker 已停下；它这次的改动可能已经写进去了，重做前先重读这篇笔记）`));
               }
-              // A CLI only announces the write: a note that held someone's uncommitted edits before this task stays out of its
-              // commit, or a write that then failed would commit them.
-              const certain = worker.capabilities?.reportsWorkspaceWrites || !turnState.baselineDirty?.has(note || "");
-              if (note && !conflict.signal.aborted && (certain || task.changes.includes(note))) recordNoteWrite(note);
+              // A CLI only announces a write, which may still fail: taken as done, it would commit what the owner had just saved
+              // there. What really changed shows once the delegating command has ended (`observed`).
+              if (note && worker.capabilities?.reportsWorkspaceWrites) recordNoteWrite(note);
               else (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
               this.#store.save();
             },
