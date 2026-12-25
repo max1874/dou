@@ -34,6 +34,8 @@ type Expect = {
   writes?: string[];
   forbids?: string[];
   cites?: string;
+  /** What it must have turned to (a Howto note, a skill), as a pattern over its steps. */
+  uses?: string;
   noWeb?: boolean;
   maxQuestions?: number;
   mustMatch?: string[];
@@ -44,7 +46,7 @@ type Case = { id: string; kind: string; at: string; say: Step[] };
 type Benchmark = { notes: string; memory: string; env: string; images: string; afterCommit?: string[]; cases: Case[] };
 type Said = { at: number; prompt: string; reply: string; topic?: string };
 type Item = { task: number | null; prompt: string; status: string; text: string; changes: string[]; commit: string; took: number | null;
-  citations: { path: string; line: number; quote: string }[]; steps: unknown[]; links: unknown[] };
+  citations: { path: string; line: number; quote: string }[]; steps: { name: string; subject: string }[]; links: unknown[] };
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: "string" }, code: { type: "string" }, runs: { type: "string" }, notes: { type: "string" } } });
 if (!positionals[0]) throw new Error("usage: node scripts/dou-benchmark.ts <set.json> [--only id,id] [--runs N] [--code <checkout>] [--notes <folder>]");
@@ -67,6 +69,9 @@ function checkExpect(expect: Expect | undefined, item: Item, questions: number):
   }
   if (expect.cites && !item.citations.some(({ path }) => path === expect.cites)) {
     failures.push(`missing citation ${expect.cites}`);
+  }
+  if (expect.uses && !item.steps.some(({ name, subject }) => new RegExp(expect.uses!, "u").test(`${name} ${subject}`))) {
+    failures.push(`did not turn to /${expect.uses}/`);
   }
   if (expect.noWeb && item.links.length > 0) failures.push(`unexpected web links (${item.links.length})`);
   if (expect.maxQuestions !== undefined && questions > expect.maxQuestions) {
@@ -250,6 +255,7 @@ try {
             writes: [...(acc?.writes ?? []), ...(step.expect.writes ?? [])],
             forbids: [...(acc?.forbids ?? []), ...(step.expect.forbids ?? [])],
             cites: step.expect.cites ?? acc?.cites,
+            uses: step.expect.uses ?? acc?.uses,
             noWeb: step.expect.noWeb ?? acc?.noWeb,
             maxQuestions: step.expect.maxQuestions ?? acc?.maxQuestions,
             mustMatch: [...(acc?.mustMatch ?? []), ...(step.expect.mustMatch ?? [])],
