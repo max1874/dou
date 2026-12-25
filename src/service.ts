@@ -559,7 +559,7 @@ export async function serve(location: Location) {
       }
       // A look that prints nothing says nothing of how things stand: at night a script keeps quiet.
       if (failure === undefined && record.found?.text === unseeing) delete record.found;
-      const stands = failure !== undefined ? record.failures >= 3 ? unseeing : "" : gist(text || !record.found && record.told || "");
+      const stands = failure !== undefined ? record.failures >= 3 ? unseeing : "" : gist(text);
       if (stands && (fresh || clip(stands) !== record.found?.text)) record.found = { at: now, text: clip(stands) };
       store.save();
       if (record.over) await end(job);
@@ -845,13 +845,10 @@ export async function serve(location: Location) {
         }
         if (stands.done !== done) {
           const taken = record.done?.find(done => done.due === due);
-          // Its time came while it was ticked, so it was not said: taken back, it is, before anything else is saved.
-          if (taken?.held) {
-            delete taken.held;
-            fire(job, due, now);
-          }
           const others = (record.done ?? []).filter(done => done.due !== due && (done.due > record.checked || sameDay(done.at, now)));
           record.done = done ? [...others, { due, at: now }] : others;
+          // Its time came while it was ticked, so it was not said: taken back, it is, in the save that takes it back.
+          if (taken?.held) fire(job, due, now);
           agent.recordNotice({ key: "d-" + digest(key + now), at: now, text: `${done ? "做完了" : "又标回没做"} · ${jobTitle(job, due)}（${when(due, now)}）`, entrance: app }, appTick, true);
           store.save();
         }
