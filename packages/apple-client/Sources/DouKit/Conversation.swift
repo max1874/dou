@@ -37,6 +37,8 @@ public final class Conversation {
     public var gmailClientConfigured: Bool? { mail?.gmailClientConfigured }
     /// The scheduled jobs, read on connecting and kept current by the stream.
     public private(set) var schedule: Schedule?
+    /// What the search page opens on, kept so it is there at once the next time.
+    private(set) var recent: Recent?
     /// Whether Dou's Feishu entrance is on, as of the last snapshot.
     public private(set) var feishu = false
     /// The model Dou talks to, e.g. "deepseek-flash".
@@ -135,6 +137,7 @@ public final class Conversation {
         shown = nil
         replying = nil
         unread = nil
+        recent = nil
         for task in imageTasks.values { task.cancel() }
         imageTasks.removeAll()
         connection = .connecting
@@ -430,6 +433,17 @@ public final class Conversation {
         guard let task = item.task else { return }
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         try await client.undo(task: task)
+    }
+
+    /// The result arrives as a schedule event.
+    func tick(_ job: Schedule.Job, due: Date, done: Bool) async throws {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        try await client.tick(job.key, due: due, done: done)
+    }
+
+    /// A Dou from before it listed them has none to show.
+    func refreshRecent() async {
+        if let latest = try? await client?.recent() { recent = latest }
     }
 
     /// The result arrives as a schedule event and, for a change, an event line in the conversation.

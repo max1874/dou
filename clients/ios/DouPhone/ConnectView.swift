@@ -57,14 +57,14 @@ final class Pairing {
 struct FirstRun: View {
     let connected: (Account) -> Void
     @State private var pairing = Pairing()
-    @State private var path: [Opened] = []
+    @State private var typing = false
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
                 Face(size: 168)
-                Text("在 Mac 上打开 Dou，\n点「连接其他设备」")
+                Text("在 Mac 上打开 Dou，\n点「设置 › 设备」")
                     .text(.body)
                     .lineSpacing(6)
                     .multilineTextAlignment(.center)
@@ -78,7 +78,7 @@ struct FirstRun: View {
                 }
                 HStack(spacing: 36) {
                     if pairing.scans { Button("粘贴链接", action: pairing.paste).frame(minHeight: 44) }
-                    Button("输入地址") { path = [.address] }.frame(minHeight: 44)
+                    Button("输入地址") { typing = true }.frame(minHeight: 44)
                 }
                 .buttonStyle(PressStyle())
                 .text(.body)
@@ -91,7 +91,7 @@ struct FirstRun: View {
             .frame(maxWidth: 440)
             .frame(maxWidth: .infinity)
             .page()
-            .navigationDestination(for: Opened.self) { _ in AddressPage(pairing: pairing, current: nil).page().barBack() }
+            .navigationDestination(isPresented: $typing) { AddressPage(pairing: pairing, current: nil).page().barBack() }
         }
         .modifier(Scanning(pairing: pairing))
         .onAppear { pairing.connected = connected }
@@ -101,8 +101,8 @@ struct FirstRun: View {
 
 /// How this iPhone reaches Dou, once it does.
 struct PhonePage: View {
-    @Environment(\.conversationActions) private var actions
     let pairing: Pairing
+    let typeAddress: () -> Void
     let forget: () -> Void
     @State private var forgetting = false
 
@@ -112,7 +112,7 @@ struct PhonePage: View {
                 PageTitle("这台 iPhone").padding(.bottom, 18)
                 if pairing.scans { row(.scan, "重新扫码", first: true) { pairing.scanning = true } }
                 row(.paste, "粘贴链接", first: !pairing.scans, action: pairing.paste)
-                row(.pencil, "输入地址") { actions.open(.address) }
+                row(.pencil, "输入地址", action: typeAddress)
                 PairingTrouble(pairing: pairing).padding(.top, 24)
             }
             .disabled(pairing.checking)

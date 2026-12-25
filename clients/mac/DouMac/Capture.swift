@@ -9,7 +9,7 @@ import SwiftUI
 /// server takes the picture because `cacheDisplay` draws SwiftUI's
 /// shapes with stray edges and leaves out freshly inserted rows.
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
-/// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it beside the page.
+/// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose name or text contains it.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead; `DOU_CAPTURE_THREAD=<task>` that task's thread.
 /// - `DOU_CAPTURE_REPLY=<item id>[/dou]` answers Max's message of that item (or Dou's answer), as 回复 in its menu does.
 /// - `DOU_CAPTURE_AS=primary|secondary` shows the settings rows that Mac would have, over the development service.
@@ -26,7 +26,8 @@ import SwiftUI
 ///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
-/// - `DOU_CAPTURE_SECTION=schedule|search|dou|gmail|pairing` goes to that page, or opens it in the panel; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_SECTION=things|later|search|general|connections|devices` goes to that page, or opens the settings window at
+///   it, which is then the one clicked and taken; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_CAPTURE_OFFLINE=1` takes the window as soon as it shows a conversation, connected or not: what it opens on from its cache.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
@@ -51,9 +52,9 @@ enum Capture {
 }
 
 extension View {
-    func capture() -> some View {
+    func capture(settings: Bool = false) -> some View {
         #if DEBUG
-        modifier(CaptureModifier())
+        modifier(CaptureModifier(settings: settings))
         #else
         self
         #endif
@@ -63,13 +64,26 @@ extension View {
 #if DEBUG
 private struct CaptureModifier: ViewModifier {
     @Environment(Model.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    let settings: Bool
     @State private var window: NSWindow?
+    /// The settings window, once it is open: it is over the main one, and what is clicked and taken.
+    @MainActor private static var front: NSWindow?
 
     func body(content: Content) -> some View {
         if Capture.mode != nil {
             content
                 .background(WindowReader(window: $window))
-                .task(id: window) { if let window { await prepare(window) } }
+                .task(id: window) {
+                    guard let window else { return }
+                    if settings {
+                        window.setFrameAutosaveName("")
+                        window.setFrameOrigin(NSPoint(x: 20000, y: -20000))
+                        Self.front = window
+                    } else {
+                        await prepare(window)
+                    }
+                }
         } else {
             content
         }
@@ -90,18 +104,23 @@ private struct CaptureModifier: ViewModifier {
             await until { model.conversation.connection == .online && model.conversation.schedule != nil }
         }
         switch environment["DOU_CAPTURE_SECTION"] {
-        case "schedule": model.show(.schedule)
+        case "things": model.show(.things)
+        case "later":
+            model.show(.things)
+            model.open(.later(after: Date.now.beijingDay))
         case "search": model.show(.search)
-        case "dou": model.open(.dou)
-        case "gmail": model.open(.gmail)
-        case "pairing": model.open(.pairing)
+        case let section?:
+            guard let page = ["general": Model.Settings.general, "connections": .connections, "devices": .devices][section] else { break }
+            model.settings = page
+            openWindow(id: "settings")
+            await until { Self.front != nil }
         default: break
         }
         if let text = environment["DOU_CAPTURE_SEARCH"] {
             model.search = text
             model.show(.search)
         }
-        if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
+        if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.title.contains(text) || $0.text.contains(text) }) {
             model.open(.job(job.id))
         }
         if let task = environment["DOU_CAPTURE_THREAD"].flatMap(Int.init) { model.open(.thread(task)) }
@@ -130,7 +149,7 @@ private struct CaptureModifier: ViewModifier {
         // The conversation settles at its end and its pictures load before anything in it is clicked.
         if environment["DOU_CAPTURE_CLICK"] != nil { try? await Task.sleep(for: .seconds(1.5)) }
         for point in environment["DOU_CAPTURE_CLICK"]?.split(separator: ";") ?? [] {
-            let window = window.attachedSheet ?? window
+            let window = front(over: window)
             if point.hasPrefix("text=") {
                 if let editor = window.firstResponder as? NSTextView {
                     editor.insertText(String(point.dropFirst(5)), replacementRange: editor.selectedRange())
@@ -202,6 +221,7 @@ private struct CaptureModifier: ViewModifier {
             fflush(stdout)
         }
         guard Capture.mode != "stay" else { return }
+        let main = window, window = front(over: main)
         window.alphaValue = 1
         window.attachedSheet?.alphaValue = 1
         for child in window.childWindows ?? [] { child.alphaValue = 1 }
@@ -215,13 +235,18 @@ private struct CaptureModifier: ViewModifier {
         }
         print("ready \(window.windowNumber)")
         fflush(stdout)
-        if let play = environment["DOU_CAPTURE_PLAY"] { await self.play(play, in: window) }
+        if let play = environment["DOU_CAPTURE_PLAY"] { await self.play(play, in: main) }
+    }
+
+    private func front(over window: NSWindow) -> NSWindow {
+        if let settings = Self.front, settings.isVisible { return settings.attachedSheet ?? settings }
+        return window.attachedSheet ?? window
     }
 
     private func play(_ change: String, in window: NSWindow) async {
         let steps: [() -> Void] = switch change {
         case "panel":
-            [{ model.open(.dou) }, { model.closePanel() }]
+            [{ model.open(.note(NoteReference(path: scheduleNote, line: nil))) }, { model.closePanel() }]
         default: [{}, {}]
         }
         try? await Task.sleep(for: .seconds(1))

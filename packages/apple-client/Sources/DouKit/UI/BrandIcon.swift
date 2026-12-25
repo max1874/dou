@@ -94,36 +94,46 @@ private struct GmailGlyph: View {
 private struct FeishuGlyph: View {
     var body: some View {
         Canvas { context, size in
-            let sx = size.width / 24
-            let sy = size.height / 24
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: (3 + x * 18 / 331) * size.width / 24, y: (3 + y * 18 / 331) * size.height / 24) }
 
-            // Upper-left teal wing
+            // The teal leaf behind, folded over at its top edge
             var teal = Path()
-            teal.move(to: p(4.2, 5.4))
-            teal.addCurve(to: p(14.8, 11.8), control1: p(7.6, 6.5), control2: p(12.0, 9.0))
-            teal.addLine(to: p(10.6, 14.9))
-            teal.addCurve(to: p(4.2, 5.4), control1: p(7.4, 12.1), control2: p(5.4, 8.7))
+            teal.move(to: p(56, 34.5))
+            teal.addLine(to: p(199, 34.5))
+            teal.addCurve(to: p(213, 41), control1: p(205, 34.5), control2: p(209, 36.5))
+            teal.addCurve(to: p(248, 114), control1: p(228, 60), control2: p(241, 86))
+            teal.addCurve(to: p(202, 141), control1: p(230, 119), control2: p(215, 128))
+            teal.addLine(to: p(171, 172))
+            teal.addCurve(to: p(54.5, 39.5), control1: p(143, 120), control2: p(105, 75))
+            teal.addCurve(to: p(56, 34.5), control1: p(52, 37.5), control2: p(53, 34.5))
             teal.closeSubpath()
-            context.fill(teal, with: .color(Color(red: 0.0, green: 0.839, blue: 0.725)))
+            context.fill(teal, with: .color(Color(red: 0, green: 0.839, blue: 0.725)))
 
-            // Right deep-blue wing
-            var deepBlue = Path()
-            deepBlue.move(to: p(19.6, 17.4))
-            deepBlue.addCurve(to: p(13.2, 9.5), control1: p(18.1, 14.8), control2: p(15.7, 11.6))
-            deepBlue.addLine(to: p(18.0, 6.3))
-            deepBlue.addCurve(to: p(19.6, 17.4), control1: p(19.2, 9.7), control2: p(19.8, 13.9))
-            deepBlue.closeSubpath()
-            context.fill(deepBlue, with: .color(Color(red: 0.078, green: 0.337, blue: 0.941)))
-
-            // Lower vibrant-blue fold
+            // The blue body
             var blue = Path()
-            blue.move(to: p(10.6, 14.9))
-            blue.addLine(to: p(14.8, 11.8))
-            blue.addCurve(to: p(19.6, 17.4), control1: p(16.6, 13.6), control2: p(18.3, 15.6))
-            blue.addCurve(to: p(8.4, 15.6), control1: p(15.9, 18.5), control2: p(11.8, 17.8))
+            blue.move(to: p(1, 114.5))
+            blue.addCurve(to: p(6, 113), control1: p(1, 111.5), control2: p(4, 111))
+            blue.addCurve(to: p(129.5, 202.5), control1: p(43, 150), control2: p(85, 181))
+            blue.addLine(to: p(282, 201))
+            blue.addCurve(to: p(115, 296), control1: p(252, 259), control2: p(189, 296))
+            blue.addCurve(to: p(7, 263), control1: p(74, 296), control2: p(37, 284))
+            blue.addCurve(to: p(1, 251), control1: p(3, 260), control2: p(1, 256))
             blue.closeSubpath()
-            context.fill(blue, with: .color(Color(red: 0.2, green: 0.439, blue: 1.0)))
+            context.fill(blue, with: .color(Color(red: 0.2, green: 0.439, blue: 1)))
+
+            // The navy wing in front
+            var navy = Path()
+            navy.move(to: p(129.5, 202.5))
+            navy.addCurve(to: p(171, 172), control1: p(146, 194), control2: p(159, 184))
+            navy.addLine(to: p(202, 141))
+            navy.addCurve(to: p(283, 108.5), control1: p(224, 119), control2: p(252, 108.5))
+            navy.addCurve(to: p(330.5, 120), control1: p(300, 108.5), control2: p(316, 113))
+            navy.addCurve(to: p(307, 150), control1: p(320, 128), control2: p(313, 138))
+            navy.addLine(to: p(289, 186))
+            navy.addCurve(to: p(209, 230.5), control1: p(274, 217), control2: p(244, 234.5))
+            navy.addCurve(to: p(129.5, 202.5), control1: p(182, 225), control2: p(155, 215))
+            navy.closeSubpath()
+            context.fill(navy, with: .color(Color(red: 0.075, green: 0.235, blue: 0.604)))
         }
     }
 }

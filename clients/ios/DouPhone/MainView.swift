@@ -16,6 +16,8 @@ struct MainView: View {
 
     private enum Screen: Hashable {
         case opened(Opened), search
+        /// Dou himself, and what his page leads to.
+        case dou, gmail, phone, address
     }
 
     var body: some View {
@@ -27,9 +29,9 @@ struct MainView: View {
             .clearOfFold()
             .page()
             .toolbar {
-                FaceItem(offline: offline) { path.append(.opened(.dou)) }
+                FaceItem(offline: offline) { path.append(.dou) }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { path.append(.opened(.schedule)) } label: { Icon(.clock, size: 22) }.accessibilityLabel("定时任务")
+                    Button { path.append(.opened(.things)) } label: { Icon(.ticked, size: 22) }.accessibilityLabel("事情")
                     Button { path.append(.search) } label: { Icon(.search, size: 22) }.accessibilityLabel("搜索")
                 }
                 .bare()
@@ -45,6 +47,14 @@ struct MainView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                     case .opened(let opened): page(opened)
+                    case .dou: DouPage(openMail: { path.append(.gmail) }, openPhone: { path.append(.phone) })
+                    case .gmail: GmailPage()
+                    case .phone:
+                        PhonePage(pairing: pairing, typeAddress: { path.append(.address) }) {
+                            Account.forget()
+                            account = nil
+                        }
+                    case .address: AddressPage(pairing: pairing, current: account?.relay == nil ? account : nil)
                     }
                 }
                 .clearOfFold()
@@ -72,27 +82,11 @@ struct MainView: View {
 
     @ViewBuilder private func page(_ opened: Opened) -> some View {
         switch opened {
-        case .schedule: ScheduleList()
+        case .things: ThingsView()
+        case .later(let day): LaterView(after: day)
         case .job(let id): JobDetail(id)
         case .note(let reference): NoteView(reference)
         case .thread(let id): ThreadView(id)
-        case .gmail: GmailPage()
-        case .address: AddressPage(pairing: pairing, current: account?.relay == nil ? account : nil)
-        case .phone, .pairing:
-            PhonePage(pairing: pairing) {
-                Account.forget()
-                account = nil
-            }
-        case .dou:
-            DouPage { first in
-                Button { path.append(.opened(.phone)) } label: {
-                    Line(first: first) {
-                        LineIcon(.scan)
-                        Text("这台 iPhone")
-                    }
-                }
-                .buttonStyle(PressStyle())
-            }
         }
     }
 
@@ -102,7 +96,7 @@ struct MainView: View {
     }
 
     private func pairAgain() {
-        path = [.opened(.phone)]
+        path = [.phone]
         pairing.scanning = pairing.scans
     }
 
@@ -152,7 +146,7 @@ struct MainView: View {
 
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `dou`, `gmail`, `phone`, `typed` (the address page), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
+    /// anyone tapping: `things`, `later`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `dou`, `gmail`, `phone`, `typed` (the address page), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
@@ -160,22 +154,58 @@ struct MainView: View {
             attachments = Attachment.files(at: show.dropFirst(7).split(separator: ";").map { URL(fileURLWithPath: String($0)) })
         } else if let match = show.wholeMatch(of: /note:(.+):(\d+)/) {
             path = [.opened(.note(NoteReference(path: String(match.1), line: Int(match.2))))]
-        } else if show.hasPrefix("job:"), let job = conversation.schedule?.jobs.first(where: { $0.text.contains(show.dropFirst(4)) }) {
-            path = [.opened(.schedule), .opened(.job(job.id))]
+        } else if show.hasPrefix("job:"), let job = conversation.schedule?.jobs.first(where: { $0.title.contains(show.dropFirst(4)) || $0.text.contains(show.dropFirst(4)) }) {
+            path = [.opened(.things), .opened(.job(job.id))]
         } else if show.hasPrefix("thread:"), let id = Int(show.dropFirst(7)) {
             path = [.opened(.thread(id))]
         } else if show.hasPrefix("search") {
             search = String(show.dropFirst(7))
             path = [.search]
-        } else if show == "schedule" {
-            path = [.opened(.schedule)]
-        } else if let page = ["dou": Opened.dou, "gmail": .gmail, "phone": .phone, "typed": .address][show] {
-            path = [.opened(page)]
+        } else if show == "later" {
+            path = [.opened(.things), .opened(.later(after: Date.now.beijingDay))]
+        } else if let page = ["things": Screen.opened(.things), "dou": .dou, "gmail": .gmail, "phone": .phone, "typed": .address][show] {
+            path = [page]
         } else if show == "scan" {
             pairing.scanning = true
         }
     }
     #endif
+}
+
+/// Dou himself: his mark, what he is connected to, and how this iPhone reaches him.
+private struct DouPage: View {
+    @Environment(Conversation.self) private var conversation
+    let openMail: () -> Void
+    let openPhone: () -> Void
+
+    var body: some View {
+        let mail = conversation.mailAccounts
+        ScrollView {
+            VStack(spacing: 0) {
+                Face(size: 118).padding(.top, 12).padding(.bottom, 48)
+                if !mail.isEmpty {
+                    Button(action: openMail) {
+                        ServiceLine("Gmail", first: true) { ServiceIcon(.gmail) } trailing: {
+                            if mail.contains(where: { !$0.authorized }) { Text("授权过期").text(.callout).foregroundStyle(Tokens.danger) }
+                            Icon(.forward, size: 14).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(PressStyle())
+                }
+                OtherServices(first: mail.isEmpty)
+                Button(action: openPhone) {
+                    ServiceLine("这台 iPhone", first: mail.isEmpty && !conversation.feishu && conversation.plugins.allSatisfy { $0.name == "mail" }) {
+                        Icon(.scan, size: 21)
+                    } trailing: {
+                        Icon(.forward, size: 14).foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(PressStyle())
+            }
+            .pageMargins()
+        }
+        .task { await conversation.refreshPlugins() }
+    }
 }
 
 /// The mailboxes Dou reads, connected on the Mac he runs on.

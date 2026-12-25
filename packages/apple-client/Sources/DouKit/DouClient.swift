@@ -271,6 +271,14 @@ public struct DouClient: Sendable {
         let _: Done = try await call("POST", "/v1/jobs/\(key)/\(action.rawValue)")
     }
 
+    /// Ticks off the time of a job the list shows, or takes that back. The time goes back in the service's own milliseconds.
+    func tick(_ key: String, due: Date, done: Bool) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("POST", "/v1/jobs/\(key)/\(done ? "tick" : "untick")", body: ["due": (due.timeIntervalSince1970 * 1000).rounded()])
+    }
+
+    func recent() async throws -> Recent { try await call("GET", "/v1/recent") }
+
     private func act(_ action: String, _ task: Int) async throws -> Bool {
         struct Done: Decodable { var ok: Bool }
         let done: Done = try await call("POST", "/v1/tasks/\(task)/\(action)")

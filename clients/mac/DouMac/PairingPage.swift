@@ -2,25 +2,25 @@ import CoreImage.CIFilterBuiltins
 import DouKit
 import SwiftUI
 
-/// The code a phone or another Mac pairs with, here in the window so the link never passes through a chat.
+/// The code a phone or another Mac pairs with, here in the settings so the link never passes through a chat.
 struct PairingPage: View {
     @Environment(Model.self) private var model
     @State private var link: String?
     @State private var copied = false
 
     var body: some View {
-        ScrollView {
+        Group {
             VStack(alignment: .leading, spacing: 0) {
-                PageTitle("连接其他设备").padding(.bottom, 28)
+                Text("连接其他设备").text(.headline).accessibilityAddTraits(.isHeader).padding(.bottom, 20)
                 if let link, let code = Self.code(link) {
                     Image(decorative: code, scale: 1)
                         .interpolation(.none)
                         .resizable()
                         .aspectRatio(1, contentMode: .fit)
-                        .padding(24)
+                        .padding(20)
                         .background(.white, in: .rect(cornerRadius: 22, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Tokens.line))
-                        .frame(maxWidth: 304)
+                        .frame(width: 304)
                     HStack(spacing: 12) {
                         Text("这个码等于口令，别给别人").text(.body)
                         Spacer(minLength: 0)
@@ -40,7 +40,6 @@ struct PairingPage: View {
                     Trouble("Dou 还没打开远程连接，打开后码会出现在这里")
                 }
             }
-            .pageMargins()
         }
         .task(id: model.account) {
             repeat {

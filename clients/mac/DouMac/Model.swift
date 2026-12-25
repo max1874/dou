@@ -43,8 +43,13 @@ final class Model {
     private(set) var opened: [Opened] = []
     private(set) var showsPanel = false
     /// The page the rail has chosen.
-    enum Page { case talk, schedule, search }
+    enum Page { case talk, things, search }
     private(set) var page = Page.talk
+    /// What was opened in the page of things, newest last, over its list.
+    private(set) var trail: [Opened] = []
+    /// What the settings window shows.
+    enum Settings { case general, connections, devices }
+    var settings = Settings.general
     var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
@@ -213,7 +218,7 @@ final class Model {
         conversation.disconnect()
         conversation = Conversation()
         // What was open belongs to the Dou just left.
-        (page, showsPanel, opened, search, viewing, lines, draft, attachments) = (.talk, false, [], "", nil, [], "", [])
+        (page, trail, showsPanel, opened, search, viewing, lines, draft, attachments) = (.talk, [], false, [], "", nil, [], "", [])
         use(nil)
     }
 
@@ -222,10 +227,14 @@ final class Model {
         if let account { conversation.connect(account) }
     }
 
-    /// Opens something beside the page. From a closed panel it starts over; from an open one it goes on top, so a job's note
-    /// comes back to the job, but one job takes another's place.
+    /// Opens something: a job of the page of things in that page, and anything else beside the page. From a closed panel it
+    /// starts over; from an open one it goes on top, so a job's note comes back to the job, but one job takes another's place.
     func open(_ item: Opened) {
-        if item == .schedule { return show(.schedule) }
+        switch item {
+        case .things: return show(.things)
+        case .job where page == .things, .later: return trail.append(item)
+        default: break
+        }
         if !showsPanel { opened = [] }
         if case .job = item, case .job = opened.last { opened.removeLast() }
         if opened.last != item { opened.append(item) }
@@ -233,20 +242,21 @@ final class Model {
         showsPanel = true
     }
 
-    /// Another page starts with nothing open beside it.
+    /// Another page starts with nothing open in it or beside it, and so does the same one asked for again.
     func show(_ next: Page) {
         if next == .search { searches += 1 }
-        guard page != next else { return }
         page = next
+        trail = []
         closePanel()
     }
 
     func closePanel() { showsPanel = false }
 
-    func toggleDou() {
-        if showsPanel, opened == [.dou] { return closePanel() }
-        opened = [.dou]
-        showsPanel = true
+    /// Back from what was opened in the page of things.
+    func backInPage() {
+        guard !trail.isEmpty else { return }
+        trail.removeLast()
+        closePanel()
     }
 
     func endSearch() {
@@ -294,8 +304,9 @@ final class Model {
     func act(on job: Schedule.Job, _ action: JobAction) async -> String? {
         do {
             try await conversation.act(on: job, action)
-            if action == .delete, opened.last == .job(job.id) {
-                if opened.count > 1 { back() } else { closePanel() }
+            if action == .delete {
+                if trail.last == .job(job.id) { backInPage() }
+                else if opened.last == .job(job.id) { if opened.count > 1 { back() } else { closePanel() } }
             }
             return nil
         } catch {

@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Everything said and every note, searched: the field, then the messages that hold the words, newest first, and the notes
-/// that do.
+/// Everything said and every note, searched: the field, over what Dou last wrote down until there are words, then the messages
+/// that hold them, newest first, and the notes that do.
 public struct SearchPage: View {
     @Binding private var text: String
     private let close: () -> Void
     @FocusState private var focused: Bool
+    @State private var opened = false
 
     public init(text: Binding<String>, close: @escaping () -> Void) {
         _text = text
@@ -32,7 +33,10 @@ public struct SearchPage: View {
                             .submitLabel(.search)
                             #endif
                         #if os(macOS)
-                        closeButton
+                        // Escape leaves; the rail is the other way out.
+                        if !text.isEmpty {
+                            Button { (text, focused) = ("", true) } label: { closeIcon }.buttonStyle(PressStyle()).accessibilityLabel("清空")
+                        }
                         #endif
                     }
                     .padding(.leading, 17)
@@ -43,7 +47,7 @@ public struct SearchPage: View {
                     closeButton
                     #endif
                 }
-                .frame(maxWidth: Tokens.column)
+                .frame(maxWidth: Self.column)
                 #if os(macOS)
                 .padding(.horizontal, 28)
                 .padding(.top, 4)
@@ -54,15 +58,37 @@ public struct SearchPage: View {
                 #endif
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
+                // What scrolls fades into the page under the field, as it does under the bar.
+                .background {
+                    VStack(spacing: 0) {
+                        Tokens.paper
+                        LinearGradient(colors: [Tokens.paper, Tokens.paper.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                    }
+                    .padding(.bottom, -14)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                }
             }
-            .onAppear { focused = true }
+            // Once: back from a note, the keyboard would cover what Max came back to.
+            .onAppear { if !opened { (opened, focused) = (true, true) } }
     }
 
+    /// As wide as what stands under it before there are words.
+    fileprivate static let column: CGFloat = {
+        #if os(macOS)
+        1120
+        #else
+        Tokens.column
+        #endif
+    }()
+
+    #if os(iOS)
     private var closeButton: some View {
-        Button(action: close) { Icon(.close, size: 17).foregroundStyle(.secondary).frame(width: 32, height: 32) }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("关掉搜索")
+        Button(action: close) { closeIcon }.buttonStyle(PressStyle()).accessibilityLabel("关掉搜索")
     }
+    #endif
+
+    private var closeIcon: some View { Icon(.close, size: 17).foregroundStyle(.secondary).frame(width: 32, height: 32) }
 }
 
 private struct SearchResults: View {
@@ -81,7 +107,9 @@ private struct SearchResults: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Tokens.exchangeGap) {
-                if !query.isEmpty {
+                if query.isEmpty {
+                    RecentView().padding(.top, 22)
+                } else {
                     messages(items.prefix(Self.ahead))
                     if !notes.isEmpty {
                         VStack(spacing: 0) {
@@ -109,7 +137,7 @@ private struct SearchResults: View {
                     }
                 }
             }
-            .frame(maxWidth: Tokens.column)
+            .frame(maxWidth: query.isEmpty ? SearchPage.column : Tokens.column)
             #if os(macOS)
             .padding(.horizontal, 28)
             #else
@@ -119,6 +147,7 @@ private struct SearchResults: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectHidden(true, for: .top)
         .environment(\.searched, query.split(whereSeparator: \.isWhitespace).map(String.init))
         // Typing waits a moment before asking, and each new query drops the one before.
         .task(id: query) {

@@ -12,7 +12,7 @@ Max wants to retire Hermes (Mac mini, Docker). Its chat is barely used (2 sessio
 - At 08:00 on the 5th Dou says "该换视频会员了" in the conversation, and the iPhone shows it as a notification. Until 2026-12-23 it went to Feishu; Max now wants only what he asks there to be answered there (`AGENTS.md`).
 - If the Mac mini was off at that moment, the message arrives when it is back, marked how late it is.
 - A job can also be work rather than a fixed text ("每天 22:00 查明天北京的天气告诉我"). At that time it runs as a task in the conversation, as if Max had sent the instruction then, and its answer arrives as a message. He can reply to it, because it is part of the conversation.
-- Asked, Dou says which jobs there are, when each runs next and what it last did. The macOS and iPhone apps show the same jobs as a timetable, grouped by how often each comes, and a job in its inspector or sheet.
+- Asked, Dou says which jobs there are, when each runs next and what it last did. The macOS and iPhone apps show the same jobs as 事情 (Max, 2026-12-25, after the timetable by frequency was "只能一直向下滚"): 接下来, what comes next day by day, each to tick off, and Dou 在盯的, his own jobs, each with how it stood when he last looked.
 
 ## The schedule note
 
@@ -23,22 +23,24 @@ One note in `~/AI`, one job per list item, written so Max can read and edit it b
 
 时间都是北京时间。「发」原样发出这句话；「做」到点当成一条消息交给 Dou 去做。
 
-- 每月 5 日 08:00 · 发：该换视频会员了
-- 每年农历八月十五 09:00 · 发：今天中秋
-- 每年 5 月第 2 个周日 09:00 · 发：今天母亲节
-- 每周三 23:00 · 发：浇花
-- 2026-12-01 08:10 · 发：交物业费
-- 2027-06-27 前 90、60、30、14、7、3、1、0 天 09:00 · 发：doudou.website 到期（NameCheap）
-- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我
-- （停）每天 23:00 · 发：该读书了
-- 每 5 分钟，至 2026-12-26 · 看「复联放票」：scripts/movie-showtimes.ts 38685 2026-12-26
+- 每月 5 日 08:00 · 发「换视频会员」：该换视频会员了
+- 每年农历八月十五 09:00 · 发「🥮 中秋」：今天中秋
+- 每年 5 月第 2 个周日 09:00 · 发「💐 母亲节」：今天母亲节
+- 每周三 23:00 · 发「浇花」：浇花
+- 2026-12-01 08:10 · 发「交物业费」：交物业费
+- 2027-06-27 前 90、60、30、14、7、3、1、0 天 09:00 · 发「续 doudou.website」：doudou.website 到期（NameCheap）
+- 每天 22:00 · 做「🌤️ 明日天气」：查明天北京的天气，一句话告诉我
+- （停）每天 23:00 · 发「读书」：该读书了
+- 每 5 分钟，至 2026-12-26 · 看「🎬 复联放票」：scripts/movie-showtimes.ts 38685 2026-12-26
 ```
 
-A job may carry a short name in 「」 right after 发 or 做 (Max, 2026-11-26: "按你建议来"). The apps' timetable and the conversation's "已加定时任务 · …" lines show the name instead of the text, which for a 做 job is a long instruction. The name is optional and is not part of the job's identity, so naming or renaming a job keeps what it has fired; Dou names the 做 jobs it adds.
+A job carries a short name in 「」 right after 发, 做 or 看 (Max, 2026-11-26: "按你建议来"). The apps and the conversation's "已加定时任务 · …" lines show it instead of the text; a job without one shows the first line of its text. A name may hold the placeholders the text may. It is not part of the job's identity, so naming or renaming a job keeps what it has fired; Dou names every job it adds. **An emoji at the start of the name says what kind of thing it is**: a `发` job without one is something for Max to do and has a circle to tick, one with an emoji is a day that is only marked (a birthday, an anniversary, a holiday), and a job of Dou's own shows it as its picture.
+
+**Ticking** (Max said go on 2026-12-25). Ticking a one-off, a countdown or `起每天` without a last day ends it; ticking any other ticks this occurrence only. A ticked occurrence is not sent, and it can be taken back until the end of its day. The tick is kept with what the job has fired, not in the note, and Dou remembers it as something Max did, without a line in the conversation.
 
 The time forms, all in Asia/Shanghai: `每天 HH:MM`; `每周X[、X…] HH:MM`; `每月 D 日 HH:MM`; `每年 M 月 D 日 HH:MM`; `每年 M 月第 N 个周X HH:MM`; `每年农历<月><日> HH:MM` (leap months not matched); a single `YYYY-MM-DD HH:MM`; `YYYY-MM-DD 前 N、N… 天 HH:MM` (supports `{剩余天数}`); `YYYY-MM-DD 起每天[至 YYYY-MM-DD] HH:MM`; `YYYY-MM-DD 起每 N 天 HH:MM` (supports `{天数}`, elapsed Days Matter count); and `YYYY-MM-DD 起每年 HH:MM` (supports `{周年}`). `（停）` in front pauses a job. Anything else is not a job and is rejected (below).
 
-**A job with no time left leaves the note** (Max, 2026-12-24, at a one-off job of five days before whose page said 不会再到: "这种定时任务不应该还留着"; 18 such lines had piled up). A single date once it has fired, a countdown or a range after its last day, whatever its kind and also when paused: the program takes the line out and commits it ("Dou: end a finished job"), at the first check with no task at work, so a `做` job's line stays until its task has ended. Nothing is said, except for a job that never fired because its time was already past when Dou first read it. What it said stays in the conversation, and the line in the note's git history.
+**A job with no time left leaves the note** (Max, 2026-12-24, at a one-off job of five days before whose page said 不会再到: "这种定时任务不应该还留着"; 18 such lines had piled up). A single date once it has fired, a countdown or a range after its last day, a one-time job Max ticked, whatever its kind and also when paused; a `发` job first stays through the day it fired or was ticked, so the list still shows what today held. The program takes the line out and commits it ("Dou: end a finished job"), at the first check with no task at work, so a `做` job's line stays until its task has ended. Nothing is said, except for a job that never fired because its time was already past when Dou first read it. What it said stays in the conversation, and the line in the note's git history.
 
 ## Waiting for something to happen
 
@@ -60,14 +62,14 @@ Lunar dates come from a conversion table, not from Node's built-in Chinese calen
 - **Workspace**: after a `write` or `edit` touches the schedule note, it parses the result; if any list item is not a valid job, the change is refused and the tool returns which line and why, so the model fixes it in the same task. A job that silently never fires is the failure this prevents.
 - **Service**: owns the clock, when its Feishu entrance is on (from when jobs were sent there; it still keeps a second Dou from firing them). Once a minute, after the usual pull, it reads the note, and for each job sends the occurrences due since its last check.
   - `发` is said in the conversation by the program, with no model call, and pushed to the iPhone; the text is in the history, so a reply like "推迟一天" has its context.
-  - `做` becomes a task in the conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: it moves to the background when Max sends a message, waits behind a message of his queued with it, one commit if it changed notes, never rerun after a change. Its answer is pushed to the iPhone. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou shows and pushes nothing and omits it from chat history (while keeping the full run in trace). What such a job asks or tells Max on the way stays, as a notice.
+  - `做` becomes a task in the conversation (`agent.send` with origin `schedule:<job>@<time>`), following every existing task rule: it moves to the background when Max sends a message, waits behind a message of his queued with it, one commit if it changed notes, never rerun after a change. Its answer is pushed to the iPhone. If a silent-monitor `做` job has nothing to alert and replies `NO_ALERT`, Dou shows and pushes nothing and omits it from chat history (while keeping the full run in trace). The words in brackets beside it, `NO_ALERT（还没公布）`, are how things stand, which the apps show under the job's name. What such a job asks or tells Max on the way stays, as a notice.
   - `看` runs its script beside the clock, never two looks of one job at once, and stops it when Dou stops.
-- **Dou's own job** (`consolidation.ts`, 2026-12-17): beside the note's jobs the service runs one of its own, `每天 03:00 · 做「每晚整理」`, a silent-monitor `做` job that consolidates the conversation into the notes ([architecture](architecture.md), "Memory and recovery"). It is not a line in the note, because a folder that starts empty has no schedule note to carry it, and the apps' timetable does not list it.
+- **Dou's own job** (`consolidation.ts`, 2026-12-17): beside the note's jobs the service runs one of its own, `每天 03:00 · 做「每晚整理」`, a silent-monitor `做` job that consolidates the conversation into the notes ([architecture](architecture.md), "Memory and recovery"). It is not a line in the note, because a folder that starts empty has no schedule note to carry it, and the apps do not list it.
 - The service saves the occurrence, its message and the unread count together, so a repeated check after a crash adds nothing. A push that cannot connect is tried again for an hour, not across a restart: the message is then in the apps and in the number on their icons. [Compared with other products](competitors.md#remind-me-even-if-im-away)
 
 ## Missed occurrences
 
-The timetable calculates the next date from the rule itself. A fifth weekday can be many years away. A leap-day anniversary skips years without February 29. Reminder details include the year when the next occurrence falls outside the current Beijing calendar year.
+The schedule calculates the next date from the rule itself. A fifth weekday can be many years away. A leap-day anniversary skips years without February 29. Reminder details include the year when the next occurrence falls outside the current Beijing calendar year.
 
 With Feishu connected, the Core records a new reminder as soon as it reads the schedule containing it. A reminder added between clock checks can therefore fire at the next check or survive a restart across its first deadline. An entry already overdue when Dou first reads it starts from that observation.
 

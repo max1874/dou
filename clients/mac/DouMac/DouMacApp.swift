@@ -62,7 +62,7 @@ struct DouMacApp: App {
                 Button("搜索") { model.show(.search) }
                     .keyboardShortcut("f", modifiers: .command)
                     .disabled(model.account == nil || model.viewing != nil)
-                Button("定时任务") { model.show(model.page == .schedule ? .talk : .schedule) }
+                Button("事情") { model.show(model.page == .things ? .talk : .things) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.account == nil || model.viewing != nil)
                 Divider()
@@ -74,6 +74,15 @@ struct DouMacApp: App {
                     .keyboardShortcut("0", modifiers: .command)
             }
         }
+
+        Window("设置", id: "settings") {
+            SettingsView().capture(settings: true).environment(model)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
 
         MenuBarExtra("Dou", isInserted: .constant(showsMenuBarItem)) {
             PrimaryMenu(model: model)
@@ -134,8 +143,7 @@ private struct SettingsButton: View {
 
     var body: some View {
         Button("设置…") {
-            model.open(.dou)
-            openWindow(id: "main")
+            openWindow(id: "settings")
         }
         .keyboardShortcut(",", modifiers: .command)
         .disabled(model.account == nil)
@@ -148,8 +156,9 @@ private struct PairButton: View {
 
     var body: some View {
         Button("连接其他设备") {
-            model.open(.pairing)
-            openWindow(id: "main")
+            model.settings = .devices
+            openWindow(id: "settings")
         }
+        .disabled(model.account == nil)
     }
 }

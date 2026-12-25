@@ -2,18 +2,12 @@ import SwiftUI
 
 /// What can be opened over the conversation on the iPhone, or beside it on the Mac.
 public enum Opened: Hashable, Sendable {
-    case schedule
+    /// What comes next and what Dou watches, and from a Beijing day on, what its first page left out.
+    case things, later(after: String)
     case job(Schedule.Job.ID)
     case note(NoteReference)
     /// A background task's thread, by its task number.
     case thread(Int)
-    /// Dou himself: what he is doing, what he is connected to, and the few settings there are.
-    case dou
-    case gmail
-    /// The Mac's code for another device to scan.
-    case pairing
-    /// How this iPhone reaches Dou, and typing his address by hand.
-    case phone, address
 }
 
 /// A note, whole, as it reads rather than as it is typed, scrolled to the line an answer drew on, which carries the

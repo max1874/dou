@@ -2,8 +2,71 @@ import DouKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Dou's page on the Mac: what every device shows of him, then pairing another device and this Mac's few settings.
-struct AboutPage: View {
+/// The settings, a small window of their own: this Mac's few choices, what Dou is connected to, and pairing another device.
+struct SettingsView: View {
+    @Environment(Model.self) private var model
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 2) {
+                row("通用", .settings, .general)
+                row("连接", .connectors, .connections)
+                row("设备", .qr, .devices)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 62)
+            .frame(width: 196)
+            .frame(maxHeight: .infinity)
+            .background(Tokens.field.opacity(0.7))
+            ScrollView {
+                Group {
+                    switch model.settings {
+                    case .general: GeneralSettings()
+                    case .connections: ConnectionSettings()
+                    case .devices: PairingPage()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(.horizontal, 32)
+                .padding(.top, 56)
+                .padding(.bottom, 32)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(model.settings)
+        }
+        .ignoresSafeArea()
+        .frame(width: 750, height: 560)
+        .background(Tokens.paper, ignoresSafeAreaEdges: .all)
+        .inked()
+        .environment(model.conversation)
+        .windowMinimizeBehavior(.disabled)
+        .task { await model.conversation.refreshPlugins() }
+        // Without a Dou there is nothing here to set.
+        .onChange(of: model.account == nil) { _, gone in if gone { dismissWindow(id: "settings") } }
+    }
+
+    private func row(_ name: String, _ icon: Icon.Kind, _ settings: Model.Settings) -> some View {
+        let chosen = model.settings == settings
+        return Button { model.settings = settings } label: {
+            HStack(spacing: 12) {
+                Icon(icon, size: 16)
+                Text(name).text(.body)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(chosen ? Tokens.ink : Tokens.soft)
+            .padding(.horizontal, 13)
+            .frame(height: 40)
+            .background(chosen ? Tokens.ink.opacity(0.075) : .clear, in: .rect(cornerRadius: 12, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+private struct GeneralSettings: View {
     @Environment(Model.self) private var model
     @State private var replacingKey = false
     @State private var key = ""
@@ -11,15 +74,7 @@ struct AboutPage: View {
     @FocusState private var typingKey: Bool
 
     var body: some View {
-        DouPage(connectsMail: model.isLocalAccount) { first in
-            Button { model.open(.pairing) } label: {
-                Line(first: first) {
-                    LineIcon(.qr)
-                    Text("连接其他设备")
-                }
-            }
-            .buttonStyle(PressStyle())
-            Color.clear.frame(height: 34)
+        VStack(spacing: 0) {
             Line(first: true) {
                 Text("字号")
                 Spacer(minLength: 12)
@@ -103,46 +158,22 @@ struct AboutPage: View {
     }
 }
 
-/// The mailboxes Dou reads. The first one needs a Google client of Max's own, so until there is one the page is how to make it.
-struct GmailPage: View {
+/// What Dou is connected to. Each mailbox stands under Gmail; the first one needs a Google client of Max's own, so until there
+/// is one its place is how to make it.
+private struct ConnectionSettings: View {
     @Environment(Model.self) private var model
     @State private var choosingFile = false
     @State private var imported = false
     @State private var busy = false
     @State private var failure: String?
 
+    /// A mailbox can only be connected on the Mac Dou runs on, so elsewhere Gmail is listed once there is one.
+    private var listsMail: Bool { model.isLocalAccount || !model.conversation.mailAccounts.isEmpty }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageTitle("Gmail").padding(.bottom, 14)
-                if let trouble = failure ?? mailPlugin?.error.flatMap({ $0.isEmpty ? nil : $0 }) {
-                    Trouble(trouble.trimmingCharacters(in: ["。"])).padding(.vertical, 10)
-                }
-                Mailboxes {
-                    if canConnect, !needsClient {
-                        Button("重新授权") { Task { await connect() } }.buttonStyle(OutlineStyle()).foregroundStyle(Tokens.danger).disabled(resting)
-                    } else {
-                        Text("授权过期").text(.callout).foregroundStyle(Tokens.danger).fixedSize()
-                    }
-                }
-                if mailPlugin.map({ $0.status != "active" }) == true, mailPlugin?.error?.isEmpty != false {
-                    Trouble("Dou 的邮件没在运行")
-                } else if canConnect, needsClient {
-                    step(1, "在 Google 创建个人项目，选「桌面应用」，下载 JSON", "https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true")
-                    step(2, "在同一个项目里启用 Gmail API", "https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com")
-                    Button("选择下载的 JSON", action: chooseFile).buttonStyle(PillStyle()).disabled(resting).padding(.top, 24)
-                } else if canConnect {
-                    Button { Task { await connect() } } label: {
-                        Line(first: model.conversation.mailAccounts.isEmpty) {
-                            Icon(.plus, size: 17)
-                            Text("添加邮箱")
-                        }
-                    }
-                    .buttonStyle(PressStyle())
-                    .disabled(resting)
-                }
-            }
-            .pageMargins()
+        VStack(alignment: .leading, spacing: 0) {
+            if listsMail { gmail }
+            OtherServices(first: !listsMail)
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
             switch result {
@@ -151,11 +182,39 @@ struct GmailPage: View {
                 if (cause as NSError).code != NSUserCancelledError { failure = "文件没能打开，请重新选择" }
             }
         }
-        .task { await model.conversation.refreshPlugins() }
         // Back from the browser, where a mailbox is allowed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.conversation.refreshPlugins() }
         }
+    }
+
+    @ViewBuilder private var gmail: some View {
+        ServiceLine("Gmail", first: true) { ServiceIcon(.gmail) } trailing: {
+            if canConnect, !needsClient {
+                Button("添加邮箱") { Task { await connect() } }.buttonStyle(OutlineStyle()).disabled(resting)
+            }
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            if let trouble = failure ?? mailPlugin?.error.flatMap({ $0.isEmpty ? nil : $0 }) {
+                Trouble(trouble.trimmingCharacters(in: ["。"])).padding(.vertical, 10)
+            } else if mailPlugin.map({ $0.status != "active" }) == true {
+                Trouble("Dou 的邮件没在运行").padding(.vertical, 10)
+            }
+            Mailboxes(ruled: false) {
+                if canConnect, !needsClient {
+                    Button("重新授权") { Task { await connect() } }.buttonStyle(OutlineStyle()).foregroundStyle(Tokens.danger).disabled(resting)
+                } else {
+                    Text("授权过期").text(.callout).foregroundStyle(Tokens.danger).fixedSize()
+                }
+            }
+            if canConnect, needsClient {
+                step(1, "在 Google 创建个人项目，选「桌面应用」，下载 JSON", "https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true")
+                step(2, "在同一个项目里启用 Gmail API", "https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com")
+                Button("选择下载的 JSON", action: chooseFile).buttonStyle(OutlineStyle()).disabled(resting).padding(.vertical, 14)
+            }
+        }
+        .padding(.leading, 57)
+        .padding(.bottom, 12)
     }
 
     private func step(_ number: Int, _ words: String, _ address: String) -> some View {

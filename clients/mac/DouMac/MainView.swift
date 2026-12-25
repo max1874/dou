@@ -1,9 +1,9 @@
 import DouKit
 import SwiftUI
 
-/// The one window: Dou's mark and three icons down the side, the page they choose, and beside it whatever is opened, a job,
-/// a note, a background task or Dou himself. Nothing ever covers the conversation but a picture, or that panel in a window
-/// too narrow for both.
+/// The one window: three icons and Dou's mark down the side, the page the icons choose, and beside it whatever an answer
+/// opens, a job, a note or a background task. Nothing ever covers the conversation but a picture, or that panel in a window too
+/// narrow for both.
 struct MainView: View {
     @Environment(Model.self) private var model
     @State private var width: CGFloat = 0
@@ -24,7 +24,7 @@ struct MainView: View {
                         Composer(draft: $model.draft, attachments: $model.attachments,
                                  send: { await model.send($0, attachments: $1) }, stop: { await model.stop($0) })
                     }
-                case .schedule: ScheduleList(selected: selectedJob).fadesUnderBar()
+                case .things: things.fadesUnderBar()
                 case .search: SearchPage(text: $model.search, close: model.endSearch).fadesUnderBar().id(model.searches)
                 }
             }
@@ -49,6 +49,12 @@ struct MainView: View {
         // In a wide window (1,626 pt, not 1,560) the system draws a blurred bar with a line under it.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar {
+            if model.page == .things, !model.trail.isEmpty {
+                ToolbarItem(placement: .navigation) {
+                    BarButton(icon: .back, name: "返回（⌘[）", action: model.backInPage).keyboardShortcut("[", modifiers: .command)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 HStack(spacing: 4) {
@@ -78,8 +84,12 @@ struct MainView: View {
         .onChange(of: model.conversation.connection) { model.connectionChanged() }
     }
 
-    private var selectedJob: Schedule.Job.ID? {
-        if model.showsPanel, case .job(let id) = model.opened.last { id } else { nil }
+    @ViewBuilder private var things: some View {
+        switch model.trail.last {
+        case .job(let id): JobDetail(id).id(id)
+        case .later(let day): LaterView(after: day)
+        default: ThingsView()
+        }
     }
 
     private var actions: ConversationActions {
@@ -95,39 +105,38 @@ struct MainView: View {
     }
 }
 
-/// Dou's mark, which opens him, and the three things the window can show.
+/// The three things the window can show, and at the foot Dou's mark, which opens the settings.
 private struct Rail: View {
     @Environment(Model.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: model.toggleDou) {
+        VStack(spacing: 14) {
+            RailButton(name: "对话", icon: .talk, chosen: model.page == .talk) { model.show(.talk) }
+            RailButton(name: "事情（⇧⌘T）", icon: .ticked, chosen: model.page == .things) { model.show(.things) }
+            RailButton(name: "搜索（⌘F）", icon: .search, chosen: model.page == .search) { model.show(.search) }
+            Spacer(minLength: 0)
+            Button { openWindow(id: "settings") } label: {
                 VStack(spacing: 6) {
-                    Face(size: 34)
                     if case .offline = model.conversation.connection {
                         Text("连不上").font(.system(size: 12)).foregroundStyle(Tokens.danger).fixedSize()
                     }
+                    Face(size: 34)
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
             .help(help)
             .accessibilityLabel("Dou")
-            .padding(.top, 20)
-            .padding(.bottom, 38)
-            VStack(spacing: 14) {
-                RailButton(name: "对话", icon: .talk, chosen: model.page == .talk) { model.show(.talk) }
-                RailButton(name: "定时任务（⇧⌘T）", icon: .clock, chosen: model.page == .schedule) { model.show(.schedule) }
-                RailButton(name: "搜索（⌘F）", icon: .search, chosen: model.page == .search) { model.show(.search) }
-            }
-            Spacer(minLength: 0)
         }
+        .padding(.top, 12)
+        .padding(.bottom, 24)
         .motion(.presence, value: model.conversation.connection)
     }
 
     /// Why Dou cannot be reached, given to the pointer.
     private var help: String {
-        if case .offline(let reason) = model.conversation.connection { reason } else { "Dou（⌘,）" }
+        if case .offline(let reason) = model.conversation.connection { reason } else { "设置（⌘,）" }
     }
 }
 
@@ -182,9 +191,7 @@ private struct Panel: View {
             case .job(let id): JobDetail(id)
             case .note(let reference): NoteView(reference).id(model.inspection)
             case .thread(let id): ThreadView(id)
-            case .gmail: GmailPage()
-            case .pairing: PairingPage()
-            default: AboutPage()
+            default: EmptyView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

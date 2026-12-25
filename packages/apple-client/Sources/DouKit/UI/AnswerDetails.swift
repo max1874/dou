@@ -177,7 +177,7 @@ struct ReceiptDetailView: View {
                             if let job = matchingJob(for: entry) {
                                 actions.open(.job(job.id))
                             } else {
-                                actions.open(.schedule)
+                                actions.open(.things)
                             }
                         } label: {
                             HStack(alignment: .center, spacing: 8) {

@@ -3,95 +3,6 @@ import SwiftUI
 /// The note that holds the scheduled jobs (src/schedule.ts).
 public let scheduleNote = "定时任务.md"
 
-/// Dou's day: what already went out, where the day stands, and what comes, then tomorrow, later, and what is paused. A row
-/// opens its job.
-public struct ScheduleList: View {
-    @Environment(Conversation.self) private var conversation
-    /// The job open beside the list, on the Mac.
-    private let selected: Schedule.Job.ID?
-
-    public init(selected: Schedule.Job.ID? = nil) { self.selected = selected }
-
-    public var body: some View {
-        // The day moves on while the page is open.
-        TimelineView(.everyMinute) { _ in
-            let day = Schedule.Timetable(conversation.schedule?.jobs ?? [])
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    PageTitle("今天", large: true).padding(.bottom, 12)
-                    ForEach(conversation.schedule?.errors ?? [], id: \.self) { Trouble($0).padding(.vertical, 6) }
-                    rows(day.past).opacity(0.42)
-                    HStack(spacing: 10) {
-                        Circle().fill(Tokens.accent).frame(width: 11, height: 11)
-                        Rule()
-                    }
-                    .padding(.vertical, 9)
-                    .accessibilityLabel("现在")
-                    rows(day.today)
-                    section("明天", day.tomorrow)
-                    section("以后", day.later, width: 84)
-                    section("暂停", day.paused).opacity(0.5)
-                }
-                #if os(macOS)
-                .frame(maxWidth: 456)
-                .padding(.horizontal, 40)
-                .padding(.top, 8)
-                .padding(.bottom, 40)
-                .frame(maxWidth: .infinity)
-                #else
-                .pageMargins()
-                #endif
-            }
-        }
-    }
-
-    @ViewBuilder private func section(_ title: String, _ rows: [Schedule.Row], width: CGFloat = 56) -> some View {
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).text(.callout).foregroundStyle(.secondary).padding(.top, 30).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
-                self.rows(rows, width: width)
-            }
-        }
-    }
-
-    private func rows(_ rows: [Schedule.Row], width: CGFloat = 56) -> some View {
-        ForEach(rows) { JobRow(row: $0, width: width, selected: $0.job.id == selected) }
-    }
-}
-
-private struct JobRow: View {
-    @Environment(\.conversationActions) private var actions
-    let row: Schedule.Row
-    let width: CGFloat
-    let selected: Bool
-    #if os(macOS)
-    @State private var hovered = false
-    #endif
-
-    var body: some View {
-        Button { actions.open(.job(row.job.id)) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
-                Text(row.time).sized(width > 56 ? 17 : 19, .light).monospacedDigit().foregroundStyle(.secondary)
-                    .fixedSize().frame(minWidth: width, alignment: .leading)
-                Text(row.job.title).text(.body).lineLimit(2)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 12)
-            #if os(macOS)
-            .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tokens.field).padding(.horizontal, -14)
-                    .opacity(selected ? 1 : hovered ? 0.6 : 0)
-            }
-            #endif
-        }
-        .buttonStyle(PressStyle())
-        #if os(macOS)
-        .onHover { hovered = $0 }
-        .motion(.press, value: hovered)
-        #endif
-    }
-}
-
 /// One scheduled job, the same page whatever it does (Max, 2026-12-04: "都是定时任务，UI 不一样也不太好"): its hour, large; its
 /// name, how often it comes, and the switch that pauses it; what Dou is to do; what each of its last runs said; and one
 /// thing to do at the foot. Its text and time are changed by asking Dou.
@@ -159,7 +70,8 @@ public struct JobDetail: View {
                 }
             }
             .pageMargins()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: Self.column, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(run == .sent ? "好了" : run == .running ? "正在\(verb(job))…" : "现在\(verb(job))一次") {
@@ -177,6 +89,8 @@ public struct JobDetail: View {
             #if os(macOS)
             .overlay(alignment: .trailing) { menu(job).buttonStyle(.plain).padding(.trailing, 28) }
             #endif
+            .frame(maxWidth: Self.column)
+            .frame(maxWidth: .infinity)
             .background(Tokens.paper)
         }
         #if os(iOS)
@@ -192,6 +106,12 @@ public struct JobDetail: View {
         .motion(.presence, value: runs)
     }
 
+    #if os(macOS)
+    private static let column: CGFloat = 608
+    #else
+    private static let column = CGFloat.infinity
+    #endif
+
     private var titleSize: CGFloat {
         #if os(macOS)
         19
@@ -205,7 +125,9 @@ public struct JobDetail: View {
     /// When it ran and what it said, one line of it until it is pressed.
     private func row(_ run: JobRun, of job: Schedule.Job) -> some View {
         // A reminder says the same words every time, unless they count something: 「还有 {剩余天数} 天」.
-        let words = job.sends && !job.watches && !job.text.contains("{") ? "" : run.said
+        let said = job.sends && !job.watches && !job.text.contains("{") ? "" : run.said
+        // One that found nothing to tell Max still says how things stood, kept for the latest run alone.
+        let words = said.isEmpty && !job.sends && run.result == nil && run.at == job.runs.last?.at ? job.found?.text ?? "" : said
         let isOpen = opened == run.at
         return Button { withMotion(.expand) { opened = isOpen ? nil : run.at } } label: {
             Line(alignment: .firstTextBaseline) {

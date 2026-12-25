@@ -414,6 +414,10 @@ public struct Schedule: Codable, Sendable {
         public var action: String
         /// What lists call the job, when it has been given a name.
         public var name: String?
+        /// Its name, or the first line of its text, as it reads at the time it stands at; nil from an older Dou.
+        private var heading: String?
+        /// The emoji its name begins with: a reminder that has one marks a day, one without is something for Max to do.
+        public var emoji: String?
         public var text: String
         public var paused: Bool
         /// The job as Max reads it, worded by the Core.
@@ -422,7 +426,30 @@ public struct Schedule: Codable, Sendable {
         public var fired: Date?
         /// The latest runs, oldest first.
         public var runs: [Run]
+        /// Where a reminder stands on the list of what comes next; nil when it is paused or over.
+        public var stands: Standing?
+        /// How things stood when a job of Dou's last looked, in one line.
+        public var found: Finding?
         public var id: String { key }
+
+        /// The job in one line: its name, or without one the first line of its text.
+        public var title: String { heading ?? name ?? Markdown.plainSummary(shown.text) }
+
+        enum CodingKeys: String, CodingKey {
+            case key, line, when, action, name, emoji, text, paused, shown, next, fired, runs, stands, found
+            case heading = "title"
+        }
+    }
+
+    public struct Standing: Codable, Hashable, Sendable {
+        public var due: Date
+        /// Ticked off by Max, today.
+        public var done: Bool
+    }
+
+    public struct Finding: Codable, Hashable, Sendable {
+        public var at: Date
+        public var text: String
     }
 
     public struct Shown: Codable, Hashable, Sendable {
@@ -457,6 +484,20 @@ struct JobRun: Decodable, Hashable, Sendable {
 struct FoundNote: Decodable, Hashable, Sendable {
     var path: String
     var line: Int?
+}
+
+/// What Dou last wrote down, and the last pictures Max sent, newest first.
+struct Recent: Decodable, Hashable, Sendable {
+    struct Written: Decodable, Hashable, Sendable {
+        var path: String
+        var line: Int
+        var title: String
+        var text: String
+        var at: Date
+    }
+
+    var notes: [Written]
+    var images: [String]
 }
 
 public struct Note: Codable, Hashable, Sendable {
