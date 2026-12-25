@@ -174,7 +174,23 @@ export async function prepareWorkspace(folder: string, name?: string, email?: st
   await workspace.prepareHistory(name, email);
 }
 
+// One Core serves a workspace. A second one is turned away before it opens anything: opening the bridge replaces the running
+// Core's socket, and every task there loses `dou-tool`.
+async function claim(path: string) {
+  try {
+    if (!(await lstat(path)).isSocket()) throw new Error("Dou 的连接路径被占用。");
+    (await connect(path)).destroy();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return;
+    if (code === "ECONNREFUSED") return unlink(path);
+    throw error;
+  }
+  throw new Error("Dou 已在这个工作区运行。");
+}
+
 export async function serve(location: Location) {
+  await claim(location.socket);
   const workspace = await Workspace.open(location.workspace);
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
@@ -719,21 +735,6 @@ export async function serve(location: Location) {
     void plugins.close();
     stop();
   };
-  try {
-    const info = await lstat(location.socket);
-    if (!info.isSocket()) throw new Error("Dou 的连接路径被占用。");
-    try {
-      const existing = await connect(location.socket);
-      existing.destroy();
-      throw new Error("Dou 已在这个工作区运行。");
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ECONNREFUSED") await unlink(location.socket);
-      else if (code !== "ENOENT") throw error;
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
   process.umask(0o077);
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);

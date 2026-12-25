@@ -75,5 +75,6 @@ try {
   await main();
 } catch (error) {
   console.error("dou:", clean(errorMessage(error)));
-  process.exitCode = (error as NodeJS.ErrnoException).code === "DOU_GIT_IDENTITY" ? 78 : 1;
+  // Whatever the failed start had already opened would keep the process alive, and its supervisor waiting on it.
+  process.exit((error as NodeJS.ErrnoException).code === "DOU_GIT_IDENTITY" ? 78 : 1);
 }
