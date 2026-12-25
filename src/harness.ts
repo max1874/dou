@@ -96,6 +96,8 @@ export interface Harness {
   readonly capabilities?: HarnessCapabilities;
   /** Runs one conversation turn to completion, streaming progress through callbacks. */
   run(signal: AbortSignal, request: HarnessRequest, callbacks?: HarnessCallbacks): Promise<HarnessResult>;
+  /** One question to the model with no tools and no conversation, for a harness that can. */
+  ask?(signal: AbortSignal, system: string, question: string): Promise<{ text: string; usage?: Record<string, unknown> }>;
 }
 
 // Registry of equal peer harnesses configured for a Dou service.

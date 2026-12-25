@@ -218,7 +218,7 @@ export class Model {
     searched: (step: Step) => void = () => {}, waiting: (reason?: string) => void = () => {}) {
     const { response, request } = await this.#send(signal, this.#deepseek ? 180_000 : 90_000, JSON.stringify({
       model: this.#name, messages, stream: true, max_tokens: maxTokens, stream_options: { include_usage: true },
-      tools,
+      ...(tools.length ? { tools } : {}),
       ...(this.#deepseek ? { thinking: { type: "enabled" } } : {}),
     }), waiting);
     if (response.status !== 200 || !response.body) {

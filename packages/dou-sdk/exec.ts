@@ -184,7 +184,10 @@ export function runExec(options: RunExecOptions): Promise<ExecResult> {
   return new Promise<ExecResult>((resolve, reject) => {
     if (options.signal?.aborted) return reject(options.signal.reason ?? new Error("aborted"));
 
-    const child = spawn(shell, ["-lc", options.command], {
+    // As sh and bash do: zsh drops the whole command when `--include=*.md` matches no file or `echo ===` names no program, and
+    // still exits 0 (30 commands in the 14 days to 2026-12-25 ended there, and read as a search that found nothing).
+    const asSh = shell.endsWith("zsh") ? ["-o", "NO_NOMATCH", "-o", "NO_EQUALS"] : [];
+    const child = spawn(shell, [...asSh, "-lc", options.command], {
       cwd: options.cwd,
       env: options.env ?? sanitizedEnv(process.env, options.extraEnv),
       detached: true,

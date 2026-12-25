@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import {
+  decodeHtmlEntities,
   buildRfc2822Message,
   decodeHeader,
   htmlToSafeText,
@@ -50,6 +51,8 @@ export type MailDetail = MailSummary & {
   replyTo: string;
   messageId: string;
   references?: string;
+  /** What of the mail's words `body` lacks, for the model to say instead of taking `body` for the whole mail. */
+  missing?: string;
   body: string;
   truncated: boolean;
   totalChars: number;
@@ -139,15 +142,22 @@ function headerOf(msg: GmailMessage, name: string): string {
   return h?.value ? decodeHeader(h.value) : "";
 }
 
-function extractGmailParts(root?: GmailPart): { text: string; attachments: ParsedAttachment[] } {
+// Gmail writes a snippet's quotes and ampersands as HTML does.
+const snippetOf = (msg: GmailMessage) => sanitizePlainText(decodeHtmlEntities(msg.snippet ?? ""));
+
+const link = /https?:\/\//iu;
+
+function extractGmailParts(root?: GmailPart): { text: string; missing: string[]; attachments: ParsedAttachment[] } {
   const plain: string[] = [];
   const html: string[] = [];
+  let hidden = 0, left = 0;
   const attachments: ParsedAttachment[] = [];
 
   function walk(part?: GmailPart) {
     if (!part) return;
     const mime = (part.mimeType ?? "").toLowerCase();
-    if (part.filename || part.body?.attachmentId) {
+    if (!part.filename && part.body?.attachmentId && mime.startsWith("text/")) left++;
+    else if (part.filename || part.body?.attachmentId) {
       attachments.push({
         filename: decodeHeader(part.filename || "attachment"),
         mimeType: mime || "application/octet-stream",
@@ -156,14 +166,23 @@ function extractGmailParts(root?: GmailPart): { text: string; attachments: Parse
     } else if (mime === "text/plain" && part.body?.data) {
       plain.push(sanitizePlainText(decodeBase64Url(part.body.data)));
     } else if (mime === "text/html" && part.body?.data) {
-      html.push(htmlToSafeText(decodeBase64Url(part.body.data)));
+      const shown = htmlToSafeText(decodeBase64Url(part.body.data));
+      html.push(shown.text);
+      hidden += shown.hidden;
     }
     for (const child of part.parts ?? []) walk(child);
   }
 
   walk(root);
+  const words = plain.filter(Boolean).join("\n\n"), page = html.filter(Boolean).join("\n\n");
+  // Some senders' plain version drops the links their page has.
+  const usePage = !words || !link.test(words) && link.test(page);
   return {
-    text: plain.filter(Boolean).join("\n\n") || html.filter(Boolean).join("\n\n"),
+    text: usePage ? page : words,
+    missing: [
+      ...left ? [`正文有 ${left} 部分太大，没有取回来`] : [],
+      ...usePage && hidden ? [`有 ${hidden} 个字在邮件里被设成看不见，没有列出`] : [],
+    ],
     attachments,
   };
 }
@@ -322,7 +341,7 @@ export class GmailDriver {
         subject: headerOf(msg, "Subject"),
         date: headerOf(msg, "Date") || (ts ? new Date(ts).toISOString() : ""),
         timestamp: ts,
-        snippet: sanitizePlainText(msg.snippet ?? ""),
+        snippet: snippetOf(msg),
         unread: Boolean(msg.labelIds?.includes("UNREAD")),
         hasAttachments: false,
         ...(msg.labelIds?.includes("DRAFT") ? { draft: true as const } : {}),
@@ -340,7 +359,8 @@ export class GmailDriver {
 
   async read(id: string, maxChars = 12_000, signal?: AbortSignal): Promise<MailDetail> {
     const msg = await this.#api<GmailMessage>("GET", `/messages/${encodeURIComponent(id)}?format=full`, undefined, signal);
-    const { text, attachments } = extractGmailParts(msg.payload);
+    const { text, missing, attachments } = extractGmailParts(msg.payload);
+    if (!text) missing.unshift("没有读到正文，下面只是 Gmail 给的开头摘要，不是全文");
     const from = headerOf(msg, "From");
     const to = headerOf(msg, "To");
     const cc = headerOf(msg, "Cc");
@@ -349,7 +369,7 @@ export class GmailDriver {
     const ts = Number(msg.internalDate) || Date.parse(headerOf(msg, "Date")) || 0;
     const date = headerOf(msg, "Date") || (ts ? new Date(ts).toISOString() : "");
     const messageId = headerOf(msg, "Message-ID");
-    const wrapped = wrapUntrustedEmail({ account: this.account.alias, id: msg.id, from, to, subject, date }, text || msg.snippet || "", maxChars);
+    const wrapped = wrapUntrustedEmail({ account: this.account.alias, id: msg.id, from, to, subject, date }, text || snippetOf(msg), maxChars);
     return {
       account: this.account.alias,
       id: msg.id,
@@ -363,10 +383,11 @@ export class GmailDriver {
       timestamp: ts,
       messageId,
       references: headerOf(msg, "References") || undefined,
-      snippet: sanitizePlainText(msg.snippet ?? ""),
+      snippet: snippetOf(msg),
       unread: Boolean(msg.labelIds?.includes("UNREAD")),
       hasAttachments: attachments.length > 0,
       ...(msg.labelIds?.includes("DRAFT") ? { draft: true as const } : {}),
+      ...(missing.length ? { missing: missing.join("；") } : {}),
       body: wrapped.body,
       truncated: wrapped.truncated,
       totalChars: wrapped.totalChars,

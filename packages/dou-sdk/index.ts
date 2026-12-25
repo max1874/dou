@@ -77,6 +77,12 @@ export class DouSdk {
     return discoverSkills(this.#skillDirs);
   }
 
+  /** One question to the model: no tools, no conversation, no workspace. */
+  async ask(signal: AbortSignal, system: string, question: string): Promise<{ text: string; usage?: Record<string, unknown> }> {
+    const { content, usage } = await this.#model.complete(signal, [{ role: "system", content: system }, { role: "user", content: question }], [], undefined, 8_000);
+    return { text: content.trim(), usage };
+  }
+
   run(signal: AbortSignal, request: SdkRequest, callbacks?: SdkCallbacks): Promise<SdkResult> {
     const skills = this.listSkills();
     return runLoop(this.#model, signal, request, callbacks, {

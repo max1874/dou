@@ -45,9 +45,10 @@ export function decodeHeader(raw: string): string {
   }).replace(invisiblePattern, "").trim();
 }
 
-function decodeHtmlEntities(text: string): string {
+export function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;/giu, " ")
+    .replace(/&(?:zwnj|zwj|shy);/giu, "")
     .replace(/&amp;/giu, "&")
     .replace(/&lt;/giu, "<")
     .replace(/&gt;/giu, ">")
@@ -63,23 +64,152 @@ function decodeHtmlEntities(text: string): string {
     });
 }
 
-// Deterministically strips hidden HTML/CSS prompt-injection vectors and converts HTML to clean plain text.
-export function htmlToSafeText(html: string): string {
-  let out = html
-    .replace(/<!--[\s\S]*?-->/gu, "")
-    .replace(/<(script|style|head|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1>/giu, "");
-  // Remove elements explicitly hidden via inline CSS (common prompt-injection smuggling vector).
-  const hiddenStyle = /<([a-z][a-z0-9]*)\b[^>]*style\s*=\s*(?:"[^"]*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?(?:\s*;|\s*$)|font-size\s*:\s*0(?:px|pt|em|rem)?(?:\s*;|\s*$)|color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255)\b)[^"]*"|'[^']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?(?:\s*;|\s*$)|font-size\s*:\s*0(?:px|pt|em|rem)?(?:\s*;|\s*$)|color\s*:\s*(?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255)\b)[^']*')[^>]*>[\s\S]*?<\/\1>/giu;
-  for (let pass = 0; pass < 3; pass++) {
-    const next = out.replace(hiddenStyle, "");
-    if (next === out) break;
-    out = next;
+const unread = new Set(["script", "style", "noscript", "template", "svg", "title"]);
+const empty = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const blocks = new Set(["p", "div", "li", "tr", "table", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "section", "article", "pre"]);
+// What an opening tag closes when the mail left it open, and where the search for it stops.
+const closes: Record<string, string[]> = { p: ["p"], li: ["li"], td: ["td", "th"], th: ["td", "th"], tr: ["tr"] };
+const containers = new Set(["table", "ul", "ol"]);
+
+type Look = { gone: boolean; tiny: boolean; unseen: boolean; color: string; background: string };
+type Open = { name: string; look: Look; href?: string; from: number };
+
+const seen = ({ gone, tiny, unseen, color, background }: Look) => !gone && !tiny && !unseen && color !== background && color !== "transparent";
+
+// A CSS or HTML color, one spelling for each: "#rrggbb", "transparent", or the name as written.
+function colorOf(value: string): string {
+  const color = value.toLowerCase().replace(/\s+/gu, "");
+  const [, r, g, b] = /^#(.)(.)(.)$/u.exec(color) ?? [];
+  if (r) return `#${r}${r}${g}${g}${b}${b}`;
+  if (/^rgba\((?:\d+,){3}0?\.?0*\)$/u.test(color)) return "transparent";
+  const rgb = /^rgba?\((\d+),(\d+),(\d+)/u.exec(color);
+  if (rgb) return "#" + rgb.slice(1).map(part => Number(part).toString(16).padStart(2, "0")).join("");
+  return color === "white" ? "#ffffff" : color === "black" ? "#000000" : color;
+}
+
+// A tag's attributes, the first of a name winning as in a browser.
+function attributesOf(tag: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const [, raw, double, single, bare] of tag.replace(/^<[^\s/>]+/u, "")
+    .matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gu)) {
+    const name = raw!.toLowerCase();
+    if (!found.has(name)) found.set(name, decodeHtmlEntities(double ?? single ?? bare ?? "").trim());
   }
-  out = out
-    .replace(/<br\s*\/?>/giu, "\n")
-    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote|section|article)>/giu, "\n")
-    .replace(/<[^>]+>/gu, "");
-  return sanitizePlainText(decodeHtmlEntities(out));
+  return found;
+}
+
+// How an element looks, from its own attributes and what it inherits.
+function lookOf(name: string, attributes: Map<string, string>, parent: Look): Look {
+  const own = { ...parent };
+  if (attributes.has("hidden")) own.gone = true;
+  const paint = (value: string) => {
+    const color = /url\(|gradient/u.test(value) ? "picture" : colorOf(/^(?:#[0-9a-f]+|rgba?\([^)]*\)|[a-z]+)/u.exec(value)?.[0] ?? "transparent");
+    if (!/^(?:transparent|none|inherit|initial|unset)$/u.test(color)) own.background = color;
+  };
+  paint((attributes.get("bgcolor") ?? "").toLowerCase());
+  if (name === "font" && attributes.get("color")) own.color = colorOf(attributes.get("color")!);
+  let height = "", overflow = "";
+  for (const declaration of (attributes.get("style") ?? "").toLowerCase().split(";")) {
+    const colon = declaration.indexOf(":");
+    const property = declaration.slice(0, Math.max(colon, 0)).trim();
+    const value = declaration.slice(colon + 1).replace(/!\s*important/u, "").trim();
+    if (!property || !value) continue;
+    const zero = Number.parseFloat(value) === 0;
+    if (property === "display" && value === "none" || property === "opacity" && zero) own.gone = true;
+    else if (property === "visibility") own.unseen = value === "hidden" || value === "collapse";
+    // Mail builders set 0 on a cell and a real size on the words in it; a relative size of nothing is still nothing.
+    else if (property === "font-size") own.tiny = zero || parent.tiny && /(?:[^r]em|%)$/u.test(value);
+    else if (property === "max-height" || property === "height") height = value;
+    else if (property === "overflow") overflow = value;
+    else if (property === "color") own.color = value === "inherit" ? parent.color : colorOf(value);
+    else if (property === "background" || property === "background-color") paint(value);
+  }
+  if (overflow === "hidden" && Number.parseFloat(height) === 0) own.gone = true;
+  return own;
+}
+
+// An email's HTML as the text a person would see in it, each link followed by its address. Text styled so that nobody sees it
+// is a common way to slip a model instructions: it is left out, and counted. Until 2026-12-25 this was a pattern over the
+// source, which took a white page background for white text and dropped every link: a TestFlight invitation came out empty.
+// One pass that only moves forward, so a hostile mail cannot stall the Core.
+export function htmlToSafeText(html: string): { text: string; hidden: number } {
+  const stack: Open[] = [];
+  const open = new Map<string, number>();
+  const linked = new Set<string>();
+  let out = "", hidden = 0;
+  const now = (): Look => stack.at(-1)?.look ?? { gone: false, tiny: false, unseen: false, color: "#000000", background: "#ffffff" };
+  const say = (source: string) => {
+    const text = decodeHtmlEntities(source.replace(/\s+/gu, " "));
+    if (seen(now())) out += text;
+    else hidden += sanitizePlainText(text).length;
+  };
+  const pop = () => {
+    const { name, look, href, from } = stack.pop()!;
+    open.set(name, open.get(name)! - 1);
+    if (!href) return;
+    const text = out.slice(from);
+    // A picture without words links too, once: the same address usually stands beside words as well.
+    if (text.trim() ? !text.includes(href) : !linked.has(href) && seen(look)) out += ` <${href}>`;
+    linked.add(href);
+  };
+  for (let at = 0; at < html.length;) {
+    const start = html.indexOf("<", at);
+    if (start < 0) { say(html.slice(at)); break; }
+    if (start > at) say(html.slice(at, start));
+    if (html.startsWith("<!--", start)) {
+      const end = html.indexOf("-->", start + 4);
+      if (end < 0) break;
+      at = end + 3;
+      continue;
+    }
+    if (!/[a-z/!?]/iu.test(html[start + 1] ?? "")) { say("<"); at = start + 1; continue; }
+    let end = start + 1;
+    for (let quote = "", before = ""; end < html.length; end++) {
+      const char = html[end]!;
+      if (quote) { if (char === quote) quote = ""; }
+      else if (char === ">") break;
+      else if ((char === '"' || char === "'") && before === "=") quote = char;
+      if (char.trim()) before = char;
+    }
+    const tag = html.slice(start, end + 1);
+    at = end + 1;
+    const [, close, raw] = /^<(\/?)([a-z][a-z0-9:-]*)/iu.exec(tag) ?? [];
+    const name = raw?.toLowerCase();
+    if (!name) continue;
+    if (close) {
+      if (open.get(name)) {
+        while (stack.at(-1)!.name !== name) pop();
+        pop();
+      }
+      if (blocks.has(name)) out += "\n";
+      continue;
+    }
+    if (unread.has(name)) {
+      const closing = new RegExp(`</${name}`, "giu");
+      closing.lastIndex = at;
+      const found = closing.exec(html);
+      if (!found) break;
+      at = found.index;
+      continue;
+    }
+    if (closes[name]?.some(other => open.get(other))) {
+      const left = stack.findLastIndex(item => containers.has(item.name) || closes[name]!.includes(item.name));
+      if (left >= 0 && !containers.has(stack[left]!.name)) while (stack.length > left) pop();
+    }
+    if (name === "br" || blocks.has(name)) out += "\n";
+    else if (name === "td" || name === "th") out += " ";
+    const attributes = attributesOf(tag);
+    if (name === "img") say(attributes.get("alt") ?? "");
+    if (empty.has(name) || name.includes(":") && tag.endsWith("/>")) continue;
+    // No real mail nests this deep; in one that does, each tag could cost a search through all the others.
+    if (stack.length >= 512) { hidden += html.length - at; break; }
+    const url = name === "a" ? attributes.get("href") ?? "" : "";
+    const href = /^(?:https?|mailto):/iu.test(url) && URL.canParse(url) ? new URL(url).href : undefined;
+    stack.push({ name, look: lookOf(name, attributes, now()), href, from: out.length });
+    open.set(name, (open.get(name) ?? 0) + 1);
+  }
+  while (stack.length) pop();
+  return { text: sanitizePlainText(out.replace(/[ \t]+/gu, " ").replace(/ ?\n ?/gu, "\n")), hidden };
 }
 
 export function sanitizePlainText(text: string): string {

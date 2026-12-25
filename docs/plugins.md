@@ -59,7 +59,7 @@ Active plugins appear in a concise system-prompt block listing each plugin's `do
 
 ## Mail
 
-The `mail` plugin (`plugins/mail/`) connects several accounts: Gmail through its REST API (OAuth2 PKCE with `gmail.modify`, which reads, drafts, sends and marks mail read but cannot delete it permanently; an account connected before 2026-12-02 holds the earlier read-only grant until it is connected again). IMAP/SMTP (QQ and other providers) was removed on 2026-12-08: no account had used it, and Max had put QQ Mail off. External mail content is marked untrusted.
+The `mail` plugin (`plugins/mail/`) connects several accounts: Gmail through its REST API (OAuth2 PKCE with `gmail.modify`, which reads, drafts, sends and marks mail read but cannot delete it permanently; an account connected before 2026-12-02 holds the earlier read-only grant until it is connected again). IMAP/SMTP (QQ and other providers) was removed on 2026-12-08: no account had used it, and Max had put QQ Mail off. External mail content is marked untrusted. A mail's HTML is read as it would look: links keep their address, text styled to be invisible is left out, and `missing` in the result says what the text lacks (a body Gmail only gave a snippet of, a part too large, hidden words).
 
 ### Sending a draft
 

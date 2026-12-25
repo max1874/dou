@@ -48,6 +48,7 @@ A `Harness` has:
 - `id` (`"dou-sdk"`, `"claude-sdk"`, `"codex-sdk"`) and `name`, the model label shown to clients (e.g. `"deepseek-flash"`).
 - `capabilities?: { exec, skills, reportsWorkspaceWrites? }`; the Core reads only `reportsWorkspaceWrites`.
 - `run(signal, request, callbacks) → Promise<{ text, links }>`, which runs one turn to completion or throws.
+- `ask?(signal, system, question) → Promise<{ text, usage }>`, optional: one question to the model without tools or conversation. The Core asks it, after a reply is out, whether the task got the user what he asked for (`outcome` on the task and in the trace: 办成, 没办成 or 不确定); a harness without it leaves its tasks unjudged.
   - `request`: `system`, `history` (canonical turns with text and images), `prompt`, `cwd`, `env`.
   - `callbacks`: `onStart`, `onStepStart`, `onText`, `onStep`, `onWaiting`, `onLink`, `onModel`, `onTool`, `beforeCommand`, `beforeFileWrite` (the per-note write lock) and `onSideEffect`.
 
