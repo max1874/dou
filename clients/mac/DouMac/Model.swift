@@ -95,6 +95,10 @@ final class Model {
     func setFontSize(_ pt: Int) {
         let clamped = min(max(pt, 13), 20)
         fontSize = clamped
+        #if DEBUG
+        // A capture shares the installed app's settings and must leave them as they are.
+        if Capture.mode != nil { return }
+        #endif
         UserDefaults.standard.set(Double(clamped) / Double(Self.defaultFontSize), forKey: "dou.textScale")
     }
 

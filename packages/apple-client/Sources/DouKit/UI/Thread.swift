@@ -138,20 +138,24 @@ public struct ThreadView: View {
             .keepsPlace()
             // Opens on Max's words, as a thread is read from where it began.
             .defaultScrollAnchor(.top)
+            .scrollEdgeEffectHidden(true, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if item.asking != nil {
-                    Composer(draft: $draft, attachments: nil, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
-                } else if item.isActive {
-                    Button("停下") {
-                        stopping = true
-                        Task {
-                            await actions.stop(item)
-                            stopping = false
+                Group {
+                    if item.asking != nil {
+                        Composer(draft: $draft, attachments: nil, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
+                    } else if item.isActive {
+                        Button("停下") {
+                            stopping = true
+                            Task {
+                                await actions.stop(item)
+                                stopping = false
+                            }
                         }
+                        .buttonStyle(FootStyle())
+                        .disabled(stopping)
                     }
-                    .buttonStyle(FootStyle())
-                    .disabled(stopping)
                 }
+                .fadesAbove()
             }
         }
     }

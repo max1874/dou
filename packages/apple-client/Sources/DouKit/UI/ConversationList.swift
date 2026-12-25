@@ -136,13 +136,15 @@ public struct ConversationList<Composer: View>: View {
         ScrollViewReader { proxy in
             scrollContainer(rows)
                 .keepsPlace(!following)
-                // Messages scroll under the head and the field, softened at both edges by the system's scroll edge effect.
-                .scrollEdgeEffectStyle(.soft, for: .all)
+                // Messages fade out under the head, and end at the field: what passed below it would show around it.
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(true, for: .bottom)
                 #if os(iOS)
                 .modifier(FadesUnderBar())
                 #endif
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     composer
+                        .fadesAbove()
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                 }
                 .onScrollGeometryChange(for: Extent.self) {
@@ -363,6 +365,21 @@ public struct ConversationList<Composer: View>: View {
     }
 }
 
+extension View {
+    /// Stands at the foot of a scrolled page, which fades into the paper just above it.
+    func fadesAbove() -> some View {
+        background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Tokens.paper.opacity(0), Tokens.paper], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                Tokens.paper
+            }
+            .padding(.top, -24)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 #if os(iOS)
 /// Messages fade into the page under the status bar: the system's own effect blurs a dark bubble there into a grey cloud.
 private struct FadesUnderBar: ViewModifier {
@@ -373,9 +390,10 @@ private struct FadesUnderBar: ViewModifier {
             .scrollEdgeEffectHidden(true, for: .top)
             .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { bar = $0 }
             .overlay(alignment: .top) {
-                LinearGradient(stops: [.init(color: Tokens.paper, location: 0), .init(color: Tokens.paper, location: 0.66),
-                                       .init(color: Tokens.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: bar + 16)
+                VStack(spacing: 0) {
+                    Tokens.paper.frame(height: bar)
+                    LinearGradient(colors: [Tokens.paper, Tokens.paper.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                }
                     .allowsHitTesting(false)
                     .offset(y: -bar)
             }
