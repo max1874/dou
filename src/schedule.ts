@@ -92,7 +92,7 @@ export const jobTitle = (job: Job, time = next(job, Date.now()) ?? latest(job, -
   fill(job, job.name ?? job.text.replace(leadingEmoji, "").split("\n")[0]!, time);
 
 // The name as the note has it, emoji included.
-export const jobLabel = (job: Job) => [job.emoji, job.name].filter(Boolean).join(" ");
+export const jobLabel = (job: Job) => [...new Set([job.emoji, job.name])].filter(Boolean).join(" ");
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 
@@ -320,7 +320,7 @@ export function parseSchedule(text: string) {
     }
     const [, paused, rawWhen, action, label = "", body] = item;
     // A name of an emoji alone is still a name.
-    const rest = label.replace(leadingEmoji, ""), name = rest || label, emoji = rest && label.slice(0, -rest.length).trim();
+    const rest = label.replace(leadingEmoji, ""), name = rest || label, emoji = label.slice(0, label.length - rest.length).trim();
     const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), ...(emoji ? { emoji } : {}), text: body!, paused: Boolean(paused) };
     if (action === "看") {
       const parsed = interval(rawWhen!.replace(/\s+/gu, ""));
@@ -378,8 +378,8 @@ export function next(job: Job, after: number) {
 
 export const sameDay = (time: number | undefined, now: number) => time !== undefined && midnightOf(time) === midnightOf(now);
 
-// A time Max ticked off, and when he did.
-export type Done = { due: number; at: number };
+// A time Max ticked off, when he did, and whether it came while ticked and so was not said.
+export type Done = { due: number; at: number; held?: true };
 
 // The time of a job that stands on the list of what comes next: today's, over or not, else the one after it. One he ticked
 // stays, ticked, for the rest of that day; then the next takes its place, and a job about one thing has none.

@@ -28,7 +28,7 @@ export type State = {
   // keeps what it last told Max and how many looks in a row failed. `done` holds the times Max ticked off in an app, `found` how
   // things stood when a job of Dou's last looked, in one line.
   schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true;
-    done?: { due: number; at: number }[]; found?: { at: number; text: string } }>;
+    done?: { due: number; at: number; held?: true }[]; found?: { at: number; text: string } }>;
   // What background tasks asked on Feishu ask or say, recorded before it is sent, until Feishu has taken it.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
