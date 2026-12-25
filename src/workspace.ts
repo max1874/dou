@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, existsSync, realpathSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -541,9 +541,18 @@ export class Workspace {
     });
   }
 
-  // The note a worker names by its own path, absolute or from its folder; nothing when that is no note here.
+  /** The folder a worker is given: the workspace, or `cwd` from there, by its real path. */
+  folder(cwd = "."): Promise<string> {
+    return realpath(resolve(this.#root, cwd));
+  }
+
+  // The note a worker names by its own path, absolute or from its folder; nothing when that is no note here. It may not exist
+  // yet, and may be named through a link.
   noteAt(path: string, cwd: string): string | undefined {
-    const note = relative(this.#root, resolve(cwd, path));
+    const file = resolve(cwd, path);
+    let folder = dirname(file);
+    while (!existsSync(folder)) folder = dirname(folder);
+    const note = relative(this.#root, join(realpathSync(folder), relative(folder, file)));
     return isWorkspaceNotePath(note) ? note : undefined;
   }
 

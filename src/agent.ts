@@ -106,13 +106,14 @@ export async function outcome(ask: NonNullable<Harness["ask"]>, signal: AbortSig
 // Whether a video's page was opened and no picture looked at since. The page gives a title and a description, never the
 // video: on 2026-12-24 (#534) Dou thought "I can't actually watch the video, only the title" and answered as if it had, with
 // the instructions saying not to. Its frames, read as a picture, show what is in it; its speech alone does not (#523).
-const videoSite = /^https?:\/\/(?:[\w-]+\.)*(?:(?:douyin|iesdouyin|tiktok|bilibili|kuaishou|youtube)\.com|b23\.tv|youtu\.be)\//iu;
+const videoSite = /https?:\/\/(?:[\w-]+\.)*(?:(?:douyin|iesdouyin|tiktok|bilibili|kuaishou|youtube)\.com|b23\.tv|youtu\.be)\//iu;
 function unwatched(tried: readonly Tried[]) {
   const opened = tried.findLastIndex(({ name, arguments: args, result }) => name === "web_fetch" && result !== undefined &&
-    (result.includes("这是一条视频笔记") || videoSite.test(/"url"\s*:\s*"([^"]*)"/u.exec(args)?.[1] ?? "")));
+    (result.includes("这是一条视频笔记") || videoSite.test(args.replaceAll("\\/", "/"))));
   return opened >= 0 && !tried.slice(opened).some(({ name, result }) => name === "read" && result?.includes('"attached":true'));
 }
-const saysUnseen = /没(?:有|能|法)?[^，。！？\n]{0,6}看|看不(?:到|了)|只(?:看|读|拿)到/u;
+// Narrow, since a miss costs one more answer and a false match lets the reply through.
+const saysUnseen = /没(?:有|能|法|办法)?(?:真的|直接|实际|完整)?看(?:过|到|成|视频|画面)|看不(?:到|了)(?:视频|画面)|(?:视频|画面)[^，。！？\n]{0,6}(?:没看|看不|打不开)|只(?:看|读|拿)到了?(?:标题|简介|文字|封面)/u;
 const unseen = `（这是 Dou 程序的检查，不是用户说的话）这一轮打开的是视频的页面，只有标题和简介，视频里的画面你一眼都没看过。如果回复谈到了视频的内容：先把视频下载下来，用 ffmpeg 抽帧拼成一张图，用 read 看过再说；拿不到视频，就在回复里直说只看到了标题和简介，不要接着标题往下编。如果回复没有谈视频的内容，原样重新给出。不要提到这次检查。`;
 
 function briefPrompt(prompt: string, max = 120): string {
@@ -287,7 +288,7 @@ type Running = {
   writing?: Set<string>;
   // The program has said once that the reply claimed something with nothing behind it: a promise to speak later, that a
   // thing cannot be done when no tool was tried, or what is in a video nobody looked at.
-  pressed?: boolean;
+  pressed: Set<string>;
   tried: Tried[];
   presentations?: { text: string; version?: string }[];
 };
@@ -713,7 +714,7 @@ export class Agent {
     // No time or step limit (Max, 2026-11-25: "你要相信现在的 LLM 的能力"); only a stop ends a task early. Nor does taking
     // long move it out of the conversation: only a new message does (Max, 2026-12-10, after a 74 s 记账 turned his
     // message into a thread while he was waiting for it).
-    const running: Running = { controller, done: Promise.resolve(), tried: [] };
+    const running: Running = { controller, done: Promise.resolve(), tried: [], pressed: new Set() };
     this.#running.set(task.id, running);
     running.done = this.#run(running, task).catch(this.#fatal).then(() => {
       if (this.#running.get(task.id) !== running) return;
@@ -1037,7 +1038,7 @@ export class Agent {
           const brief = typeof args.brief === "string" ? args.brief.trim() : "";
           if (!harnessId || !brief) throw new Error("delegate requires --harness <id> and --brief <text>");
           const worker = this.#harnesses.get(harnessId);
-          const workerCwd = typeof args.cwd === "string" && args.cwd.trim() ? args.cwd.trim() : this.#workspace.root;
+          const workerCwd = await this.#workspace.folder(typeof args.cwd === "string" && args.cwd.trim() || undefined);
           this.#step(task, { name: "delegate", subject: `${worker.id}: ${brief.slice(0, 60)}` });
           // The claude and codex CLIs say which file they are writing but cannot be refused one, so a worker that reaches a
           // note another task is writing is stopped there.
@@ -1049,22 +1050,24 @@ export class Agent {
             cwd: workerCwd,
             env: { DOU_BRIDGE_SOCK: this.#bridge.socketPath, DOU_TASK_TOKEN: token, PATH: this.#binDir },
           }, {
-            beforeFileWrite: workerCwd === this.#workspace.root ? beforeFileWrite : undefined,
+            beforeFileWrite: async (path, content) => {
+              const note = this.#workspace.noteAt(path, workerCwd);
+              if (note) await beforeFileWrite(note, content);
+            },
             onStep: step => this.#step(task, { name: step.name, subject: `[${worker.id}] ${step.subject}` }),
             onLink: link => {
               if (!task.links?.some(({ url }) => url === link.url)) (task.links ??= []).push(link);
             },
             onSideEffect: effect => {
-              try {
-                const note = effect.path && this.#workspace.noteAt(effect.path, workerCwd);
-                if (note) {
-                  take(note);
-                  recordNoteWrite(note);
-                } else (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
-              } catch (error) {
-                (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
-                conflict.abort(error);
+              const note = effect.path && this.#workspace.noteAt(effect.path, workerCwd);
+              try { if (note) take(note); } catch (error) {
+                conflict.abort(new Error(`${errorMessage(error)}（worker 已停下；它这次的改动可能已经写进去了，重做前先重读这篇笔记）`));
               }
+              // A CLI only announces the write: a note that held someone's uncommitted edits before this task stays out of its
+              // commit, or a write that then failed would commit them.
+              const certain = worker.capabilities?.reportsWorkspaceWrites || !turnState.baselineDirty?.has(note || "");
+              if (note && !conflict.signal.aborted && (certain || task.changes.includes(note))) recordNoteWrite(note);
+              else (task.effects ??= []).push(`[${worker.id}] ${effect.summary}`);
               this.#store.save();
             },
           });
@@ -1142,16 +1145,19 @@ export class Agent {
           }
           this.#trace.write({ task: task.id, kind: "tool", ...event });
         },
-        // Once per attempt: what the model repeats after the program's note stands as its answer.
+        // Each once per attempt: what the model repeats after the program's note stands as its answer.
         onFinish: text => {
-          if (run.presentations || run.pressed) return;
+          if (run.presentations) return;
           // A shell command that edited the schedule shows only in its own summary until the turn's reconciliation.
           const scheduled = task.changes.includes(scheduleNote) || task.effects?.some(effect => effect.includes(scheduleNote));
-          const claim = !run.tried.length && cannot.test(text) ? "untried"
-            : unwatched(run.tried) && !saysUnseen.test(text) ? "unseen"
-            : entrance(task) !== "schedule" && !scheduled && promisesLater(text) ? "unbacked" : undefined;
+          const claims = {
+            untried: !run.tried.length && cannot.test(text),
+            unseen: unwatched(run.tried) && !saysUnseen.test(text),
+            unbacked: entrance(task) !== "schedule" && !scheduled && promisesLater(text),
+          };
+          const claim = (["untried", "unseen", "unbacked"] as const).find(kind => claims[kind] && !run.pressed.has(kind));
           if (!claim) return;
-          run.pressed = true;
+          run.pressed.add(claim);
           this.#trace.write({ task: task.id, kind: claim, text: text.slice(0, 300) });
           // What streamed to the apps is not the answer; nor is it what a stop or failure from here would leave.
           task.result = "";

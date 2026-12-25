@@ -1,5 +1,5 @@
 import { fstatSync } from "node:fs";
-import { lstat, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { homedir } from "node:os";
@@ -174,23 +174,34 @@ export async function prepareWorkspace(folder: string, name?: string, email?: st
   await workspace.prepareHistory(name, email);
 }
 
-// One Core serves a workspace. A second one is turned away before it opens anything: opening the bridge replaces the running
-// Core's socket, and every task there loses `dou-tool`.
+// One Core serves a workspace: the one listening on `path`, over which nothing has talked since the terminal went (2026-12-08).
+// It is taken before anything else opens: opening the bridge replaces the running Core's socket, and every task there loses
+// `dou-tool`.
 async function claim(path: string) {
-  try {
-    if (!(await lstat(path)).isSocket()) throw new Error("Dou 的连接路径被占用。");
-    (await connect(path)).destroy();
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return;
-    if (code === "ECONNREFUSED") return unlink(path);
-    throw error;
+  const server = createServer(socket => socket.destroy());
+  const listen = async () => {
+    server.listen(path);
+    await once(server, "listening");
+    return server;
+  };
+  try { return await listen(); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
   }
-  throw new Error("Dou 已在这个工作区运行。");
+  const running = await connect(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ECONNREFUSED") throw error;
+  });
+  if (running) {
+    running.destroy();
+    throw new Error("Dou 已在这个工作区运行。");
+  }
+  // Left by a Core that was killed.
+  await unlink(path);
+  return listen();
 }
 
 export async function serve(location: Location) {
-  await claim(location.socket);
+  process.umask(0o077);
+  const server = await claim(location.socket);
   const workspace = await Workspace.open(location.workspace);
   const bridge = await Bridge.open(location.state);
   const binDir = fileURLToPath(new URL("../bin", import.meta.url));
@@ -705,10 +716,6 @@ export async function serve(location: Location) {
   };
   let fatal: unknown;
   let closing = false;
-  // Nothing talks over the socket since the terminal went (2026-12-08): listening on it is how a second Core for this
-  // workspace finds the first one running.
-  const server = createServer(socket => socket.destroy());
-
   // What Max said, from any entrance; `origin` is the Feishu message it came in, a scheduled job's key, or the app. Dou has no
   // commands (AGENTS.md): every line is said to Dou.
   function command(line: string, reply: (text: string) => void, owner: boolean, origin?: string, pictures: string[] = [], quote?: Quote, files: SavedFile[] = [], at?: number) {
@@ -735,7 +742,6 @@ export async function serve(location: Location) {
     void plugins.close();
     stop();
   };
-  process.umask(0o077);
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   // The Mac's supervisor holds a pipe on stdin for as long as the Core should live. In a container stdin is /dev/null and
@@ -745,8 +751,6 @@ export async function serve(location: Location) {
     process.stdin.resume();
   }
   try {
-    server.listen(location.socket);
-    await once(server, "listening");
     if (process.env.DOU_HTTP) apps = await openApps(process.env.DOU_HTTP, process.env.DOU_RELAY, process.env.DOU_LAN, location.state, {
       snapshot: () => ({
         feishu: Boolean(feishu),

@@ -78,13 +78,6 @@ function upsertAccount(accounts, entry) {
 }
 
 const [cmd, sub, ...rest] = process.argv.slice(2);
-// A Dou under DOU_STATE_DIR keeps its plugins in the state of its notes folder, which is the folder this is run in.
-const state = process.env.DOU_STATE_DIR?.trim() ? workspaceState(await realpath(".")) : undefined;
-if (state) await access(state).catch(() => fail(`no Dou has served ${process.cwd()} under DOU_STATE_DIR; run this in its notes folder`));
-const root = defaultPluginRoot(state);
-const configFile = join(root, "plugins.json");
-const mailDataDir = join(root, "data", "mail");
-
 if (!cmd || cmd === "-h" || cmd === "--help") {
   console.log([
     "Usage:",
@@ -96,6 +89,13 @@ if (!cmd || cmd === "-h" || cmd === "--help") {
   ].join("\n"));
   process.exit(0);
 }
+
+// A Dou under DOU_STATE_DIR keeps its plugins in the state of its notes folder, which is the folder this is run in.
+const state = process.env.DOU_STATE_DIR?.trim() && !process.env.DOU_PLUGIN_DIR?.trim() ? workspaceState(await realpath(".")) : undefined;
+if (state) await access(state).catch(() => fail(`no Dou has served ${process.cwd()} under DOU_STATE_DIR; run this in its notes folder`));
+const root = defaultPluginRoot(state);
+const configFile = join(root, "plugins.json");
+const mailDataDir = join(root, "data", "mail");
 
 if (cmd === "list") {
   const host = new PluginHost(root, process.cwd());
