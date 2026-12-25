@@ -94,8 +94,8 @@ export const jobTitle = (job: Job, time = next(job, Date.now()) ?? latest(job, -
 // What a text comes to in one line: its first that does not only lead into the next ("12 月 28 日的场次："), without its bullet
 // and emoji.
 export function gist(text: string) {
-  const lines = text.split("\n").map(line => line.replace(/\*\*/gu, "").trim().replace(/^(?:[-*•]\s+|\d+(?:\.\s+|、\s*))/u, "").replace(leadingEmoji, "")).filter(Boolean);
-  return lines.find(line => !/[：:]$/u.test(line)) ?? lines[0] ?? "";
+  const lines = text.split("\n").map(line => line.replace(/\*\*/gu, "").trim().replace(/^(?:[-*•]|\d+[.、])\s+/u, "").replace(leadingEmoji, "")).filter(Boolean);
+  return lines.find(line => !/[：:]$/u.test(line)) ?? "";
 }
 
 // The name as the note has it, emoji included.
