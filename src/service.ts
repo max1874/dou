@@ -17,7 +17,7 @@ import { cited, isWorkspaceNotePath, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
 import { consolidation } from "./consolidation.ts";
-import { digest, isSilentReply, jobText, jobTitle, latest, news, next, sameDay, scheduleNote, shown, sighting, standing, undone, watchedScript, when } from "./schedule.ts";
+import { digest, gist, isSilentReply, jobText, jobTitle, latest, news, next, sameDay, scheduleNote, shown, sighting, standing, undone, watchedScript, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
 import type { Location } from "./local.ts";
@@ -73,12 +73,11 @@ const appTick = "（在 app 里勾了一件事）";
 const standingOf = (job: Job, record: State["schedule"][string] | undefined, now: number) =>
   job.action === "发" && !job.paused ? standing(job, record?.done ?? [], now) : undefined;
 
-// What a finished job of Dou's found, in one line for the list: the words beside NO_ALERT, or the first line of what it said.
+// What a finished job of Dou's found, in one line for the list: the words beside NO_ALERT, or the gist of what it said.
 // Empty when it said nothing of how things stand.
 function finding(task: Pick<Task, "status" | "result">) {
   if (task.status === "未完成") return "这次没做成";
-  const line = task.result.split("\n").map(line => line.trim()).find(Boolean) ?? "";
-  return clip(isSilentReply(task.result) ? /[（(](.+)[）)]/u.exec(line)?.[1] ?? "" : line);
+  return clip(isSilentReply(task.result) ? /[（(](.+)[）)]/u.exec(task.result)?.[1] ?? "" : gist(task.result));
 }
 
 // The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
@@ -525,7 +524,7 @@ export async function serve(location: Location) {
       }
       // A look that prints nothing says nothing of how things stand: at night a script keeps quiet.
       if (failure === undefined && record.found?.text === unseeing) delete record.found;
-      const stands = failure !== undefined ? record.failures >= 3 ? unseeing : "" : (text || !record.found && record.told || "").split("\n")[0]!;
+      const stands = failure !== undefined ? record.failures >= 3 ? unseeing : "" : gist(text || !record.found && record.told || "");
       if (stands && (fresh || clip(stands) !== record.found?.text)) record.found = { at: now, text: clip(stands) };
       store.save();
       if (record.over) await end(job);
@@ -904,7 +903,7 @@ export async function serve(location: Location) {
       if (job.action === "发" || !record || record.found) continue;
       const last = record.told ? { at: record.runs?.findLast(run => run.result === "told")?.at ?? record.fired ?? record.checked, said: record.told }
         : runsOf(job)[0];
-      if (last?.said.trim()) record.found = { at: last.at, text: clip(last.said.trim().split("\n")[0]!) };
+      if (last?.said.trim()) record.found = { at: last.at, text: clip(gist(last.said)) };
     }
     store.save();
     await stopped;

@@ -91,6 +91,13 @@ const leadingEmoji = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic})\s*/v;
 export const jobTitle = (job: Job, time = next(job, Date.now()) ?? latest(job, -Infinity, Date.now())) =>
   fill(job, job.name ?? job.text.replace(leadingEmoji, "").split("\n")[0]!, time);
 
+// What a text comes to in one line: its first that does not only lead into the next ("12 月 28 日的场次："), without its bullet
+// and emoji.
+export function gist(text: string) {
+  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
+  return (lines.find(line => !/[：:]$/u.test(line)) ?? lines[0] ?? "").replace(/^(?:[-*•]|\d+[.、])\s+/u, "").replace(leadingEmoji, "").replace(/\*\*/gu, "");
+}
+
 // The name as the note has it, emoji included.
 export const jobLabel = (job: Job) => [...new Set([job.emoji, job.name])].filter(Boolean).join(" ");
 
