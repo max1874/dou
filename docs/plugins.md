@@ -48,7 +48,7 @@ export const myPlugin: DouPlugin<MyConfig> = {
 
 ### Configuration and persistence
 
-- The primary Mac stores plugin configuration in `~/.config/dou/plugins/plugins.json` (mode `0600`). Setting `DOU_PLUGIN_DIR` selects a different plugin directory.
+- The primary Mac stores plugin configuration in `~/.config/dou/plugins/plugins.json` (mode `0600`). Setting `DOU_PLUGIN_DIR` selects a different plugin directory. A Dou under `DOU_STATE_DIR` keeps them in its own state folder; run `dou-plugin` in its notes folder with the same `DOU_STATE_DIR`.
 - Every plugin config is validated against `configSchema` before `apply()` runs. Invalid config puts only that plugin in `status: "error"` with the exact field path; it never crashes Dou Core.
 - Fields marked `secret: true` are redacted (`"***"`) in `/v1/plugins` responses.
 - Plugin private files (OAuth tokens, drafts, caches) live inside `ctx.dataDir` (`<pluginRoot>/data/<name>/`, mode `0700`).
