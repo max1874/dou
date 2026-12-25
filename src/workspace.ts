@@ -5,8 +5,8 @@ import { chmod, lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, stat
 import type { BigIntStats } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import { errorMessage } from "./harness.ts";
-import { next, parseSchedule, scheduleNote, when } from "./schedule.ts";
-import type { Job } from "./schedule.ts";
+import { jobLabel, jobTitle, next, parseSchedule, scheduleNote, when } from "./schedule.ts";
+import type { Done, Job } from "./schedule.ts";
 
 // What every task carries: who the user is and what is still open, and what goes where (Max, 2026-12-23). AGENTS.md is for
 // coding agents; it stands in only while the folder has no page about its user.
@@ -71,7 +71,7 @@ function nextRun(job: Job, now: number) {
 // event instead of emitting separate add + delete lines.
 function scheduleEvents(before: readonly Job[], after: readonly Job[]) {
   const label = (job: Job) => job.name ?? job.text;
-  const describe = (job: Job) => `${job.when} · ${label(job)}`;
+  const describe = (job: Job) => `${job.when} · ${job.name ? jobTitle(job, next(job, Date.now())) : job.text}`;
   const old = new Map(before.map(job => [job.key, job]));
   const now = new Map(after.map(job => [job.key, job]));
   const added = after.filter(job => !old.has(job.key));
@@ -372,7 +372,7 @@ export class Workspace {
     if (!schedule) return result;
     const now = Date.now();
     return { ...result, events: scheduleEvents(before, schedule.jobs),
-      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${job.name ? `「${job.name}」` : ""}：${job.text} → ${nextRun(job, now)}`) };
+      jobs: schedule.jobs.map(job => `${job.when} · ${job.action}${jobLabel(job) && `「${jobLabel(job)}」`}：${job.text} → ${nextRun(job, now)}`) };
   }
 
   // Verifies a verbatim quotation on disk and rechecks this answer's earlier excerpts from the same note against it.
@@ -475,22 +475,50 @@ export class Workspace {
     return schedule;
   }
 
-  // Validated schedule summary with next run times, served to every harness via `dou-tool schedule`.
-  async scheduleSummary() {
+  // Validated schedule summary with next run times and what Max ticked off, served to every harness via `dou-tool schedule`.
+  async scheduleSummary(records: Record<string, { done?: Done }>) {
     const parsed = await this.schedule();
     const now = Date.now();
     return {
       valid: parsed.errors.length === 0,
       errors: parsed.errors,
-      jobs: parsed.jobs.map(job => ({
-        when: job.when,
-        action: job.action,
-        ...(job.name ? { name: job.name } : {}),
-        text: job.text,
-        paused: job.paused,
-        next: nextRun(job, now),
-      })),
+      jobs: parsed.jobs.map(job => {
+        const done = records[job.key]?.done;
+        return {
+          when: job.when,
+          action: job.action,
+          ...(jobLabel(job) ? { name: jobLabel(job) } : {}),
+          text: job.text,
+          paused: job.paused,
+          next: done && job.once ? "done" : nextRun(job, Math.max(now, done?.due ?? 0)),
+          ...(done ? { ticked: when(done.due, now) } : {}),
+        };
+      }),
     };
+  }
+
+  // The notes these commits wrote to, in the order given, each with the first line written that still stands in it: what an app
+  // shows of what Dou last wrote down.
+  async written(changes: readonly { path: string; revision: string; at: number }[], limit: number) {
+    if (!await this.#isGitRepo()) return [];
+    const found = new Map<string, { path: string; line: number; title: string; text: string; at: number }>();
+    for (const { path, revision, at } of changes) {
+      if (found.size >= limit) break;
+      if (found.has(path)) continue;
+      const note = await this.#read(path, noteLimit).catch(() => undefined);
+      if (!note) continue;
+      const lines = note.text.split("\n").map(line => line.trim());
+      const diff = await this.#gitRaw("show", "--format=", "--unified=0", revision, "--", path).catch(() => "");
+      // Front matter, headings, rules, tables and code say little on their own.
+      const line = diff.split("\n").filter(line => /^\+(?!\+\+)/u.test(line)).map(line => line.slice(1).trim())
+        .filter(text => /^(?:(?:[-*+]|\d+[.、]|>)\s)?[^-#|>\s`]/u.test(text) && !/^\w+:\s/u.test(text))
+        .map(text => lines.indexOf(text)).find(index => index >= 0);
+      if (line === undefined) continue;
+      const undated = (text: string) => text.replace(/^\d{4}-\d{2}-\d{2}(?:\s|-|：|:|，)*/u, "") || text;
+      const title = lines.find(line => /^#\s/u.test(line))?.slice(2) ?? path.slice(path.lastIndexOf("/") + 1).replace(/\.\w+$/u, "");
+      found.set(path, { path, line: line + 1, title: undated(title.trim()), text: undated(lines[line]!.replace(/^(?:[-*+]|\d+[.、]|>)\s+(?:\[.\]\s*)?/u, "")), at });
+    }
+    return [...found.values()];
   }
 
   #git(...args: string[]) {

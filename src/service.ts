@@ -13,11 +13,11 @@ import { createClaudeSdk } from "../packages/claude-sdk/index.ts";
 import { createCodexSdk } from "../packages/codex-sdk/index.ts";
 import { createDouSdk, parseExecMode, runExec } from "../packages/dou-sdk/index.ts";
 import { createDshSdk } from "../packages/dsh-sdk/index.ts";
-import { cited, Workspace } from "./workspace.ts";
+import { cited, isWorkspaceNotePath, Workspace } from "./workspace.ts";
 import { openState, StateError } from "./state.ts";
 import type { State } from "./state.ts";
 import { consolidation } from "./consolidation.ts";
-import { digest, jobText, latest, news, next, scheduleNote, shown, sighting, watchedScript, when } from "./schedule.ts";
+import { digest, isSilentReply, jobText, jobTitle, latest, news, next, sameDay, scheduleNote, shown, sighting, standing, watchedScript, when } from "./schedule.ts";
 import type { Job } from "./schedule.ts";
 import { connect } from "./local.ts";
 import type { Location } from "./local.ts";
@@ -58,10 +58,22 @@ const isHiddenFromApps = (task: Task) =>
 // The origin of a task asked in an app. The apps see every task, so theirs need no delivery of their own.
 const app = "app";
 const maxNotices = 40;
+const recentDays = 14;
+// A note Max would look something up in, not one Dou keeps for himself.
+const isRecord = (path: string) => path !== scheduleNote && path !== "Me/关于我.md" && !/^Days\/|(?:^|\/)INDEX\.md$/u.test(path) && isWorkspaceNotePath(path);
 const maxUnread = 99;
 // What stands in the conversation for the user's message when Dou reports what it found wrong on its own.
 const selfCheck = "（Dou 自检）";
 const appScheduleEdit = "（在 app 里改了定时任务）";
+const appTick = "（在 app 里勾了一件事）";
+
+// What a finished job of Dou's found, in one line for the list: the words beside NO_ALERT, or the first line of what it said.
+function finding(task: Pick<Task, "status" | "result">) {
+  if (task.status === "未完成") return "这次没做成";
+  if (task.status !== "已完成") return "";
+  const line = task.result.split("\n").map(line => line.trim()).find(Boolean) ?? "";
+  return clip(isSilentReply(task.result) ? /[（(](.+)[）)]/u.exec(line)?.[1] ?? "" : line);
+}
 
 // The web pages an answer cites, one line each like a note's source line. Feishu gets one line of site names linked to the
 // pages, as the apps show them: addresses carry hundreds of characters of tracking parameters and titles run long.
@@ -285,6 +297,7 @@ export async function serve(location: Location) {
       if (entry.task.changes.includes(scheduleNote)) publishSchedule();
     },
     finished: task => {
+      noteFinding(task);
       if (task.changes.includes(scheduleNote)) publishSchedule();
       if (entrance(task) === "feishu") answerAll();
       else deliver(task);
@@ -413,16 +426,52 @@ export async function serve(location: Location) {
   const scheduleData = async () => {
     const { jobs, errors } = await workspace.schedule();
     const now = Date.now();
-    return { sends: Boolean(feishu), errors, jobs: jobs.map(job => ({
-      key: job.key, line: job.line, when: job.when, action: job.action, name: job.name ?? null, text: job.text, paused: job.paused,
-      // A 看 job's text is a script; what Max reads is what it last told him.
-      shown: job.action === "看" ? { ...shown(job, now), text: store.value.schedule[job.key]?.told ?? "" } : shown(job, now),
-      next: job.paused ? null : next(job, now) ?? null, fired: store.value.schedule[job.key]?.fired ?? null,
-      runs: store.value.schedule[job.key]?.runs ?? [],
-    })) };
+    return { sends: Boolean(feishu), errors, jobs: jobs.map(job => {
+      const record = store.value.schedule[job.key];
+      const stands = job.action === "发" && !job.paused ? standing(job, record?.done, now) : undefined;
+      const coming = job.paused || job.once && record?.done ? undefined : next(job, Math.max(now, record?.done?.due ?? 0));
+      const title = jobTitle(job, stands?.due ?? coming);
+      return {
+        key: job.key, line: job.line, when: job.when, action: job.action, name: job.name ? title : null, text: job.text, paused: job.paused,
+        title, emoji: job.emoji ?? null,
+        // A 看 job's text is a script; what Max reads is what it last told him.
+        shown: job.action === "看" ? { ...shown(job, now), text: record?.told ?? "" } : shown(job, now),
+        next: coming ?? null, fired: record?.fired ?? null, runs: record?.runs ?? [], stands: stands ?? null, found: record?.found ?? null,
+      };
+    }) };
+  };
+  // The job a scheduled task came from.
+  const noteFinding = (task: Task) => {
+    const text = task.origin?.startsWith("s-") ? finding(task) : "";
+    const record = text && Object.entries(store.value.schedule).find(([key, { runs }]) =>
+      runs?.some(({ due, test }) => task.origin === "s-" + digest(key + due + (test ? "test" : ""))))?.[1];
+    if (!record) return;
+    record.found = { at: Date.now(), text };
+    store.save();
+    publishSchedule();
   };
   const publishSchedule = () => {
     if (apps) void scheduleData().then(data => apps?.publish("schedule", data), error => console.error("Dou could not read the schedule:", errorMessage(error)));
+  };
+  // What each of a job's latest runs said, newest first. A reminder said the job's words for that day. What a look told is found
+  // by its key, and a task by the origin it was given, or once archived, which keeps no origin, by its words and the time.
+  const runsOf = (job: Job) => {
+    const runs = store.value.schedule[job.key]?.runs ?? [];
+    const archived = [...new Set(runs.map(({ at }) => dayOf(at)))].flatMap(day => memory.entries(day));
+    return runs.map(({ at, due, test, result }) => {
+      if (job.action === "发") return { at, due, test, result, said: jobText(job, due) };
+      if (job.action === "看") {
+        const notice = "o-" + digest(job.key + at);
+        const told = [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
+        return { at, due, test, result, said: told?.text ?? "" };
+      }
+      const live = agent.list().find(task => task.origin === "s-" + digest(job.key + due + (test ? "test" : "")));
+      const task = live ? isHiddenFromApps(live) ? undefined : item(live) : archived.map(archivedItem)
+        .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
+        .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+      if (live && !ended(live)) return { at, due, test, result: "running", said: "" };
+      return { at, due, test, result: task?.status === "已停止" ? "stopped" : result, said: [task?.text, task?.failure].filter(Boolean).join("\n\n") };
+    }).reverse();
   };
   // A job falls due: "发" is sent as written, "做" becomes a task in the conversation. Both are keyed by the job and the time,
   // so a check repeated after a crash adds nothing.
@@ -462,6 +511,7 @@ export async function serve(location: Location) {
       if (over) record.over = true;
       if (fresh) {
         record.told = text;
+        record.found = { at: now, text: clip(text.split("\n")[0]!) };
         notify("o-" + digest(job.key + now), text, `（定时任务「${job.name}」${over ? "等到了，不再看了" : "看到了新情况"}）`);
       } else if (record.failures === 3) {
         notify("o-" + digest(job.key + now), `「${job.name}」连续 3 次没看成：${failure}。还会接着试。`, `（定时任务「${job.name}」出错）`);
@@ -486,7 +536,7 @@ export async function serve(location: Location) {
   // gone when it was written.
   const expire = async (job: Job) => {
     const record = store.value.schedule[job.key]!;
-    const heard = record.over || job.paused || (job.action === "看" ? record.told : record.fired);
+    const heard = record.over || job.paused || record.done || (job.action === "看" ? record.told : record.fired);
     record.over = true;
     if (!heard) {
       const name = `「${clip(job.name ?? job.text)}」`;
@@ -535,7 +585,8 @@ export async function serve(location: Location) {
       let since = now;
       for (const job of current.values()) {
         const record = records[job.key] ??= unseen(job);
-        const due = job.paused || record.over ? undefined : latest(job, record.checked, now);
+        // What Max ticked off ahead of its time is not said again.
+        const due = job.paused || record.over || job.once && record.done ? undefined : latest(job, Math.max(record.checked, record.done?.due ?? 0), now);
         if (due === undefined) {
           record.checked = now;
           continue;
@@ -563,11 +614,13 @@ export async function serve(location: Location) {
         }
       }
       for (const key of Object.keys(records)) if (!current.has(key)) delete records[key];
-      // A job with no time left leaves the note, once no task is at work that may be writing there or be the job itself.
+      // A job with no time left leaves the note, once no task is at work that may be writing there or be the job itself. A
+      // reminder stays through the day it was said or ticked off, so Max can tick it, or take that back.
       for (const job of current.values()) {
         const record = records[job.key]!;
-        if (quiet() && !looks.has(job.key) &&
-          (record.over || next(job, now) === undefined && latest(job, record.checked, now) === undefined)) await expire(job);
+        const today = job.action === "发" && (sameDay(record.fired, now) || sameDay(record.done?.at, now));
+        if (quiet() && !looks.has(job.key) && !today && (record.over || job.once && record.done ||
+          next(job, now) === undefined && latest(job, record.checked, now) === undefined)) await expire(job);
       }
       // A line the program cannot read is reported once, rather than left to be found by a reminder that never comes.
       const problem = errors.join("\n");
@@ -576,8 +629,8 @@ export async function serve(location: Location) {
       }
       unreadable = problem;
       store.save();
-      // The apps hear of jobs that fired and of the note edited by hand.
-      const shape = JSON.stringify([jobs.map(job => [job.key, job.paused, job.line]), errors]);
+      // The apps hear of jobs that fired, of the note edited by hand and of a new day.
+      const shape = JSON.stringify([jobs.map(job => [job.key, job.paused, job.line, job.emoji, job.name]), errors, dayOf(now)]);
       if (ready.length || missed.length || shape !== seen) publishSchedule();
       seen = shape;
     } catch (error) {
@@ -755,33 +808,45 @@ export async function serve(location: Location) {
         publishSchedule();
         return { ok: true };
       },
+      tick: async (key, due, done) => {
+        const job = (await workspace.schedule()).jobs.find(job => job.key === key);
+        if (!job) throw new Error("这个定时任务已经不在了");
+        const now = Date.now(), record = store.value.schedule[key] ??= unseen(job);
+        // The list may be a day old: only the time it stands at now can be ticked.
+        const stands = standing(job, record.done, now);
+        if (stands?.due !== due) {
+          publishSchedule();
+          throw new Error("这一条刚变了，再点一次");
+        }
+        if (stands.done !== done) {
+          if (done) record.done = { due, at: now };
+          else delete record.done;
+          agent.recordNotice({ key: "d-" + digest(key + now), at: now, text: `${done ? "做完了" : "又标回没做"} · ${jobTitle(job, due)}（${when(due, now)}）`, entrance: app }, appTick, true);
+          store.save();
+        }
+        publishSchedule();
+        return { ok: true };
+      },
       schedule: scheduleData,
       read: at => {
         const left = store.value.unread.filter(time => time > at);
         if (left.length < store.value.unread.length) setUnread(left);
         return { ok: true };
       },
-      // A reminder said the job's words for that day. What a look told is found by its key, and a task by the origin it was
-      // given, or once archived, which keeps no origin, by its words and the time.
       runs: async key => {
         const job = (await workspace.schedule()).jobs.find(job => job.key === key);
-        if (!job) return { runs: [] };
-        const runs = store.value.schedule[key]?.runs ?? [];
-        const archived = [...new Set(runs.map(({ at }) => dayOf(at)))].flatMap(day => memory.entries(day));
-        return { runs: runs.map(({ at, due, test, result }) => {
-          if (job.action === "发") return { at, due, test, result, said: jobText(job, due) };
-          if (job.action === "看") {
-            const notice = "o-" + digest(job.key + at);
-            const told = [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
-            return { at, due, test, result, said: told?.text ?? "" };
-          }
-          const live = agent.list().find(task => task.origin === "s-" + digest(job.key + due + (test ? "test" : "")));
-          const task = live ? isHiddenFromApps(live) ? undefined : item(live) : archived.map(archivedItem)
-            .filter(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
-            .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
-          if (live && !ended(live)) return { at, due, test, result: "running", said: "" };
-          return { at, due, test, result: task?.status === "已停止" ? "stopped" : result, said: [task?.text, task?.failure].filter(Boolean).join("\n\n") };
-        }).reverse() };
+        return { runs: job ? runsOf(job) : [] };
+      },
+      recent: async () => {
+        const said = [...memory.days().slice(0, recentDays).flatMap(day => memory.entries(day)).flatMap(({ at, task }) => task ? [{ at, task }] : []),
+          ...agent.list().map(task => ({ at: task.at, task }))].sort((a, b) => b.at - a.at);
+        const tasks = [...new Map(said.map(entry => [entry.task.id, entry])).values()];
+        const changes = tasks.flatMap(({ at, task }) => {
+          const revision = changeRevision(task);
+          return revision ? task.changes.filter(isRecord).map(path => ({ path, revision, at })) : [];
+        });
+        const pictures = tasks.flatMap(({ task }) => (task.images ?? []).slice(task.quote?.images ?? 0));
+        return { notes: await workspace.written(changes, 6), images: [...new Set(pictures)].filter(name => images.has(name)).slice(0, 8) };
       },
       note: (path, source) => workspace.note(path, source),
       notes: async query => ({ notes: await workspace.search(query) }),
@@ -813,6 +878,15 @@ export async function serve(location: Location) {
     for (const task of agent.list()) if (ended(task) && !task.delivered && entrance(task) !== "feishu") deliver(task);
     await openFeishu();
     void check();
+    // Before 2026-12-25 what a job of Dou's found was only in what it said.
+    for (const job of (await workspace.schedule().catch(() => ({ jobs: [] }))).jobs) {
+      const record = store.value.schedule[job.key];
+      if (job.action === "发" || !record || record.found) continue;
+      const last = record.told ? { at: record.runs?.findLast(run => run.result === "told")?.at ?? record.fired ?? record.checked, said: record.told }
+        : runsOf(job).find(run => run.said);
+      if (last) record.found = { at: last.at, text: clip(last.said.split("\n").find(line => line.trim())!.trim()) };
+    }
+    store.save();
     await stopped;
   } finally {
     shutdown();

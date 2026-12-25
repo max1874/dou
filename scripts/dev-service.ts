@@ -23,18 +23,30 @@ if (!port || !directory) throw new Error("usage: node scripts/dev-service.ts <po
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 rmSync(directory, { recursive: true, force: true });
 const workspace = join(directory, "notes");
+// The Beijing day this many days from now, for a list that always has something today and this week.
+const date = (days: number) => new Date(Date.now() + 8 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
 const files: Record<string, string> = {
   "Me/关于我.md": "# 关于我\n\n- 住北京，用一台 Mac 和一部 iPhone。\n\n## 还没办完的\n\n- 复联 5：等 12-26 的场次。\n",
   "INDEX.md": "- Decisions.md 已定的决定，新的也记在这里\n- Guides/ 操作指南\n- 定时任务.md 定时提醒\n",
   "Decisions.md": "# 决定\n\n- 2026-11-01 启动器用 Raycast\n- 2026-11-12 截图统一用 CleanShot X\n- 2026-11-18 Dou 替代 Hermes\n",
   "Guides/Mac快捷键.md": "# Mac 快捷键\n\n## 启动\n\n- 打开 Raycast：连按两下 ⌘\n- 截图：⇧⌘4（CleanShot X 接管）\n- 切换输入法：Caps Lock\n",
-  "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发：该换视频会员了\n" +
-    "- 每年农历八月十五 09:00 · 发：今天中秋\n- 每天 22:00 · 做「明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发：该读书了\n" +
+  "定时任务.md": "# 定时任务\n\n时间都是北京时间。\n\n## 任务\n\n- 每月 5 日 08:00 · 发「换视频会员」：该换视频会员了\n" +
+    "- 每年农历八月十五 09:00 · 发「🥮 中秋」：今天中秋\n- 每天 22:00 · 做「🌤️ 明日天气」：查明天北京的天气，一句话告诉我\n- （停）每天 23:00 · 发「读书」：该读书了\n" +
+    `- ${date(-6)} 起每天 00:05 · 发「领云盘空间」：云盘送的 200 GB 还没领，做完了告诉我停掉\n- 每天 23:50 · 发「给猫添水」：睡前给猫添水\n` +
+    `- ${date(1)} 09:00 · 发「取干洗的大衣」：大衣洗好了，凭短信取\n- ${date(1)} 10:30 · 发「给植物浇水」：阳台的龟背竹和绿萝\n` +
+    `- ${date(3)} 08:00 · 发「交物业费」：交物业费\n- ${date(3)} 10:00 · 发「约洗牙」：打电话约这周末洗牙\n- ${date(5)} 20:00 · 发「看书展的票」：看书展的票\n` +
+    `- ${date(9)} 00:00 · 发「🎂 小林生日」：今天是小林生日，记得送祝福\n- 每月 1 日 08:00 · 发「交水电费」：今天 1 号，记得交水电费\n` +
+    "- 每年 7 月 1 日 09:00 · 发：💊 医疗险今天续费，核对一下扣款的卡\n" +
+    "- 每天 09:00 · 做「✈️ 东京机票」：看 5 月去东京的往返票，低于 2,000 元告诉我，否则只回复 `NO_ALERT`\n" +
+    "- 每周日 09:00 · 做「📚 新书」：这一周科幻新书，挑三本\n- 每周五 10:00 · 做「📷 相机固件」：相机出了新固件告诉我，否则只回复 `NO_ALERT`\n" +
     // Rules written with a date, some with a placeholder: the apps show them in words, filled in.
-    "- 2024-03-16 起每 100 天 00:00 · 发：💕 在一起已经 {天数} 天\n- 2024-03-16 起每年 09:00 · 发：在一起 {周年} 周年\n" +
-    "- 2027-06-27 前 30、7、1 天 09:00 · 发：doudou.website 还有 {剩余天数} 天到期\n- 2027-01-08 08:10 · 发：交物业费\n" +
-    "- 每 5 分钟，至 2027-01-10 · 看「复联放票」：scripts/showtimes.mjs 38685\n",
+    "- 2024-03-16 起每 100 天 00:00 · 发「🏠 搬进新家 {天数} 天」：搬进新家已经 {天数} 天\n- 2024-03-16 起每年 09:00 · 发「🏠 搬家 {周年} 周年」：搬进新家 {周年} 周年\n" +
+    "- 2027-06-27 前 30、7、1 天 09:00 · 发「续 example.com」：example.com 还有 {剩余天数} 天到期\n" +
+    `- 每 5 分钟，至 ${date(16)} · 看「🎬 复联放票」：` + "scripts/showtimes.mjs 38685\n",
   "scripts/showtimes.mjs": "console.log(\"《复仇者联盟5》12 月 26 日有票了：16:40 2D 原版 6号厅\");\n",
+  "Life/家电.md": "# 家电\n\n## 洗碗机\n\n- 滤网每两周冲一次，盐用到红灯亮再加\n\n## 净水器\n\n- PP 棉半年一换，下次 2027 年 5 月\n",
+  "Travel/东京.md": "# 东京\n\n## 五月的机票\n\n- 往返 2,380 元起，等到 2,000 元再买\n\n## 住处\n\n- 上野一带，离车站走路十分钟以内\n",
+  "Lists/待读.md": "# 待读\n\n- 《深空信号》，小林推荐的\n",
   "Money/信用卡/2026-11.md": "# 招行信用卡 2026 年 11 月\n\n| 日期 | 商户 | 金额 |\n| --- | --- | --- |\n| 11-03 | Apple iCloud+ | 68.00 |\n" +
     "| 11-03 | Apple | 68.00 |\n| 11-08 | 滴滴出行 | 32.50 |\n| 11-21 | 京东 | 1,299.00 |\n",
   "Insurance/保单.md": "# 保单\n\n- 重疾险 · 平安 · 每年 3 月 12 日续费 · 6,820 元\n- 医疗险 · 众安 · 每年 7 月 1 日续费 · 368 元\n" +
@@ -45,8 +57,11 @@ for (const [path, text] of Object.entries(files)) {
   writeFileSync(join(workspace, path), text);
 }
 execFileSync("git", ["init", "--quiet", "--initial-branch=main", workspace]);
-execFileSync("git", ["-C", workspace, "add", "-A"]);
-execFileSync("git", ["-C", workspace, "-c", "user.name=Dou fixture", "-c", "user.email=fixture@localhost", "commit", "--quiet", "-m", "Fixture"]);
+const git = (...args: string[]) => execFileSync("git", ["-C", workspace, "-c", "user.name=Dou fixture", "-c", "user.email=fixture@localhost", ...args], { encoding: "utf8" }).trim();
+git("add", "-A");
+git("commit", "--quiet", "-m", "Fixture");
+// The commit all the seeded notes came in, for the tasks that say they wrote one.
+const revision = git("rev-parse", "HEAD");
 
 // The seeded conversation, oldest first: one of each entrance, a change, a scheduled message, a failure.
 const real = realpathSync(workspace);
@@ -128,6 +143,11 @@ const answer = (n: number) => `## 第 ${n} 件\n\n` + Array.from({ length: 1 + n
 for (let n = 0; n < Number(process.env.DOU_DEV_MANY ?? 0); n++) tasks.push(task(100 + n, (30 + n * 3) * hour, "app", `第 ${n} 个问题：这件事当时怎么定的？`, answer(n)));
 // DOU_DEV_EMPTY=1: a Dou nobody has spoken to yet.
 if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
+// Notes the user told Dou to write, which the search page opens on.
+for (const [index, path] of ["Life/家电.md", "Travel/东京.md", "Lists/待读.md", "Insurance/保单.md", "Guides/Mac快捷键.md", "Decisions.md"].entries()) {
+  tasks.push(task(60 + index, (20 + index * 19) * hour, "app", "记一下：" + path, "记好了。", { changes: [path], commit: "已提交 " + revision.slice(0, 7), revision }));
+}
+if (process.env.DOU_DEV_EMPTY) tasks.length = 0;
 tasks.sort((left, right) => left.at - right.at);
 // Run history for the first job, so the apps' routine panel has something to show.
 const day = 86400_000;
@@ -147,6 +167,10 @@ const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] },
   [tickets.key]: { checked: now, fired: now - 2 * 60_000, told: "《复仇者联盟5》12 月 26 日有票了：16:40 2D 原版 6号厅", runs: [12, 7, 2].map((minutes, index) =>
     ({ at: now - minutes * 60_000, due: now - minutes * 60_000, result: index === 0 ? "told" as const : "same" as const })) },
+  ...Object.fromEntries([["东京机票", "2,380 元，等到 2,000 元", 7], ["新书", "这周三本：《深空信号》《雾中城》《第七次重启》", 120], ["相机固件", "还是 1.0.2", 30]].map(([name, text, ago]) => {
+    const at = now - Number(ago) * 3600_000;
+    return [seeded.find(job => job.name === name)!.key, { checked: now, fired: at, runs: [{ at, due: at }], found: { at, text } }];
+  })),
   [weather.key]: { checked: now, fired: nightly(1).due, runs: [5, 4, 3, 2, 1].map(nightly) },
   [hundred.key]: { checked: now, fired: now - 93 * day, runs: [193, 93].map(n => { const due = Math.floor((now - n * day + 8 * 3600_000) / day) * day - 8 * 3600_000; return { at: due + 30_000, due }; }) } };
 writeFileSync(join(state, "state.json"), JSON.stringify({

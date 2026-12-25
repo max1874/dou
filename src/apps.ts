@@ -21,6 +21,8 @@ export type Routes = {
   retry(task: number): unknown;
   undo(task: number): Promise<unknown>;
   job(key: string, action: "pause" | "resume" | "delete" | "run"): Promise<unknown>;
+  // Max did the thing a job reminds him of, or takes that back; `due` is the time of it his list shows.
+  tick(key: string, due: number, done: boolean): Promise<unknown>;
   schedule(): Promise<unknown>;
   // Max has seen everything Dou said up to `at`, the time an `unread` event gave.
   read(at: number): unknown;
@@ -28,6 +30,8 @@ export type Routes = {
   runs(job: string): Promise<unknown>;
   note(path: string, source?: string): Promise<unknown>;
   notes(query: string): Promise<unknown>;
+  // What Dou last wrote down, and the last pictures Max sent.
+  recent(): Promise<unknown>;
   pushRegister?(token: string, env?: string): unknown;
   transcribe?(audio: Buffer): Promise<unknown>;
   topics?: {
@@ -83,6 +87,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const route = `${method} ${pathname}`;
   const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo|retry|answer)$/u.exec(route);
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
+  const tick = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(tick|untick)$/u.exec(route);
   const runs = /^GET \/v1\/jobs\/([0-9a-f]{24})\/runs$/u.exec(route);
   const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
@@ -133,6 +138,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   }
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "", searchParams.get("source") ?? undefined);
   if (route === "GET /v1/notes") return routes.notes(searchParams.get("q") ?? "");
+  if (route === "GET /v1/recent") return routes.recent();
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
     if (!imageName.test(name)) throw new NotFound();
@@ -165,6 +171,11 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     const { text } = await body() ?? {};
     if (typeof text !== "string") throw new Error("send { text }");
     return routes.answer(Number(task[1]), text);
+  }
+  if (tick) {
+    const { due } = await body() ?? {};
+    if (typeof due !== "number") throw new Error("send { due }");
+    return routes.tick(tick[1]!, due, tick[2] === "tick");
   }
   if (runs) return routes.runs(runs[1]!);
   if (task) return routes[task[2] as "stop" | "undo" | "retry"](Number(task[1]));

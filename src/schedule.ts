@@ -62,20 +62,37 @@ export type Job = {
   line: number;
   when: string;
   action: "发" | "做" | "看";
-  // What lists call the job, written 「…」 after 发, 做 or 看. It is no part of the key, so naming a job keeps what it has fired.
+  // What lists call the job, written 「…」 after 发, 做 or 看, and the emoji it may begin with: a reminder that has one marks a
+  // day, one without is something for Max to do. Neither is part of the key, so naming a job keeps what it has fired.
   name?: string;
+  emoji?: string;
   text: string;
   paused: boolean;
+  // Whether it is about one thing, which once done never comes again: a single date, the days before one, or every day with
+  // no last day.
+  once?: true;
   occurrence: Occurrence;
-  render?: (day: Day) => string;
+  render?: (text: string, day: Day) => string;
   // The time in Max's words, for a rule written with a date; the others read as written.
   words?: (now: number) => string;
 };
 
 // Evaluates any dynamic day placeholders (`{天数}`, `{周年}`, `{剩余天数}`) for the firing day.
 export function jobText(job: Job, time: number): string {
-  return job.render ? job.render(dayAt(midnightOf(time))) : job.text;
+  return fill(job, job.text, time);
 }
+
+const fill = (job: Job, text: string, time?: number) =>
+  job.render && time !== undefined ? job.render(text, dayAt(midnightOf(time))) : text;
+
+const leadingEmoji = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic})\s*/v;
+
+// The job in a few words, as it reads at `time`: its name, or the first line of its text.
+export const jobTitle = (job: Job, time?: number) =>
+  fill(job, job.name ?? job.text.replace(leadingEmoji, "").split("\n")[0]!, time);
+
+// The name as the note has it, emoji included.
+export const jobLabel = (job: Job) => [job.emoji, job.name].filter(Boolean).join(" ");
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 
@@ -158,6 +175,7 @@ function validDate(year: number, month: number, day: number) {
 
 type RuleResult = {
   occurrenceDay: OccurrenceDay;
+  once?: true;
   render?: (text: string, day: Day) => string;
   words?: (clock: string, now: number) => string;
 };
@@ -212,6 +230,7 @@ function rule(when: string): RuleResult | string {
         const day = direction === 1 ? Math.max(from, start) : Math.min(from, end ?? from);
         return day >= start && (end === undefined || day <= end) ? day : undefined;
       },
+      ...end === undefined ? { once: true } : {},
       words: (clock, now) => `${since(start, now)}每天 ${clock}${end === undefined ? "" : `，到 ${dateWords(dayOf(end), now)}`}`,
     };
   }
@@ -249,6 +268,7 @@ function rule(when: string): RuleResult | string {
     const day = dayOf(target);
     return {
       occurrenceDay: dated(dates),
+      once: true,
       render: (text, day) => text.replace(/\{剩余天数\}/gu, String(target - day.serial)),
       words: (clock, now) => before ? `${dateWords(day, now)}前 ${before.join("、")} 天 ${clock}`
         : `${dateWords(day, now)} 周${weekdays[day.weekday]} ${clock}`,
@@ -298,8 +318,9 @@ export function parseSchedule(text: string) {
       fail("不是「时间 · 发：内容」「时间 · 做：内容」或「间隔 · 看「短名字」：脚本」的格式（发或做后面也可以带「短名字」）");
       continue;
     }
-    const [, paused, rawWhen, action, name, body] = item;
-    const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), text: body!, paused: Boolean(paused) };
+    const [, paused, rawWhen, action, label = "", body] = item;
+    const emoji = leadingEmoji.exec(label)?.[0] ?? "", name = label.slice(emoji.length);
+    const shared = { line: index + 1, when: rawWhen!.trim(), action: action as Job["action"], ...(name ? { name } : {}), ...(emoji ? { emoji: emoji.trim() } : {}), text: body!, paused: Boolean(paused) };
     if (action === "看") {
       const parsed = interval(rawWhen!.replace(/\s+/gu, ""));
       const problem = typeof parsed === "string" ? parsed : !name ? "的「看」缺少「短名字」"
@@ -325,7 +346,8 @@ export function parseSchedule(text: string) {
       key: digest(`${when}·${action}：${body}`),
       ...shared,
       occurrence: daily(hour * 60 + minute, parsedRule.occurrenceDay),
-      ...(parsedRule.render ? { render: (day: Day) => parsedRule.render!(body!, day) } : {}),
+      ...(parsedRule.once ? { once: true } : {}),
+      ...(parsedRule.render ? { render: parsedRule.render } : {}),
       ...(parsedRule.words ? { words: (now: number) => parsedRule.words!(`${String(hour).padStart(2, "0")}:${time[3]}`, now) } : {}),
     });
   }
@@ -351,6 +373,20 @@ export function latest(job: Job, after: number, until: number) {
 
 export function next(job: Job, after: number) {
   return job.occurrence(after, 1);
+}
+
+export const sameDay = (time: number | undefined, now: number) => time !== undefined && midnightOf(time) === midnightOf(now);
+
+// The time Max ticked off, and when he did.
+export type Done = { due: number; at: number };
+
+// The time of a job that stands on the list of what comes next: today's, over or not, else the one after it. One he ticked
+// stays, ticked, for the rest of that day; then the next takes its place, and a job about one thing has none.
+export function standing(job: Job, done: Done | undefined, now: number) {
+  if (done && sameDay(done.at, now)) return { due: done.due, done: true };
+  if (done && job.once) return;
+  const due = next(job, Math.max(midnightOf(now) - 1, done?.due ?? 0));
+  return due === undefined ? undefined : { due, done: false };
 }
 
 // A time as Max reads it: "12 月 5 日 周六 08:00", with the year when it is not this year.

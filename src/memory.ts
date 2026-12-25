@@ -51,6 +51,8 @@ export type Said = {
   entrance?: "app" | "feishu" | "terminal" | "schedule";
   // The same notice key in recent and permanent history.
   notice?: string;
+  // Something Dou should know that nobody said, such as a thing ticked off in an app: the conversation does not show it.
+  quiet?: true;
   // A transcript predating structured tasks may still have independently verified source cards.
   citations?: { path: string; line: number; quote: string }[];
   // The task's own words and evidence for the apps. The transcript above also tells the model
@@ -367,7 +369,7 @@ export class Memory {
   entries(day?: string): ArchiveRow[] {
     if (day && !/^\d{4}-\d\d-\d\d$/u.test(day)) return [];
     return (day ? [day] : this.days().reverse()).flatMap(date => this.#day(date))
-      .filter(said => said.task || (said.at && said.reply && said.reply !== movingStub && !isSilentReply(said.reply)));
+      .filter(said => !said.quiet && (said.task || (said.at && said.reply && said.reply !== movingStub && !isSilentReply(said.reply))));
   }
 
   // The cursor pins the day file's length, so a message or undo appended between pages cannot shift them.

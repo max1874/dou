@@ -25,8 +25,10 @@ export type State = {
   topics: Topic[];
   // Per scheduled job: when the schedule was last checked for it, when it last fired, and its latest runs (a test run is
   // marked) for the apps' run history, and that it is over while its line is still to be taken out of the note. A 看 job also
-  // keeps what it last told Max and how many looks in a row failed.
-  schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true }>;
+  // keeps what it last told Max and how many looks in a row failed. `done` is the time Max ticked off in an app, `found` how
+  // things stood when a job of Dou's last looked, in one line.
+  schedule: Record<string, { checked: number; fired?: number; runs?: ScheduleRun[]; told?: string; failures?: number; over?: true;
+    done?: { due: number; at: number }; found?: { at: number; text: string } }>;
   // What background tasks asked on Feishu ask or say, recorded before it is sent, until Feishu has taken it.
   outbox: { key: string; text: string }[];
   // The latest scheduled messages, and changes made to the schedule from an app, kept for the apps' conversation view.
