@@ -1,10 +1,12 @@
 import Foundation
 
-/// What a message Dou sent on its schedule says about itself: which job, when it comes round, and how late it went out.
+/// What a message Dou sent on its schedule says about itself: which job, and how late it went out.
 public struct Scheduled: Sendable {
     /// The job's name as 定时任务 lists it, or what kind of message it is: "GitHub 涨星", "定时提醒".
     public let name: String
-    /// The name with the job's rule and lateness, when it says more than "定时提醒": a one-off reminder needs no label over it.
+    /// The job it came from, while the job is still there.
+    public let job: Schedule.Job.ID?
+    /// The job's own name, and how late it went out or that Max ran it: a reminder without either needs no label over it.
     public let caption: String?
     /// What was said, without the "（晚了 13 小时）" Feishu needs at its end.
     public let text: String
@@ -34,10 +36,9 @@ public struct Scheduled: Sendable {
             return !fixed.isEmpty && said.hasPrefix(fixed) && (when == nil || job.when == when)
         }
         name = job?.name ?? (item.kind == .notice ? "定时提醒" : "定时任务")
-        // A one-off job's date is the time line's above it; only a repeating one says when it comes round.
-        let rule = (job?.shown.when ?? when).flatMap { $0.contains("每") ? $0 : nil }
-        let extra = [rule, item.isScheduledTest ? "手动运行" : late].compactMap { $0 }
-        caption = job?.name != nil || !extra.isEmpty ? ([name] + extra).joined(separator: " · ") : nil
+        self.job = job?.id
+        let extra = item.isScheduledTest ? "手动运行" : late
+        caption = job?.name != nil || extra != nil ? [name, extra].compactMap { $0 }.joined(separator: " · ") : nil
         self.text = text
     }
 }

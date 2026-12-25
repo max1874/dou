@@ -34,13 +34,14 @@ public struct Outgoing: Identifiable, Sendable {
 /// Dou's one conversation, everything said from every entrance: one reading column that keeps to its end as replies
 /// arrive, with the time centred above whatever was said after a while, on another day or from another entrance, and
 /// older pages loading as the top comes near. The composer floats over its foot.
-public struct ConversationList<Header: View, Composer: View>: View {
+public struct ConversationList<Composer: View>: View {
     @Environment(Conversation.self) private var conversation
     private let lines: [LocalLine]
     /// Whether something is open over the conversation, said by the app: under a pushed page `onDisappear` did not say so (2026-12-23).
     private let covered: Bool
     private let dismiss: (LocalLine) -> Void
-    private let header: Header
+    /// Pairs this device again, offered at the end of the conversation once Dou no longer knows it.
+    private let pairAgain: () -> Void
     private let composer: Composer
 
     /// The height of the bottom composer bar so the scroll-to-bottom droplet always rests cleanly above it.
@@ -68,18 +69,13 @@ public struct ConversationList<Header: View, Composer: View>: View {
     private let everywhere = Conversation.everywhere
     private let bottomID = "dou-conversation-bottom"
 
-    public init(lines: [LocalLine] = [], covered: Bool = false, dismiss: @escaping (LocalLine) -> Void = { _ in },
-                @ViewBuilder header: () -> Header, @ViewBuilder composer: () -> Composer) {
+    public init(lines: [LocalLine] = [], covered: Bool = false, dismiss: @escaping (LocalLine) -> Void = { _ in }, pairAgain: @escaping () -> Void = {},
+                @ViewBuilder composer: () -> Composer) {
         self.lines = lines
         self.covered = covered
         self.dismiss = dismiss
-        self.header = header()
+        self.pairAgain = pairAgain
         self.composer = composer()
-    }
-
-    public init(lines: [LocalLine] = [], covered: Bool = false, dismiss: @escaping (LocalLine) -> Void = { _ in },
-                @ViewBuilder composer: () -> Composer) where Header == EmptyView {
-        self.init(lines: lines, covered: covered, dismiss: dismiss, header: { EmptyView() }, composer: composer)
     }
 
     private enum Row: Identifiable {
@@ -140,10 +136,11 @@ public struct ConversationList<Header: View, Composer: View>: View {
         ScrollViewReader { proxy in
             scrollContainer(rows)
                 .keepsPlace(!following)
-                // Let messages scroll underneath the floating Liquid Glass header and composer so real glass refraction shows,
-                // softened at both edges by the system's progressive scroll edge effect instead of an opaque erase mask.
+                // Messages scroll under the head and the field, softened at both edges by the system's scroll edge effect.
                 .scrollEdgeEffectStyle(.soft, for: .all)
-                .modifier(TopSafeAreaBar(header: header))
+                #if os(iOS)
+                .modifier(FadesUnderBar())
+                #endif
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     composer
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -202,8 +199,7 @@ public struct ConversationList<Header: View, Composer: View>: View {
         // with 60–100 variable-height Markdown messages and keyboard/streaming size changes (2026-12-17).
         List {
             if conversation.loadingOlder {
-                ProgressView()
-                    .controlSize(.small)
+                Typing()
                     .frame(maxWidth: .infinity)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -223,8 +219,10 @@ public struct ConversationList<Header: View, Composer: View>: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: Tokens.exchangeGap / 2, leading: 20, bottom: Tokens.exchangeGap / 2, trailing: 20))
             }
-            Color.clear
-                .frame(height: 12)
+            VStack(alignment: .leading) { unpaired }
+                .frame(maxWidth: Tokens.column, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 12)
+                .padding(.horizontal, 20)
                 .id(bottomID)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -240,25 +238,35 @@ public struct ConversationList<Header: View, Composer: View>: View {
             // Lazy, so a change lays out only what is on screen: a plain stack measured every row of a long conversation
             // for each piece of a streaming reply, and held most of a core and twice the memory (2026-12-15).
             LazyVStack(alignment: .leading, spacing: Tokens.exchangeGap) {
-                if conversation.loadingOlder { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
+                if conversation.loadingOlder { Typing().frame(maxWidth: .infinity) }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if Self.resumes(row, after: index > 0 ? rows[index - 1] : nil) {
                         TimeLine(at: row.at, entrance: row.entrance)
                     }
                     rowContent(row, index: index, in: rows)
                 }
-                Color.clear.frame(height: 1).id(bottomID)
+                VStack(alignment: .leading) { unpaired }.frame(maxWidth: .infinity, minHeight: 1, alignment: .leading).id(bottomID)
             }
-            .frame(maxWidth: 740)
+            .frame(maxWidth: Tokens.column)
             .padding(.horizontal, 28)
             .padding(.top, 10)
-            .padding(.bottom, 12)
+            .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.immediately)
         #endif
+    }
+
+    @ViewBuilder private var unpaired: some View {
+        if conversation.connection == .unpaired {
+            #if os(iOS)
+            Trouble("配对失效了") { Button("重新扫码", action: pairAgain) }.padding(.vertical, 8)
+            #else
+            Trouble("配对失效了") { Button("重新连接", action: pairAgain) }.padding(.vertical, 8)
+            #endif
+        }
     }
 
     /// To the end of the column. The Mac's lazy stack goes to its bottom edge: going to its last row lands on rows' estimated
@@ -307,19 +315,14 @@ public struct ConversationList<Header: View, Composer: View>: View {
                 withMotion(.panel) { toEnd(proxy) }
             } label: {
                 HStack(spacing: 5) {
-                    Icon(.down, size: 13)
-                    if unread > 0 {
-                        Text("\(unread)").text(.caption, weight: .medium).monospacedDigit()
-                    }
+                    Icon(.down, size: 16)
+                    if unread > 0 { Text("\(unread)").text(.footnote).monospacedDigit() }
                 }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, unread > 0 ? 11 : 10)
-                .frame(height: 34)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                #if os(macOS)
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-                #endif
+                .padding(.horizontal, unread > 0 ? 13 : 10)
+                .frame(height: 36)
+                .background(Tokens.paper, in: .capsule)
+                .overlay(Capsule().strokeBorder(Tokens.line))
+                .contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .padding(.bottom, composerHeight + 10)
@@ -331,13 +334,10 @@ public struct ConversationList<Header: View, Composer: View>: View {
     @ViewBuilder private func emptyOverlay(rows: [Row]) -> some View {
         if rows.isEmpty {
             if conversation.connection == .online {
-                VStack(spacing: 6) {
-                    Face(size: 72).padding(.bottom, 10)
-                    Text("Dou").text(.title)
-                }
+                Face(size: 168)
             } else if conversation.connection == .connecting {
-                // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only a spinner.
-                ProgressView().controlSize(.small)
+                // Unreachable is said once, beside Dou's face; connecting is a moment, so it is only the dots.
+                Typing()
             }
         }
     }
@@ -363,17 +363,25 @@ public struct ConversationList<Header: View, Composer: View>: View {
     }
 }
 
-private struct TopSafeAreaBar<Header: View>: ViewModifier {
-    let header: Header
+#if os(iOS)
+/// Messages fade into the page under the status bar: the system's own effect blurs a dark bubble there into a grey cloud.
+private struct FadesUnderBar: ViewModifier {
+    @State private var bar: CGFloat = 0
 
-    @ViewBuilder func body(content: Content) -> some View {
-        if Header.self == EmptyView.self {
-            content
-        } else {
-            content.safeAreaBar(edge: .top, spacing: 0) { header }
-        }
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(true, for: .top)
+            .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) { bar = $0 }
+            .overlay(alignment: .top) {
+                LinearGradient(stops: [.init(color: Tokens.paper, location: 0), .init(color: Tokens.paper, location: 0.66),
+                                       .init(color: Tokens.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bar + 16)
+                    .allowsHitTesting(false)
+                    .offset(y: -bar)
+            }
     }
 }
+#endif
 
 private struct Extent: Equatable {
     var content: CGFloat
@@ -383,7 +391,7 @@ private struct Extent: Equatable {
 }
 
 /// When the conversation picked up again: "今天 10:49", "昨天 21:35 · 飞书", "11 月 25 日 周三 20:15".
-private struct TimeLine: View {
+struct TimeLine: View {
     let at: Date
     let entrance: Item.Entrance
 
@@ -392,10 +400,10 @@ private struct TimeLine: View {
         let named = day.name == "今天" || day.name == "昨天"
         Text("\(day.name)\(named ? "" : " " + day.detail) \(at.clock)\(entrance.place.map { " · " + $0 } ?? "")")
             .text(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.tertiary)
             .monospacedDigit()
-            .padding(.top, 10)
-            .padding(.bottom, 2)
+            .padding(.top, 18)
+            .padding(.bottom, 4)
             .frame(maxWidth: .infinity)
             .accessibilityAddTraits(.isHeader)
     }
@@ -406,11 +414,9 @@ private struct Failure: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(line.text, icon: .error).foregroundStyle(Tokens.danger).textSelection(.enabled)
-            Button(action: dismiss) { Label("关掉", icon: .close) }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        Trouble(line.text.trimmingCharacters(in: ["。"])) {
+            Button("知道了", action: dismiss)
         }
-        .text(.footnote)
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
     }

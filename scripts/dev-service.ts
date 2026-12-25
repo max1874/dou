@@ -136,6 +136,12 @@ const [first] = seeded;
 const tickets = seeded.find(job => job.action === "看")!;
 const weather = seeded.find(job => job.name === "明日天气")!, hundred = seeded.find(job => job.text.includes("{天数}"))!;
 const nightly = (n: number) => { const due = Math.floor((now - n * day) / day) * day + 14 * 3600_000; return { at: due + 40_000, due }; };
+// What the weather job said each of those nights, as its page lists it.
+if (!process.env.DOU_DEV_EMPTY) ["北京多云 -2~7℃，北风 3 级", "北京小雪 -5~1℃，下午转晴，路上滑", "北京晴 -6~4℃", "北京晴 -4~6℃，早晚温差大", "北京阴 -3~3℃，有轻度霾"].forEach((said, index) => {
+  const { at } = nightly(index + 1);
+  tasks.push(task(80 + index, now - at, "s-seed", "定时任务到点了（每天 22:00）：查明天北京的天气，一句话告诉我", said));
+});
+tasks.sort((left, right) => left.at - right.at);
 const schedule = { [first!.key]: { checked: now, fired: now - 14 * day, runs: [
   { at: now - 45 * day + 60_000, due: now - 45 * day }, { at: now - 14 * day, due: now - 14 * day }, { at: now - 3 * 3600_000, due: now - 3 * 3600_000, test: true }] },
   [tickets.key]: { checked: now, fired: now - 2 * 60_000, told: "《复仇者联盟5》12 月 26 日有票了：16:40 2D 原版 6号厅", runs: [12, 7, 2].map((minutes, index) =>

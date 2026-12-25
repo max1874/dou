@@ -55,18 +55,18 @@ private struct Blocks: View {
     @ViewBuilder private func view(_ block: MarkdownBlock, streaming: Bool) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(inline(streaming ? Markdown.closeStreamingInline(text) : text)).fixedSize(horizontal: false, vertical: true)
+            Found(inline(streaming ? Markdown.closeStreamingInline(text) : text)).fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
-            Text(inline(streaming ? Markdown.closeStreamingInline(text) : text))
+            Found(inline(streaming ? Markdown.closeStreamingInline(text) : text))
                 .text(level == 1 ? .title : .headline)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let items):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(items.enumerated()), id: \.offset) { itemIndex, item in
                     let itemStreaming = streaming && itemIndex == items.count - 1
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        marker(item).frame(minWidth: 14, alignment: .trailing)
-                        Text(inline(itemStreaming ? Markdown.closeStreamingInline(item.text) : item.text)).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        marker(item).frame(minWidth: 13, alignment: .leading)
+                        Found(inline(itemStreaming ? Markdown.closeStreamingInline(item.text) : item.text)).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(item.depth) * 20)
                 }
@@ -77,11 +77,11 @@ private struct Blocks: View {
             Blocks(blocks: inner, quoted: true, streaming: streaming)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 14)
-                .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 3) }
+                .overlay(alignment: .leading) { Capsule().fill(Tokens.line).frame(width: 2) }
         case .code(_, let code):
             CodeBlock(code: code)
         case .rule:
-            Divider().padding(.vertical, 4)
+            Rule().padding(.vertical, 4)
         }
     }
 
@@ -89,9 +89,9 @@ private struct Blocks: View {
         if let checked = item.checked {
             Icon(checked ? .ticked : .box, size: 15, filled: checked).foregroundStyle(checked ? .primary : .secondary)
         } else if item.marker.first?.isNumber == true {
-            Text(item.marker).monospacedDigit().foregroundStyle(.secondary)
+            Text(item.marker.trimmingCharacters(in: [".", ")"])).monospacedDigit().foregroundStyle(.tertiary)
         } else {
-            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.secondary)
+            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.tertiary)
         }
     }
 }
@@ -104,7 +104,7 @@ private struct Blocks: View {
     for run in attributed.runs {
         if run.inlinePresentationIntent?.contains(.code) == true {
             attributed[run.range].font = .system(.callout, design: .monospaced)
-            attributed[run.range].backgroundColor = Color.primary.opacity(0.07)
+            attributed[run.range].backgroundColor = Tokens.ink.opacity(0.07)
         }
         if run.link != nil { attributed[run.range].underlineStyle = .single }
     }
@@ -132,7 +132,7 @@ private struct TableBlock: View {
                 }
             }
             ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                Divider().gridCellUnsizedAxes(.horizontal)
+                Rule().gridCellUnsizedAxes(.horizontal)
                 GridRow {
                     ForEach(Array(row.enumerated()), id: \.offset) { column, value in cell(value, column, fills: fills) }
                 }
@@ -146,7 +146,7 @@ private struct TableBlock: View {
         case .center: .center
         case .trailing: .trailing
         }
-        return Text(inline(text))
+        return Found(inline(text))
             .lineSpacing(3)
             .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -168,8 +168,7 @@ private struct CodeBlock: View {
                 .padding(14)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.08)))
+        .background(Tokens.ink.opacity(0.05), in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button {
                 Pasteboard.copy(code)
@@ -179,7 +178,7 @@ private struct CodeBlock: View {
                     copied = false
                 }
             } label: {
-                Icon(copied ? .check : .copy, size: 14)
+                Icon(copied ? .check : .copy, size: 15)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)

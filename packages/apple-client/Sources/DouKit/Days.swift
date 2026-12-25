@@ -34,4 +34,17 @@ public extension Date {
         if day == Date.now.addingTimeInterval(-86_400).beijingDay { return ("昨天", "\(date) \(weekday)") }
         return (date, weekday)
     }
+
+    /// A day in as few words as say it: 今天, 昨天, 明天, a weekday within the week, then the date.
+    var dayName: String {
+        let calendar = Self.beijing
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: self)).day ?? 0
+        switch days {
+        case 0: return "今天"
+        case -1: return "昨天"
+        case 1: return "明天"
+        case -6 ... 6: return dayHeading.detail.hasPrefix("周") ? dayHeading.detail : ""
+        default: return dayHeading.name
+        }
+    }
 }

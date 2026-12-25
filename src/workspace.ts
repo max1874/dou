@@ -441,6 +441,26 @@ export class Workspace {
     return note ? { path: note.path, text: note.text } : { path, text: "", unavailable: "找不到当时引用的笔记，它可能已改名或删除。" };
   }
 
+  // The notes that hold every word, for an app's search: those named for them first, then those that say them most, each at the
+  // first line that does. The index and the agents' instructions mention everything and are about nothing.
+  async search(query: string, limit = 8) {
+    const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+    if (!words.length) return [];
+    const found: { path: string; line?: number; named: boolean; count: number }[] = [];
+    for await (const path of this.#walkNotes()) {
+      if (path === indexNote || protectedPath(path)) continue;
+      const text = (await this.#read(path, noteLimit).catch(() => undefined))?.text.toLowerCase();
+      if (text === undefined) continue;
+      const name = path.toLowerCase();
+      const named = words.every(word => name.includes(word));
+      if (!named && !words.every(word => text.includes(word))) continue;
+      const line = text.split("\n").findIndex(line => words.some(word => line.includes(word))) + 1;
+      found.push({ path, ...line ? { line } : {}, named, count: words.reduce((sum, word) => sum + text.split(word).length - 1, 0) });
+    }
+    return found.sort((a, b) => Number(b.named) - Number(a.named) || b.count - a.count).slice(0, limit)
+      .map(({ path, line }) => ({ path, line }));
+  }
+
   // The scheduled jobs, and the lines of the note that are not jobs the program can read. No note means no jobs.
   schedule() {
     return this.#serial(() => this.#readSchedule());

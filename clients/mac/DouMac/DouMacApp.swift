@@ -34,36 +34,35 @@ struct DouMacApp: App {
             }
             .transition(.opacity)
             .motion(.presence, value: model.account == nil)
-            .capture(.main)
+            .capture()
             .environment(model)
             .onAppear {
                 delegate.model = model
                 Updater.shared.start(with: model)
             }
         }
-        .defaultSize(width: 1080, height: 740)
+        .defaultSize(width: 1180, height: 800)
         // On the scene, so the number stays right with the window closed.
         .onChange(of: model.conversation.unread?.count ?? 0, initial: true) { _, count in
             NSApplication.shared.dockTile.badgeLabel = count > 0 ? String(count) : nil
         }
         .commands {
-            // 设置 opens as a compact centered sheet over the live window so ⌘, never clears the conversation.
             CommandGroup(replacing: .appSettings) {
                 SettingsButton(model: model)
             }
             CommandGroup(after: .appInfo) {
                 Button("检查更新…") { Updater.shared.checkForUpdates() }
                 Divider()
-                if model.account != nil { PairButton() }
+                if model.account != nil { PairButton(model: model) }
                 if !model.isLocalAccount && model.account != nil {
                     DisconnectButton(disconnect: model.disconnectRemote)
                 }
             }
             CommandGroup(after: .sidebar) {
-                Button("搜索说过的话") { model.searching = true }
+                Button("搜索") { model.show(.search) }
                     .keyboardShortcut("f", modifiers: .command)
                     .disabled(model.account == nil || model.viewing != nil)
-                Button("定时任务", action: model.toggleSchedule)
+                Button("定时任务") { model.show(model.page == .schedule ? .talk : .schedule) }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.account == nil || model.viewing != nil)
                 Divider()
@@ -76,18 +75,9 @@ struct DouMacApp: App {
             }
         }
 
-        // A phone or another Mac is paired by scanning or copying from this window on the primary Mac, so the link never
-        // passes through a chat.
-        Window("连接其他设备", id: "pair") {
-            PairView().capture(.pair).environment(model)
-        }
-        .windowResizability(.contentSize)
-        .restorationBehavior(.disabled)
-
         MenuBarExtra("Dou", isInserted: .constant(showsMenuBarItem)) {
-            PrimaryMenu()
+            PrimaryMenu(model: model)
         }
-
     }
 
     private var showsMenuBarItem: Bool {
@@ -108,11 +98,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private struct PrimaryMenu: View {
+    let model: Model
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("打开 Dou") { openWindow(id: "main") }
-        PairButton()
+        PairButton(model: model)
         Button("检查更新…") { Updater.shared.checkForUpdates() }
         Divider()
         Button("退出 Dou") { NSApp.terminate(nil) }
@@ -143,7 +134,7 @@ private struct SettingsButton: View {
 
     var body: some View {
         Button("设置…") {
-            model.modal = .profile
+            model.open(.dou)
             openWindow(id: "main")
         }
         .keyboardShortcut(",", modifiers: .command)
@@ -152,9 +143,13 @@ private struct SettingsButton: View {
 }
 
 private struct PairButton: View {
+    let model: Model
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("连接其他设备…") { openWindow(id: "pair") }
+        Button("连接其他设备") {
+            model.open(.pairing)
+            openWindow(id: "main")
+        }
     }
 }

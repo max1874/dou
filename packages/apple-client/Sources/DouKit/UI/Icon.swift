@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Dou's own icons. The system's symbols serve every app, which is why they say nothing about this one (Max, 2026-12-02:
 /// "系统图标是给所有 app 通用的 所以才无聊；这也是我们 app 的设计规范的一部分"). They are drawn in `design/icons`, after the
-/// measure of the set Max pointed at (Grok Build's): one round line 1.25 units of a 16-unit grid, sized like the text
+/// measure of the set Max pointed at (Grok Build's): one round line 1.15 units of a 16-unit grid, sized like the text
 /// beside it, plain shapes, and a filled twin for what is chosen or done. `scripts/tokens.ts` writes them out.
 public struct Icon: View {
     private let kind: Kind
@@ -15,9 +15,7 @@ public struct Icon: View {
 
     public var body: some View {
         let drawing = Self.drawings[kind]!
-        // The line thickens more slowly than the icon grows: 1.25 points at 16, 1.5 at 24, as the reference does.
-        let weight = size <= 16 ? 1.25 * size / 16 : 1.25 + (size - 16) / 32
-        let line = StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round)
+        let line = StrokeStyle(lineWidth: 1.15 * size / 16, lineCap: .round, lineJoin: .round)
         Group {
             if filled {
                 // Bodies fill and cuts are taken out of them; an icon with nothing to fill draws its line heavier.

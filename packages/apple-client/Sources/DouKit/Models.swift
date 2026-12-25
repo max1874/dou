@@ -436,6 +436,21 @@ public struct Schedule: Codable, Sendable {
     }
 }
 
+/// One run of a job, with what it said in the conversation; empty when it said nothing.
+struct JobRun: Decodable, Hashable, Sendable {
+    var at: Date
+    var due: Date
+    var test: Bool?
+    var result: String?
+    var said: String
+}
+
+/// A note a search found, at the first line that says it.
+struct FoundNote: Decodable, Hashable, Sendable {
+    var path: String
+    var line: Int?
+}
+
 public struct Note: Codable, Hashable, Sendable {
     public var unavailable: String?
     public var path: String

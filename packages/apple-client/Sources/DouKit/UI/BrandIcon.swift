@@ -1,65 +1,30 @@
 import SwiftUI
 
-/// Official brand marks for external services Dou connects to (Gmail, Feishu), framed in calm adaptive squircles
-/// (`#2A2A2F` in Dark Mode so colorful marks blend naturally without white sticker boxes; `#F3F3F6` in Light Mode).
+/// The official marks of the services Dou connects to, bare, at the size of the icons beside them.
 public struct ServiceIcon: View {
     public enum Service: Sendable {
         case gmail, feishu
     }
 
-    @Environment(\.colorScheme) private var scheme
     private let service: Service
     private let size: CGFloat
 
-    public init(_ service: Service, size: CGFloat = 30) {
+    public init(_ service: Service, size: CGFloat = 26) {
         self.service = service
         self.size = size
     }
 
     public var body: some View {
-        let radius = (size * 0.27).rounded()
-        let glyph = (size * 0.56).rounded()
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color(light: 0xF3F3F6, dark: 0x2A2A2F))
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(.primary.opacity(scheme == .dark ? 0.09 : 0.07), lineWidth: 0.5)
+        Group {
             switch service {
-            case .gmail:
-                GmailGlyph().frame(width: glyph, height: glyph)
-            case .feishu:
-                FeishuGlyph().frame(width: glyph, height: glyph)
+            case .gmail: GmailGlyph()
+            case .feishu: FeishuGlyph()
             }
         }
+        // Each mark is drawn with a margin of 3 in 24, which hangs outside the row's edge.
+        .frame(width: size * 24 / 18, height: size * 24 / 18)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-    }
-}
-
-/// Splits an email address into crisp primary handle + quiet 40% `@domain` so multiple mailboxes scan effortlessly.
-public struct SplitEmailText: View {
-    private let email: String
-    private let fontSize: CGFloat
-
-    public init(_ email: String, size: CGFloat = 13.5) {
-        self.email = email
-        self.fontSize = size
-    }
-
-    public var body: some View {
-        if let at = email.firstIndex(of: "@") {
-            let user = String(email[..<at])
-            let domain = String(email[at...])
-            Text("\(Text(user).fontWeight(.medium).foregroundStyle(.primary))\(Text(domain).fontWeight(.regular).foregroundStyle(.primary.opacity(0.4)))")
-                .font(.system(size: fontSize))
-                .lineLimit(1)
-                .truncationMode(.middle)
-        } else {
-            Text(email)
-                .font(.system(size: fontSize, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
     }
 }
 

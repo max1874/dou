@@ -9,10 +9,9 @@ import SwiftUI
 /// server takes the picture because `cacheDisplay` draws SwiftUI's
 /// shapes with stray edges and leaves out freshly inserted rows.
 /// - `DOU_CAPTURE=stay` never makes the window opaque, for driving the app through accessibility meanwhile.
-/// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it in the inspector.
+/// - `DOU_CAPTURE_JOB=<text>` first opens the scheduled job whose text contains it beside the page.
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead; `DOU_CAPTURE_THREAD=<task>` that task's thread.
 /// - `DOU_CAPTURE_REPLY=<item id>[/dou]` answers Max's message of that item (or Dou's answer), as 回复 in its menu does.
-/// - `DOU_CAPTURE_PAIR=1` opens the 连接其他设备 window and takes that instead.
 /// - `DOU_CAPTURE_AS=primary|secondary` shows the settings rows that Mac would have, over the development service.
 /// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
 ///   for the pairing link a development Dou does not have; `DOU_SHOW=photo` opens the conversation's last picture.
@@ -27,12 +26,12 @@ import SwiftUI
 ///   leaving Max's clipboard alone.
 /// - `DOU_CAPTURE_STEPS=<n>` waits for the task in the conversation to have taken n steps (send it with curl).
 /// - `DOU_CAPTURE_SCROLL=<text>` scrolls the conversation to the first message that contains it.
-/// - `DOU_CAPTURE_SECTION=schedule|search|settings` goes to that page; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
+/// - `DOU_CAPTURE_SECTION=schedule|search|dou|gmail|pairing` goes to that page, or opens it in the panel; `DOU_CAPTURE_SEARCH=<text>` searches everything said for it.
 /// - `DOU_CAPTURE_SIZE=<width>x<height>` sizes the main window, for a narrow one.
 /// - `DOU_CAPTURE_OFFLINE=1` takes the window as soon as it shows a conversation, connected or not: what it opens on from its cache.
 /// - `DOU_APPEARANCE=dark|light` sets this app's appearance only, never the system's.
 /// - `DOU_CAPTURE_OLDER=<n>` loads n older pages first, for a long conversation.
-/// - `DOU_CAPTURE_PLAY=inspector|idle` plays that change once the window is ready: it opens and closes the inspector,
+/// - `DOU_CAPTURE_PLAY=panel|idle` plays that change once the window is ready: it opens and closes the panel,
 ///   or changes nothing (the baseline), printing `step` before each change and
 ///   `frames <count> longest <ms> slow <count>` for the 0.8 s after it, timed by the window's display link.
 enum Capture {
@@ -51,13 +50,10 @@ enum Capture {
     }
 }
 
-/// The windows a capture can take.
-enum CaptureWindow { case main, pair }
-
 extension View {
-    func capture(_ window: CaptureWindow) -> some View {
+    func capture() -> some View {
         #if DEBUG
-        modifier(CaptureModifier(kind: window))
+        modifier(CaptureModifier())
         #else
         self
         #endif
@@ -66,9 +62,7 @@ extension View {
 
 #if DEBUG
 private struct CaptureModifier: ViewModifier {
-    let kind: CaptureWindow
     @Environment(Model.self) private var model
-    @Environment(\.openWindow) private var openWindow
     @State private var window: NSWindow?
 
     func body(content: Content) -> some View {
@@ -83,45 +77,45 @@ private struct CaptureModifier: ViewModifier {
 
     private func prepare(_ window: NSWindow) async {
         let environment = Capture.environment
-        // Placed below and right of every screen; macOS keeps a corner on one. The main window takes its size in mockup v2.
+        // Placed below and right of every screen; macOS keeps a corner on one. It takes the size of the approved drawings.
         let asked = environment["DOU_CAPTURE_SIZE"]?.split(separator: "x").compactMap { Double($0) } ?? []
-        let size = kind != .main ? window.frame.size : asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 860, height: 760)
+        let size = asked.count == 2 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1180, height: 800)
         // A capture leaves no trace in the window position the installed app remembers: it shares the bundle identifier, and
         // SwiftUI names the frame `main` only after the window is found, so the name is cleared here, just before the move.
         window.setFrameAutosaveName("")
         window.setFrame(NSRect(origin: NSPoint(x: 20000, y: -20000), size: size), display: true)
-        if kind == .main {
-            if environment["DOU_CAPTURE_OFFLINE"] != nil {
-                await until { !model.conversation.items.isEmpty }
-            } else if model.account != nil {
-                await until { model.conversation.connection == .online && model.conversation.schedule != nil }
-            }
-            if environment["DOU_CAPTURE_PAIR"] != nil { return openWindow(id: "pair") }
-            switch environment["DOU_CAPTURE_SECTION"] {
-            case "schedule": model.page = .schedule
-            case "search": model.page = .search
-            case "settings", "profile": model.modal = .profile
-            case "connectors": model.modal = .connectors(fromProfile: false)
-            case "gmail": model.modal = .gmail(fromProfile: false)
-            default: break
-            }
-            if let text = environment["DOU_CAPTURE_SEARCH"] { (model.search, model.page) = (text, .search) }
-            if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
-                model.open(.job(job.id))
-            }
-            if let task = environment["DOU_CAPTURE_THREAD"].flatMap(Int.init) { model.open(.thread(task)) }
-            if let reply = environment["DOU_CAPTURE_REPLY"]?.split(separator: "/"),
-               let item = model.conversation.items.first(where: { $0.id == reply[0] }) {
-                model.conversation.replying = reply.count > 1 ? item.answered : item.asked
-            }
-            if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
-                model.open(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
-            }
+        if environment["DOU_CAPTURE_OFFLINE"] != nil {
+            await until { !model.conversation.items.isEmpty }
+        } else if model.account != nil {
+            await until { model.conversation.connection == .online && model.conversation.schedule != nil }
+        }
+        switch environment["DOU_CAPTURE_SECTION"] {
+        case "schedule": model.show(.schedule)
+        case "search": model.show(.search)
+        case "dou": model.open(.dou)
+        case "gmail": model.open(.gmail)
+        case "pairing": model.open(.pairing)
+        default: break
+        }
+        if let text = environment["DOU_CAPTURE_SEARCH"] {
+            model.search = text
+            model.show(.search)
+        }
+        if let text = environment["DOU_CAPTURE_JOB"], let job = model.conversation.schedule?.jobs.first(where: { $0.text.contains(text) }) {
+            model.open(.job(job.id))
+        }
+        if let task = environment["DOU_CAPTURE_THREAD"].flatMap(Int.init) { model.open(.thread(task)) }
+        if let reply = environment["DOU_CAPTURE_REPLY"]?.split(separator: "/"),
+           let item = model.conversation.items.first(where: { $0.id == reply[0] }) {
+            model.conversation.replying = reply.count > 1 ? item.answered : item.asked
+        }
+        if let note = environment["DOU_CAPTURE_NOTE"]?.split(separator: ":") {
+            model.open(.note(NoteReference(path: String(note[0]), line: note.count > 1 ? Int(note[1]) : nil)))
         }
         for _ in 0..<(environment["DOU_CAPTURE_OLDER"].flatMap(Int.init) ?? 0) {
             await model.conversation.loadOlder(in: Conversation.everywhere)
         }
-        if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init), kind == .main {
+        if let steps = environment["DOU_CAPTURE_STEPS"].flatMap(Int.init) {
             await until { (model.conversation.current?.steps.count ?? 0) >= steps }
         } else {
             try? await Task.sleep(for: .seconds(1.5))
@@ -226,8 +220,8 @@ private struct CaptureModifier: ViewModifier {
 
     private func play(_ change: String, in window: NSWindow) async {
         let steps: [() -> Void] = switch change {
-        case "inspector":
-            [{ model.open(.schedule) }, { model.showsInspector = false }]
+        case "panel":
+            [{ model.open(.dou) }, { model.closePanel() }]
         default: [{}, {}]
         }
         try? await Task.sleep(for: .seconds(1))

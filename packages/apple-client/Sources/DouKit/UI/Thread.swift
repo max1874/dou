@@ -1,49 +1,33 @@
 import SwiftUI
 
-/// Under the bubble of Max's message whose task went to the background, as Messages puts 「1 条回复」 under one: how the
-/// thread stands, which opens it. The bubble stays his words as sent (Max, 2026-12-11, of a full-width box with a rule and
-/// 「做完了 ›」 in it: "写的很难看"). Once the task is over with nothing said in it, its answer in the conversation says it all,
-/// so the line goes. What the task says later is said in the conversation where and when it happens (`Later`).
+/// Under the bubble of Max's message whose task went to the background: how it stands, as a mark and never a word (Max,
+/// 2026-12-15, of 「••• 在做」: "「在做」删了", then of 「改了」: "类似的都清理掉"), which opens it. The bubble stays his words as
+/// sent (Max, 2026-12-11, of a full-width box with a rule and 「做完了 ›」 in it: "写的很难看"). Once the task is over its answer
+/// in the conversation says it all, so the line goes; Dou's page keeps the way back to it. What the task says later is said
+/// in the conversation where and when it happens (`Later`).
 struct ThreadLine: View {
     @Environment(\.conversationActions) private var actions
     let item: Item
 
     var body: some View {
-        if item.isActive || !item.thread.isEmpty {
+        if item.isActive {
             Button { item.task.map { actions.open(.thread($0)) } } label: {
-                HStack(spacing: 7) {
-                    Standing(item: item)
-                    if !item.thread.isEmpty { Text("\(item.thread.count) 条回复").lineLimit(1).contentTransition(.numericText()) }
-                    Icon(.forward, size: 9).foregroundStyle(.tertiary)
+                HStack(spacing: 9) {
+                    if let asking = item.asking {
+                        // Waiting for Max, whose question is in the conversation: one still dot.
+                        Circle().fill(Tokens.accent).frame(width: 6, height: 6).accessibilityLabel(asking.text)
+                    } else {
+                        Typing(dot: 5, relativeTo: .footnote).opacity(item.status == .queued || item.waiting?.isEmpty == false ? 0.4 : 1)
+                    }
+                    Icon(.forward, size: 12).foregroundStyle(.tertiary)
                 }
-                .foregroundStyle(item.asking != nil ? .primary : .secondary)
-                .text(.footnote)
-                .padding(.horizontal, 6)
-                .contentShape(.rect)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle())
             .accessibilityHint("打开话题")
+            .motion(.swap, value: item.status)
         }
-    }
-}
-
-/// How a background task stands, as a mark and never a word (Max, 2026-12-15, of 「••• 在做」: "「在做」删了", then of
-/// 「改了」: "类似的都清理掉"): a filled dot while it waits for Max, whose question is in the conversation; the plug while it
-/// waits for the network; the typing dots while it works, faint while it waits its turn. How it ended its answer says.
-private struct Standing: View {
-    let item: Item
-
-    var body: some View {
-        Group {
-            if let asking = item.asking {
-                Circle().fill(Color.primary).frame(width: 7, height: 7).accessibilityLabel(asking.text)
-            } else if item.waiting?.isEmpty == false {
-                Icon(.offline, size: 11).accessibilityLabel(item.waiting ?? "")
-            } else if item.isActive {
-                Typing(dot: 4, relativeTo: .footnote).opacity(item.status == .queued ? 0.4 : 1)
-            }
-        }
-        .motion(.swap, value: item.status)
     }
 }
 
@@ -57,26 +41,21 @@ struct Later: View {
     let quoted: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if quoted {
                 Button { item.task.map { actions.open(.thread($0)) } } label: {
-                    HStack(spacing: 7) {
-                        Capsule().fill(.separator).frame(width: 3, height: 13)
+                    HStack(spacing: 6) {
                         Text(item.words).lineLimit(1)
-                        Icon(.forward, size: 10).foregroundStyle(.tertiary)
+                        Icon(.forward, size: 11)
                     }
-                    .contentShape(.rect)
+                    .text(.caption)
+                    .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.plain)
-                .text(.footnote)
-                .foregroundStyle(.secondary)
+                .buttonStyle(PressStyle())
+                .padding(.horizontal, BubbleSize.across)
             }
             if let entry {
-                DouBubble { ReplyText(entry.text, fillsWidth: false) }
-                    #if os(macOS)
-                    .frame(maxWidth: 520, alignment: .leading)
-                    #endif
-                    .padding(.trailing, 52)
+                Side(mine: false) { Bubble(mine: false) { ReplyText(entry.text, fillsWidth: false) } }
             } else {
                 Answer(item: item)
             }
@@ -85,8 +64,8 @@ struct Later: View {
     }
 }
 
-/// 话题: a background task from Max's words on, as Lark lays a thread out. Who said each thing and when, without bubbles,
-/// under 「N 条话题回复」; what the task did between them in small type; and, while it waits on Max, the field to answer it.
+/// A background task from Max's words on: what it did, what was said about it, and how it ended. While it works its last
+/// step is lit; while it waits on Max, the field to answer it is at the foot.
 public struct ThreadView: View {
     @Environment(Conversation.self) private var conversation
     @Environment(\.conversationActions) private var actions
@@ -97,13 +76,12 @@ public struct ThreadView: View {
     public init(_ id: Int) { self.id = id }
 
     private enum Part: Identifiable {
-        case steps(Int, [Step]), said(ThreadEntry), end
+        case steps(Int, [Step]), said(ThreadEntry)
 
         var id: String {
             switch self {
             case .steps(let start, _): "s\(start)"
             case .said(let entry): "e\(entry.at.timeIntervalSince1970)"
-            case .end: "end"
             }
         }
     }
@@ -119,61 +97,43 @@ public struct ThreadView: View {
             parts.append(.said(entry))
         }
         if item.steps.count > start { parts.append(.steps(start, Array(item.steps[start...]))) }
-        return parts + [.end]
+        return parts
     }
 
     public var body: some View {
         if let item = conversation.items.first(where: { $0.task == id }) {
+            let working = item.status == .running && item.asking == nil
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Speaker(dou: false, at: item.at) { Text(item.words).text(.body).lineSpacing(4).textSelection(.enabled) }
-                    HStack(spacing: 10) {
-                        if !item.thread.isEmpty { Text("\(item.thread.count) 条话题回复").layoutPriority(1) }
-                        Rectangle().fill(.separator).frame(height: 1)
-                    }
-                    .text(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Tokens.exchangeGap) {
+                    Asked(item: item).placed("asked")
                     ForEach(parts(item)) { part in
                         Group {
                             switch part {
-                            case .steps(_, let steps):
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in Text(step.line).lineLimit(1).truncationMode(.middle) }
-                                }
-                                .text(.footnote)
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 38)
+                            case .steps(let start, let steps):
+                                Steps(steps: steps, current: working && start + steps.count == item.steps.count)
                             case .said(let entry):
-                                Speaker(dou: entry.from == .dou, at: entry.at) { ReplyText(entry.text) }
-                            case .end:
-                                if !item.isActive {
-                                    Speaker(dou: true, at: item.ended) { Answer(item: item, bubbled: false) }
-                                } else if item.asking == nil {
-                                    Speaker(dou: true, at: nil) {
-                                        HStack(spacing: 12) {
-                                            Standing(item: item)
-                                            Spacer(minLength: 0)
-                                            Button("停止") {
-                                                stopping = true
-                                                Task {
-                                                    await actions.stop(item)
-                                                    stopping = false
-                                                }
-                                            }
-                                            .buttonStyle(Quiet())
-                                            .disabled(stopping)
-                                        }
-                                        .text(.footnote)
-                                    }
+                                Side(mine: entry.from == .max) {
+                                    Bubble(mine: entry.from == .max) { ReplyText(entry.text, fillsWidth: false) }
                                 }
                             }
                         }
                         .placed(part.id)
                     }
+                    if !item.isActive {
+                        Answer(item: item).placed("end")
+                    } else if let waiting = item.waiting, !waiting.isEmpty {
+                        Trouble(waiting)
+                    } else if item.steps.isEmpty {
+                        Typing().opacity(item.status == .queued ? 0.4 : 1).padding(.leading, 6).padding(.vertical, 12)
+                    }
                 }
-                .padding(20)
-                .frame(maxWidth: Tokens.column)
-                .frame(maxWidth: .infinity)
+                #if os(macOS)
+                .padding(.horizontal, 24)
+                #else
+                .padding(.horizontal, 20)
+                #endif
+                .padding(.vertical, 12)
+                .readingColumn()
             }
             .keepsPlace()
             // Opens on Max's words, as a thread is read from where it began.
@@ -181,33 +141,77 @@ public struct ThreadView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if item.asking != nil {
                     Composer(draft: $draft, attachments: nil, send: { text, _ in await actions.answer(item, text) }, stop: { _ in })
+                } else if item.isActive {
+                    Button("停下") {
+                        stopping = true
+                        Task {
+                            await actions.stop(item)
+                            stopping = false
+                        }
+                    }
+                    .buttonStyle(FootStyle())
+                    .disabled(stopping)
+                }
+            }
+        }
+    }
+
+    private struct Asked: View {
+        let item: Item
+
+        var body: some View {
+            Side(mine: true) {
+                VStack(alignment: .trailing, spacing: 5) {
+                    if !item.ownImages.isEmpty { MessageImages(names: item.ownImages) }
+                    ForEach(item.files, id: \.self) { FileChip(name: $0.name, size: $0.sizeText) }
+                    if !item.words.isEmpty {
+                        Bubble(mine: true) { Text(item.words).lineSpacing(5).textSelection(.enabled) }.text(.body)
+                    }
                 }
             }
         }
     }
 }
 
-/// One thing said in a thread: who said it and when, then what.
-private struct Speaker<Content: View>: View {
-    let dou: Bool
-    let at: Date?
-    @ViewBuilder var content: Content
+/// What a background task did, one short line each after a faint dot; the one it is on is in ink, after a blue one.
+private struct Steps: View {
+    let steps: [Step]
+    let current: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if dou {
-                Face(size: 28)
-            } else {
-                Circle().fill(Tokens.bubble).frame(width: 28, height: 28).overlay { Text("你").text(.caption, weight: .medium) }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(dou ? "Dou" : "你").text(.footnote, weight: .semibold)
-                    if let at { Text(at.clock).text(.footnote).foregroundStyle(.secondary).monospacedDigit() }
+        VStack(alignment: .leading, spacing: 11) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                let lit = current && index == steps.count - 1
+                HStack(spacing: 14) {
+                    Circle().fill(lit ? Tokens.accent : Tokens.ink.opacity(0.25)).frame(width: lit ? 9 : 5, height: lit ? 9 : 5).frame(width: 9)
+                    Text(step.line).lineLimit(1).truncationMode(.middle).foregroundStyle(lit ? .primary : .secondary)
                 }
-                content
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .text(.callout)
+        .padding(.leading, 6)
+        .padding(.vertical, 12)
+    }
+}
+
+/// The one thing to do at the foot of a page, in words alone.
+public struct FootStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .text(.body)
+            .opacity(configuration.isPressed ? 0.5 : enabled ? 1 : 0.4)
+            #if os(macOS)
+            .padding(.horizontal, 34)
+            .padding(.vertical, 30)
+            .contentShape(.rect)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            #else
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(.rect)
+            #endif
     }
 }

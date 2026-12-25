@@ -49,6 +49,9 @@ public extension ToolbarContent {
     @ToolbarContentBuilder func standsAtSide() -> some ToolbarContent {
         if #available(iOS 27.1, *) { axisBehavior(.verticalPreferred) } else { self }
     }
+
+    /// Dou's icons stand on the page itself, without the system's glass under them.
+    @ToolbarContentBuilder func bare() -> some ToolbarContent { sharedBackgroundVisibility(.hidden).standsAtSide() }
 }
 
 public extension EnvironmentValues {

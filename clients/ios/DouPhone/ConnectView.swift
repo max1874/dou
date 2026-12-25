@@ -1,305 +1,31 @@
 import DouKit
 import SwiftUI
+import UIKit
 import Vision
 import VisionKit
 
-/// How this iPhone reaches Dou: the first screen before it is paired, and afterwards the compact Dou Profile sheet
-/// behind his face (`已连接` + `此设备`, matching Mac's 480pt modal language).
-struct ConnectView: View {
-    var current: Account?
-    var forget: (() -> Void)?
-    var connected: (Account) -> Void
+/// Pairing this iPhone with Dou, by a scanned code, a pasted link or an address typed by hand.
+@Observable @MainActor
+final class Pairing {
+    var scanning = false
+    private(set) var checking = false
+    var error: String?
+    let scans = DataScannerViewController.isSupported
+    /// Takes the account once Dou has answered with it.
+    var connected: (Account) -> Void = { _ in }
 
-    @Environment(Conversation.self) private var conversation
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-    @State private var scanning = ProcessInfo.processInfo.environment["DOU_SHOW"] == "scan"
-    @State private var typing = ProcessInfo.processInfo.environment["DOU_SHOW"] == "typed"
-    @State private var forgetting = false
-    @State private var checking = false
-    @State private var error: String?
+    func paste() { pair(UIPasteboard.general.string ?? "", scanned: false) }
 
-    private let scans = DataScannerViewController.isSupported
-
-    var body: some View {
-        ScrollView {
-            if current != nil {
-                pairedBody
-            } else {
-                onboardingBody
-            }
-        }
-        .clearOfFold()
-        .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
-        .scrollBounceBehavior(.basedOnSize)
-        .toolbar { if current != nil { CloseItem() } }
-        .task {
-            if current != nil { await conversation.refreshPlugins() }
-        }
-        .sheet(isPresented: $scanning) {
-            NavigationStack {
-                Group {
-                    // No camera in the simulator: black stands in for it, so the page around it can be looked at.
-                    if scans {
-                        Scanner { found in
-                            scanning = false
-                            pair(found, scanned: true)
-                        }
-                    } else {
-                        Color.black
-                    }
-                }
-                .ignoresSafeArea()
-                .overlay(alignment: .bottom) {
-                    Text("对准主 Mac 上「连接其他设备…」里的码")
-                        .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.black.opacity(0.55), in: .capsule)
-                        .padding(.bottom, 28)
-                }
-                .navigationTitle("扫配对码")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { CloseItem() }
-            }
-            // Over the camera the page is dark whatever the phone is set to, or its title is black on black.
-            .preferredColorScheme(.dark)
-        }
-        .sheet(isPresented: $typing) {
-            Typed(current: current?.relay == nil ? current : nil) { account in
-                typing = false
-                Task { await check(account) }
-            }
-            .presentationDetents([.medium])
-            .presentationBackground(.background)
-        }
-    }
-
-    private var pairedBody: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            DouHeader(place: "主 Mac")
-                .padding(.top, 4)
-
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("已连接")
-                groupedCard {
-                    NavigationLink {
-                        PhoneGmailAccountsView()
-                    } label: {
-                        sheetRow(first: true, inset: 52) {
-                            ServiceIcon(.gmail, size: 26)
-                            Text("Gmail")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 8)
-                            Text(gmailSummary)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(gmailNeedsAttention ? AnyShapeStyle(Tokens.danger) : AnyShapeStyle(.secondary))
-                            Icon(.forward, size: 12)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    sheetRow(inset: 52) {
-                        ServiceIcon(.feishu, size: 26)
-                        Text("飞书")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Text(conversation.feishu ? "在线" : "未启用")
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("此设备")
-                groupedCard {
-                    if scans {
-                        Button { scanning = true } label: {
-                            sheetRow(first: true, inset: 14) {
-                                Text("重新扫码配对")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.primary)
-                                Spacer(minLength: 8)
-                                Icon(.forward, size: 12)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(checking)
-                    }
-
-                    Button { pair(UIPasteboard.general.string ?? "") } label: {
-                        sheetRow(first: !scans, inset: 14) {
-                            Text("粘贴配对链接")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 8)
-                            Icon(.forward, size: 12)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(checking)
-
-                    Button { typing = true } label: {
-                        sheetRow(inset: 14) {
-                            Text("手动输入地址")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 8)
-                            Icon(.forward, size: 12)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(checking)
-                }
-            }
-
-            if checking || error != nil {
-                HStack {
-                    Spacer(minLength: 0)
-                    if checking {
-                        ProgressView()
-                    } else if let error {
-                        Label(error, icon: .error, size: 15)
-                            .font(.subheadline)
-                            .foregroundStyle(Tokens.danger)
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-
-            if let forget {
-                Button("断开与主 Mac 的连接", role: .destructive) { forgetting = true }
-                    .font(.system(size: 15))
-                    .foregroundStyle(Tokens.danger)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .confirmationDialog("断开与主 Mac 的连接？", isPresented: $forgetting, titleVisibility: .visible) {
-                        Button("断开", role: .destructive) {
-                            forget()
-                            dismiss()
-                        }
-                    } message: {
-                        Text("之后要在主 Mac 上重新扫配对码才能再连上。")
-                    }
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 28)
-        .motion(.presence, value: error)
-    }
-
-    private var onboardingBody: some View {
-        VStack(spacing: 0) {
-            Face(size: 76)
-            Text("连接你的 Dou").font(.title2.weight(.semibold)).padding(.top, 14)
-            Text("在主 Mac 的 Dou 菜单里选「连接其他设备…」，扫出现的码。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.top, 6)
-            VStack(spacing: 10) {
-                if scans {
-                    Button { scanning = true } label: { Label("扫码配对", icon: .scan, size: 17) }
-                        .buttonStyle(InkButtonStyle())
-                }
-                Button { pair(UIPasteboard.general.string ?? "") } label: { Label("粘贴配对链接", icon: .paste, size: 17) }
-                    .buttonStyle(style(primary: !scans))
-            }
-            .disabled(checking)
-            .padding(.top, 36)
-            Group {
-                if checking {
-                    ProgressView()
-                } else if let error {
-                    Label(error, icon: .error, size: 17).foregroundStyle(Tokens.danger)
-                }
-            }
-            .font(.subheadline)
-            .padding(.top, 16)
-            Button("手动输入地址") { typing = true }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(minHeight: 44)
-                .padding(.top, 8)
-        }
-        .padding(.horizontal, 28)
-        .padding(.top, 96)
-        .padding(.bottom, 24)
-        .frame(maxWidth: 440)
-        .frame(maxWidth: .infinity)
-        .motion(.presence, value: error)
-    }
-
-    private var gmailNeedsAttention: Bool {
-        conversation.mailAccounts.contains { !$0.authorized }
-    }
-
-    private var gmailSummary: String {
-        let accounts = conversation.mailAccounts
-        if accounts.isEmpty { return "未连接" }
-        let expired = accounts.filter { !$0.authorized }.count
-        if expired > 0 { return "\(expired) 个需授权" }
-        return "\(accounts.count) 个邮箱"
-    }
-
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 4)
-    }
-
-    private func groupedCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0) {
-            content()
-        }
-        .background(Color(light: 0xFFFFFF, dark: 0x202024), in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.primary.opacity(scheme == .dark ? 0.08 : 0.065), lineWidth: 0.5)
-        )
-    }
-
-    private func sheetRow<Content: View>(first: Bool = false, inset: CGFloat = 14, @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0) {
-            if !first {
-                Rectangle()
-                    .fill(.primary.opacity(0.065))
-                    .frame(height: 0.5)
-                    .padding(.leading, inset)
-            }
-            HStack(spacing: 12) {
-                content()
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .contentShape(.rect)
-        }
-    }
-
-    /// The way to pair is inked only while there is no pairing: on a paired iPhone nothing needs doing.
-    private func style(primary: Bool) -> AnyButtonStyle {
-        primary && current == nil ? AnyButtonStyle(InkButtonStyle()) : AnyButtonStyle(QuietCapsuleButtonStyle())
-    }
-
-    private func pair(_ text: String, scanned: Bool = false) {
+    func pair(_ text: String, scanned: Bool) {
         guard let account = Account(link: text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            error = scanned ? "这不是 Dou 的配对码。" : "剪贴板里不是 Dou 的配对链接。"
+            error = scanned ? "这不是 Dou 的配对码" : "剪贴板里不是 Dou 的配对链接"
             return
         }
         Task { await check(account) }
     }
 
     /// Saves the account only once the service answers with it, so a typo is caught here rather than in the conversation.
-    private func check(_ account: Account) async {
+    func check(_ account: Account) async {
         checking = true
         defer { checking = false }
         do {
@@ -307,88 +33,109 @@ struct ConnectView: View {
             try account.save()
             error = nil
             connected(account)
-            dismiss()
         } catch {
             self.error = error.localizedDescription
         }
     }
 }
 
-/// Gmail mailbox list drilled into from the iPhone Dou sheet: same quiet dark-framed icon & split email hierarchy.
-private struct PhoneGmailAccountsView: View {
-    @Environment(Conversation.self) private var conversation
-    @Environment(\.colorScheme) private var scheme
+/// Before this iPhone is paired: Dou, where to find the code, and the ways to take it.
+struct FirstRun: View {
+    let connected: (Account) -> Void
+    @State private var pairing = Pairing()
+    @State private var path: [Opened] = []
 
     var body: some View {
-        ScrollView {
+        NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                let accounts = conversation.mailAccounts
-                if accounts.isEmpty {
-                    HStack {
-                        Text("尚未连接邮箱")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
+                Spacer(minLength: 24)
+                Face(size: 168)
+                Text("在 Mac 上打开 Dou，\n点「连接其他设备」")
+                    .text(.body)
+                    .lineSpacing(6)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 44)
+                Spacer(minLength: 24)
+                PairingTrouble(pairing: pairing).padding(.bottom, 20)
+                if pairing.scans {
+                    Button("扫码") { pairing.scanning = true }.buttonStyle(PillStyle())
                 } else {
-                    ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                        VStack(spacing: 0) {
-                            if index > 0 {
-                                Rectangle()
-                                    .fill(.primary.opacity(0.065))
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 52)
-                            }
-                            HStack(spacing: 12) {
-                                ServiceIcon(.gmail, size: 26)
-                                SplitEmailText(account.email, size: 15)
-                                Spacer(minLength: 8)
-                                if !account.authorized {
-                                    Text("需重新授权")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Tokens.danger)
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                        }
-                    }
+                    Button("粘贴链接", action: pairing.paste).buttonStyle(PillStyle())
                 }
+                HStack(spacing: 36) {
+                    if pairing.scans { Button("粘贴链接", action: pairing.paste).frame(minHeight: 44) }
+                    Button("输入地址") { path = [.address] }.frame(minHeight: 44)
+                }
+                .buttonStyle(PressStyle())
+                .text(.body)
+                .foregroundStyle(.secondary)
+                .padding(.top, 14)
             }
-            .background(Color(light: 0xFFFFFF, dark: 0x202024), in: .rect(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(.primary.opacity(scheme == .dark ? 0.08 : 0.065), lineWidth: 0.5)
-            )
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .disabled(pairing.checking)
+            .padding(.horizontal, 28)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
+            .page()
+            .navigationDestination(for: Opened.self) { _ in AddressPage(pairing: pairing, current: nil).page().barBack() }
         }
-        .background(Tokens.canvas, ignoresSafeAreaEdges: .all)
-        .navigationTitle("Gmail")
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(Scanning(pairing: pairing))
+        .onAppear { pairing.connected = connected }
+        .motion(.presence, value: pairing.error)
     }
 }
 
-/// Type-erases the two capsule styles, which a ternary cannot mix.
-private struct AnyButtonStyle: ButtonStyle {
-    private let body: (Configuration) -> AnyView
+/// How this iPhone reaches Dou, once it does.
+struct PhonePage: View {
+    @Environment(\.conversationActions) private var actions
+    let pairing: Pairing
+    let forget: () -> Void
+    @State private var forgetting = false
 
-    init(_ style: some ButtonStyle) { body = { AnyView(style.makeBody(configuration: $0)) } }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle("这台 iPhone").padding(.bottom, 18)
+                if pairing.scans { row(.scan, "重新扫码", first: true) { pairing.scanning = true } }
+                row(.paste, "粘贴链接", first: !pairing.scans, action: pairing.paste)
+                row(.pencil, "输入地址") { actions.open(.address) }
+                PairingTrouble(pairing: pairing).padding(.top, 24)
+            }
+            .disabled(pairing.checking)
+            .pageMargins()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button("断开连接") { forgetting = true }
+                .buttonStyle(FootStyle())
+                .foregroundStyle(Tokens.danger)
+                .confirmationDialog("断开后要重新扫码才能连上", isPresented: $forgetting, titleVisibility: .visible) {
+                    Button("断开", role: .destructive, action: forget)
+                }
+        }
+        .motion(.presence, value: pairing.error)
+        .onAppear { pairing.error = nil }
+    }
 
-    func makeBody(configuration: Configuration) -> some View { body(configuration) }
+    private func row(_ icon: Icon.Kind, _ title: String, first: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Line(first: first) {
+                LineIcon(icon)
+                Text(title)
+            }
+        }
+        .buttonStyle(PressStyle())
+    }
 }
 
 /// An address and token typed by hand: for a Dou reached without the relay, such as a development one.
-private struct Typed: View {
-    let connect: (Account) -> Void
+struct AddressPage: View {
+    let pairing: Pairing
     @State private var address: String
     @State private var token: String
-    @State private var error: String?
+    @FocusState private var focused: Bool
 
-    init(current: Account?, connect: @escaping (Account) -> Void) {
-        self.connect = connect
+    init(pairing: Pairing, current: Account?) {
+        self.pairing = pairing
         _address = State(initialValue: current?.address?.absoluteString ?? "")
         _token = State(initialValue: current?.token ?? "")
     }
@@ -396,52 +143,104 @@ private struct Typed: View {
     var body: some View {
         // Scrolls where the keyboard leaves less than its height.
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("手动输入地址").font(.title3.weight(.semibold)).padding(.bottom, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle("输入地址").padding(.bottom, 18)
                 Group {
                     field("地址") {
-                        TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686"))
+                        TextField("地址", text: $address, prompt: Text(verbatim: "http://10.0.0.2:8686").foregroundStyle(Tokens.faint))
                             .keyboardType(.URL)
                             .textContentType(.URL)
+                            .focused($focused)
                     }
-                    field("口令") { SecureField("口令", text: $token, prompt: Text("主 Mac 上 Dou 给的口令")) }
+                    field("口令") { SecureField("口令", text: $token, prompt: Text(verbatim: "")).onSubmit(submit) }
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                if let error { Text(error).font(.subheadline).foregroundStyle(Tokens.danger) }
+                PairingTrouble(pairing: pairing).padding(.top, 20)
                 Button("连接", action: submit)
-                    .buttonStyle(InkButtonStyle())
-                    .disabled(address.isEmpty || token.isEmpty)
-                    .padding(.top, 8)
+                    .buttonStyle(PillStyle())
+                    .disabled(address.isEmpty || token.isEmpty || pairing.checking)
+                    .padding(.top, 36)
             }
-            .padding(24)
-            .padding(.top, 8)
+            .pageMargins()
         }
         .scrollBounceBehavior(.basedOnSize)
+        .motion(.presence, value: pairing.error)
+        .onAppear {
+            pairing.error = nil
+            focused = address.isEmpty
+        }
     }
 
-    /// Typed on the page itself, over a rule, as the Mac's first run does.
     private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
-            content().padding(.vertical, 12)
-            Divider()
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Text(label).foregroundStyle(.secondary).frame(width: 56, alignment: .leading)
+                content().tint(Tokens.accent)
+            }
+            .text(.body)
+            .frame(minHeight: 56)
+            Rule()
         }
-        .padding(.top, 6)
     }
 
     private func submit() {
         var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.contains("://") { text = "http://" + text }
         guard let url = URL(string: text), url.host() != nil else {
-            error = "地址要像 http://10.0.0.2:8686 这样。"
+            pairing.error = "地址要像 http://10.0.0.2:8686 这样"
             return
         }
-        connect(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines)))
+        Task { await pairing.check(Account(address: url, token: token.trimmingCharacters(in: .whitespacesAndNewlines))) }
     }
 }
 
-/// The camera, looking for a pairing link's QR code. The simulator has none, so the button is not shown there.
+/// How the last attempt is going, or why it came to nothing.
+private struct PairingTrouble: View {
+    let pairing: Pairing
+
+    var body: some View {
+        if pairing.checking {
+            ProgressView().tint(Tokens.accent).frame(maxWidth: .infinity)
+        } else if let error = pairing.error {
+            Trouble(error.trimmingCharacters(in: ["。"])).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The scanner over whatever asked for it: the camera, a frame for the code, and the way out.
+struct Scanning: ViewModifier {
+    @Bindable var pairing: Pairing
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: $pairing.scanning) {
+            ZStack {
+                Color.black
+                // No camera in the simulator: black stands in for it, so the page around it can be looked at.
+                if pairing.scans {
+                    Scanner { found in
+                        pairing.scanning = false
+                        pairing.pair(found, scanned: true)
+                    }
+                }
+                RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(.white, lineWidth: 2).frame(width: 280, height: 280)
+            }
+            .ignoresSafeArea()
+            .overlay(alignment: .topTrailing) {
+                Button { pairing.scanning = false } label: {
+                    Icon(.close, size: 20).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 10)
+                .accessibilityLabel("关掉")
+            }
+            .environment(\.colorScheme, .dark)
+            .statusBarHidden()
+        }
+    }
+}
+
+/// The camera, looking for a pairing link's QR code. The simulator has none, so its page is only black there.
 private struct Scanner: UIViewControllerRepresentable {
     var found: (String) -> Void
 

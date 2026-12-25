@@ -9,8 +9,22 @@ public typealias PlatformImage = UIImage
 typealias PlatformView = UIView
 #endif
 
-// The look in one place. Text and backgrounds are the system's semantic colours, so dark mode, contrast settings and
-// materials follow the platform; `Tokens` holds only what is Dou's own.
+// The look in one place: one ink on one paper, a quiet field, Max's words in the reverse of the page, one blue. `Tokens`
+// holds the colours; everything lighter is that ink thinned.
+
+public extension Tokens {
+    static let soft = ink.opacity(0.57)
+    static let faint = ink.opacity(0.42)
+    static let line = ink.opacity(0.1)
+}
+
+public extension View {
+    /// Dou's ink for everything inside, with its two lighter shades as `.secondary` and `.tertiary`. A sheet or another
+    /// window starts over from the system's colours, so each needs its own.
+    func inked() -> some View {
+        foregroundStyle(Tokens.ink, Tokens.soft, Tokens.faint).tint(Tokens.ink)
+    }
+}
 
 public extension Color {
     init(light: UInt32, dark: UInt32) {
@@ -106,6 +120,47 @@ public extension View {
     }
 }
 
+/// A size outside the roles, for a title or a clock, which still grows with the reader's own text size.
+private struct Sized: ViewModifier {
+    #if os(macOS)
+    @Environment(\.textScale) private var scale
+    let size: CGFloat
+    #else
+    @ScaledMetric private var size: CGFloat
+    #endif
+    let weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight) {
+        #if os(macOS)
+        self.size = size
+        #else
+        _size = ScaledMetric(wrappedValue: size, relativeTo: size > 40 ? .largeTitle : .body)
+        #endif
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.font(.system(size: size * scale, weight: weight))
+        #else
+        content.font(.system(size: size, weight: weight))
+        #endif
+    }
+}
+
+public extension View {
+    func sized(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(Sized(size: size, weight: weight)) }
+
+    /// A page's words within its margins: the iPhone's page under its bar, the Mac's side panel under the window's.
+    func pageMargins() -> some View {
+        #if os(macOS)
+        padding(.horizontal, 34).padding(.top, 12).padding(.bottom, 30)
+        #else
+        padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 40).readingColumn()
+        #endif
+    }
+}
+
 public enum Pasteboard {
     @MainActor public static func copy(_ text: String) {
         #if os(macOS)
@@ -117,15 +172,11 @@ public enum Pasteboard {
     }
 }
 
-/// Dou's face: the line-art portrait on white in a circle, with a dot where his state shows.
+/// Dou's own mark, from each app's `Logo` asset.
 public struct Face: View {
     let size: CGFloat
-    var online: Bool?
 
-    public init(size: CGFloat, online: Bool? = nil) {
-        self.size = size
-        self.online = online
-    }
+    public init(size: CGFloat) { self.size = size }
 
     public var body: some View {
         Image("Logo")
@@ -135,16 +186,7 @@ public struct Face: View {
             .frame(width: size, height: size)
             .background(.white)
             .clipShape(.circle)
-            .overlay(Circle().strokeBorder(.separator, lineWidth: 0.5))
-            .overlay(alignment: .bottomTrailing) {
-                if let online {
-                    Circle()
-                        .fill(online ? AnyShapeStyle(Tokens.ok) : AnyShapeStyle(Tokens.danger))
-                        .strokeBorder(.background, lineWidth: 2)
-                        .frame(width: max(size * 0.3, 11), height: max(size * 0.3, 11))
-                        .offset(x: 1, y: 1)
-                }
-            }
+            .overlay(Circle().strokeBorder(Tokens.line, lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 }

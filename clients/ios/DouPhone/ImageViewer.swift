@@ -16,7 +16,7 @@ struct ImageViewer: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .bottom) {
             Color.black.opacity(1 - min(pull / 400, 0.6)).ignoresSafeArea()
             GeometryReader { proxy in
                 let size = proxy.size
@@ -63,16 +63,18 @@ struct ImageViewer: View {
                 offset = bounded(CGSize(width: offset.width * ratio, height: offset.height * ratio), in: new, scale: zoom)
             }
             .ignoresSafeArea()
-            HStack(spacing: 12) {
+            HStack {
                 ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
                     control(.share)
                 }
                 .accessibilityLabel("分享图片")
+                Spacer()
                 Button { dismiss() } label: { control(.close) }
                     .accessibilityLabel("关掉")
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 6)
             .opacity(pull > 0 ? 0 : 1)
         }
         .statusBarHidden()
@@ -100,10 +102,11 @@ struct ImageViewer: View {
     }
 
     private func control(_ icon: Icon.Kind) -> some View {
-        Icon(icon, size: 18, filled: true)
+        Icon(icon, size: 20)
             .foregroundStyle(.white)
-            .frame(width: 44, height: 44)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .environment(\.colorScheme, .dark)
+            .frame(width: 48, height: 48)
+            .background(.white.opacity(0.14), in: .circle)
+            .background(.black.opacity(0.35), in: .circle)
+            .contentShape(.circle)
     }
 }

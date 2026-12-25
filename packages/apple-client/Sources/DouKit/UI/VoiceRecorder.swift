@@ -65,7 +65,7 @@ final class VoiceRecorder {
     private func start() async {
         guard await requestPermission() else {
             (held, handsFree) = (false, false)
-            error = "请在系统设置里允许 Dou 使用麦克风。"
+            error = "请在系统设置里允许 Dou 使用麦克风"
             return
         }
         // Lifted while the permission prompt or the hop to this task was pending, or pressed again meanwhile.
@@ -114,7 +114,7 @@ final class VoiceRecorder {
             }
         } catch {
             (held, handsFree) = (false, false)
-            self.error = "没能开始录音，请再试一次。"
+            self.error = "没能开始录音，请再试一次"
         }
     }
 
@@ -160,14 +160,14 @@ final class VoiceRecorder {
 }
 
 /// The last moments of speech as rounded bars, newest at the right, older ones fading out at the left (after Meta Muse:
-/// 4 pt bars 8 pt apart, a dot when quiet, in the send button's colour).
+/// a dot when quiet), in bars of 3 every 6 points.
 struct Waveform: View {
-    static let capacity = 48
+    static let capacity = 64
     let levels: [CGFloat]
 
     var body: some View {
         Canvas { context, size in
-            let pitch: CGFloat = 8, bar: CGFloat = 4, top = size.height
+            let pitch: CGFloat = 6, bar: CGFloat = 3, top = size.height
             let shown = levels.suffix(Int(size.width / pitch))
             for (index, level) in shown.reversed().enumerated() {
                 let height = bar + level * (top - bar)
@@ -178,7 +178,7 @@ struct Waveform: View {
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.3)],
                              startPoint: .leading, endPoint: .trailing))
-        .frame(height: 20)
+        .frame(height: 28)
         .accessibilityHidden(true)
     }
 }

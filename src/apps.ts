@@ -24,7 +24,10 @@ export type Routes = {
   schedule(): Promise<unknown>;
   // Max has seen everything Dou said up to `at`, the time an `unread` event gave.
   read(at: number): unknown;
+  // What each of a job's latest runs said, newest first.
+  runs(job: string): Promise<unknown>;
   note(path: string, source?: string): Promise<unknown>;
+  notes(query: string): Promise<unknown>;
   pushRegister?(token: string, env?: string): unknown;
   transcribe?(audio: Buffer): Promise<unknown>;
   topics?: {
@@ -80,6 +83,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const route = `${method} ${pathname}`;
   const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo|retry|answer)$/u.exec(route);
   const job = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(pause|resume|delete|run)$/u.exec(route);
+  const runs = /^GET \/v1\/jobs\/([0-9a-f]{24})\/runs$/u.exec(route);
   const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
   if (route === "GET /v1/snapshot") return routes.snapshot();
   if (route === "GET /v1/history" && routes.history) {
@@ -128,6 +132,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     if (handled.found) return handled.data;
   }
   if (route === "GET /v1/note") return routes.note(searchParams.get("path") ?? "", searchParams.get("source") ?? undefined);
+  if (route === "GET /v1/notes") return routes.notes(searchParams.get("q") ?? "");
   if (route === "GET /v1/image") {
     const name = searchParams.get("name") ?? "";
     if (!imageName.test(name)) throw new NotFound();
@@ -161,6 +166,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     if (typeof text !== "string") throw new Error("send { text }");
     return routes.answer(Number(task[1]), text);
   }
+  if (runs) return routes.runs(runs[1]!);
   if (task) return routes[task[2] as "stop" | "undo" | "retry"](Number(task[1]));
   if (job) return routes.job(job[1]!, job[2] as "pause" | "resume" | "delete" | "run");
   throw new NotFound();

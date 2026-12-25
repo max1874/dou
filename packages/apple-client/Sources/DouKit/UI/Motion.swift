@@ -5,7 +5,7 @@ import AppKit
 import UIKit
 #endif
 
-/// Dou's motion: six kinds, named for what changes. Springs never bounce; Reduce Motion turns movement into a short fade.
+/// Dou's motion: five kinds, named for what changes. Springs never bounce; Reduce Motion turns movement into a short fade.
 public enum Motion: Sendable {
     /// Hover, press, enabled.
     case press
@@ -17,8 +17,6 @@ public enum Motion: Sendable {
     case expand
     /// A pane at the window's edge.
     case panel
-    /// A selection moving to another option.
-    case slide
 
     @MainActor public var animation: Animation {
         switch self {
@@ -27,7 +25,6 @@ public enum Motion: Sendable {
         case .presence: Self.reduced ? .easeOut(duration: 0.12) : .smooth(duration: Tokens.Duration.presence)
         case .expand: Self.reduced ? .easeOut(duration: 0.12) : .smooth(duration: Tokens.Duration.expand)
         case .panel: Self.reduced ? .easeOut(duration: 0.12) : .smooth(duration: Tokens.Duration.panel)
-        case .slide: Self.reduced ? .easeOut(duration: 0.12) : .smooth(duration: Tokens.Duration.slide)
         }
     }
 
@@ -57,14 +54,16 @@ public extension AnyTransition {
     }
 }
 
-/// The highlighter: a soft band behind each line of a quoted note line. The one colour in the conversation.
+/// The highlighter: a soft band behind each line of a quoted note line, and behind each word a search found, which on Max's
+/// own bubble is the blue itself.
 public struct Marker: TextRenderer {
-    public init() {}
+    private let color: Color
+
+    public init(_ color: Color = Tokens.marked) { self.color = color }
 
     public func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
-            let band = line.typographicBounds.rect.insetBy(dx: -3, dy: 1)
-            context.fill(Path(roundedRect: band, cornerRadius: 3), with: .color(Tokens.marked))
+            context.fill(Path(roundedRect: line.typographicBounds.rect.insetBy(dx: -3, dy: 0), cornerRadius: 3), with: .color(color))
             context.draw(line)
         }
     }

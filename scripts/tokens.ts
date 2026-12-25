@@ -1,5 +1,6 @@
-// Writes design/tokens.json as Swift and Kotlin constants, so no platform types a colour, a size or a duration by hand,
-// and design/icons as the drawings Icon draws. Run after changing either: node scripts/tokens.ts
+// Writes design/tokens.json as Swift constants, so neither app types a colour, a size or a duration by hand, and design/icons
+// as the drawings Icon draws. Run after changing either: node scripts/tokens.ts. The paused Android app keeps the look it was
+// paused with, in its own Tokens.kt.
 import { readFileSync, writeFileSync } from "node:fs";
 import { readIcons } from "./icons.ts";
 
@@ -39,24 +40,5 @@ extension Icon {
     static let drawings: [Kind: Drawing] = [
 ${Object.entries(icons).map(([name, d]) => `        .${name}: Drawing(body: "${d.body}", cut: "${d.cut}", line: "${d.line}"),`).join("\n")}
     ]
-}
-`);
-
-writeFileSync(root + "clients/android/app/src/main/java/com/max1874/dou/Tokens.kt", `// ${note}
-package com.max1874.dou
-
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-
-object Tokens {
-    class Pair(val light: Color, val dark: Color)
-
-${lines(tokens.color, (name, c) => `val ${name} = Pair(Color(0xFF${c.light}), Color(0xFF${c.dark}))`)}
-
-${lines(tokens.size, (name, value) => `val ${name} = ${value}.dp`)}
-
-    object Duration {
-${lines(tokens.motion, (name, value) => `    const val ${name} = ${Math.round(value * 1000)}`)}
-    }
 }
 `);

@@ -1,55 +1,128 @@
 import SwiftUI
 
-/// What was found in everything said, newest first under a line per day, standing in for the conversation while the
-/// search field holds words.
-public struct SearchResults: View {
-    @Environment(Conversation.self) private var conversation
-    private let query: String
-    @State private var items: [Item] = []
-    @State private var hasMore = false
-    @State private var loading = true
-    @State private var error: String?
+/// Everything said and every note, searched: the field, then the messages that hold the words, newest first, and the notes
+/// that do.
+public struct SearchPage: View {
+    @Binding private var text: String
+    private let close: () -> Void
+    @FocusState private var focused: Bool
 
-    public init(query: String) { self.query = query }
-
-    private var days: [(day: String, items: [Item])] {
-        Dictionary(grouping: items) { $0.at.beijingDay }
-            .sorted { $0.key > $1.key }
-            .map { (day: $0.key, items: $0.value.sorted { $0.at > $1.at }) }
+    public init(text: Binding<String>, close: @escaping () -> Void) {
+        _text = text
+        self.close = close
     }
 
     public var body: some View {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        SearchResults(query: query)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                HStack(spacing: 12) {
+                    HStack(spacing: 11) {
+                        Icon(.search, size: 17).foregroundStyle(.tertiary)
+                        TextField("搜索", text: $text, prompt: Text(verbatim: ""))
+                            .textFieldStyle(.plain)
+                            .text(.body)
+                            .tint(Tokens.accent)
+                            .focused($focused)
+                            .autocorrectionDisabled()
+                            #if os(macOS)
+                            .onExitCommand(perform: close)
+                            #else
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.search)
+                            #endif
+                        #if os(macOS)
+                        closeButton
+                        #endif
+                    }
+                    .padding(.leading, 17)
+                    .padding(.trailing, 10)
+                    .frame(minHeight: 46)
+                    .background(Tokens.field, in: .capsule)
+                    #if os(iOS)
+                    closeButton
+                    #endif
+                }
+                .frame(maxWidth: Tokens.column)
+                #if os(macOS)
+                .padding(.horizontal, 28)
+                .padding(.top, 4)
+                #else
+                .padding(.leading, 20)
+                .padding(.trailing, 12)
+                .padding(.top, 6)
+                #endif
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+            }
+            .onAppear { focused = true }
+    }
+
+    private var closeButton: some View {
+        Button(action: close) { Icon(.close, size: 17).foregroundStyle(.secondary).frame(width: 32, height: 32) }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("关掉搜索")
+    }
+}
+
+private struct SearchResults: View {
+    @Environment(Conversation.self) private var conversation
+    @Environment(\.conversationActions) private var actions
+    let query: String
+    @State private var items: [Item] = []
+    @State private var notes: [FoundNote] = []
+    @State private var hasMore = false
+    @State private var asked: String?
+    @State private var error: String?
+
+    /// How many messages come before the notes; older ones go on after them, so notes are never pages away.
+    private static let ahead = 6
+
+    var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Tokens.exchangeGap) {
-                ForEach(days, id: \.day) { day in
-                    let heading = day.items[0].at.dayHeading
-                    Text("\(heading.name) \(heading.detail)")
-                        .text(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(day.items) { ItemView(item: $0).placed($0.id) }
-                }
-                if hasMore {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity).task { await load(more: true) }
+                if !query.isEmpty {
+                    messages(items.prefix(Self.ahead))
+                    if !notes.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(notes.enumerated()), id: \.element) { index, note in
+                                Button { actions.open(.note(NoteReference(path: note.path, line: note.line))) } label: {
+                                    Line(first: index == 0) {
+                                        Found(note.path.noteName, mine: false).lineLimit(1)
+                                        Spacer(minLength: 12)
+                                        Text(note.path.noteFolder.replacing("/", with: " / ")).text(.callout).foregroundStyle(.tertiary)
+                                            .lineLimit(1).truncationMode(.head)
+                                    }
+                                }
+                                .buttonStyle(PressStyle())
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 18)
+                    }
+                    messages(items.dropFirst(Self.ahead))
+                    if hasMore { Typing().frame(maxWidth: .infinity).padding(20).task { await load(more: true) } }
+                    if let error {
+                        Trouble(error)
+                    } else if asked == query, items.isEmpty, notes.isEmpty {
+                        Text("没说过「\(query)」").text(.body).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 120)
+                    }
                 }
             }
             .frame(maxWidth: Tokens.column)
+            #if os(macOS)
+            .padding(.horizontal, 28)
+            #else
             .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            #endif
+            .padding(.bottom, 40)
             .frame(maxWidth: .infinity)
         }
-        .keepsPlace()
-        .overlay {
-            if let error {
-                ContentUnavailableView { Label("没能搜索", icon: .search, size: 44) } description: { Text(error) }
-            } else if items.isEmpty {
-                if loading { ProgressView().controlSize(.small) } else { ContentUnavailableView { Label("没有找到「\(query)」", icon: .search, size: 44) } }
-            }
-        }
+        .scrollDismissesKeyboard(.immediately)
+        .environment(\.searched, query.split(whereSeparator: \.isWhitespace).map(String.init))
         // Typing waits a moment before asking, and each new query drops the one before.
         .task(id: query) {
-            loading = true
+            guard !query.isEmpty else { return (items, notes, hasMore, asked) = ([], [], false, nil) }
             try? await Task.sleep(for: .milliseconds(220))
             if !Task.isCancelled { await load(more: false) }
         }
@@ -60,20 +133,51 @@ public struct SearchResults: View {
         }
     }
 
+    private func messages(_ items: ArraySlice<Item>) -> some View {
+        ForEach(items) { item in
+            TimeLine(at: item.at, entrance: item.entrance)
+            FoundItem(item: item)
+        }
+    }
+
     private func load(more: Bool) async {
-        let asked = query
+        let query = query
+        guard !query.isEmpty else { return }
         do {
-            let page = try await conversation.fetchHistory(before: more ? items.map(\.at).min() : nil, query: asked, limit: 30)
-            guard asked == query, !Task.isCancelled else { return }
+            async let history = conversation.fetchHistory(before: more ? items.map(\.at).min() : nil, query: query, limit: 30)
+            // A Dou from before it searched notes has none to show.
+            async let found = more ? notes : (try? conversation.client?.notes(matching: query)) ?? []
+            let (page, matching) = try await (history, found)
+            guard query == self.query, !Task.isCancelled else { return }
             let known = Set(more ? items.map(\.id) : [])
-            items = (more ? items : []) + page.items.filter { !known.contains($0.id) }
+            items = ((more ? items : []) + page.items.filter { !known.contains($0.id) }).sorted { $0.at > $1.at }
+            notes = matching
             hasMore = page.hasMore && !page.items.isEmpty
             error = nil
         } catch {
-            guard asked == query, !Task.isCancelled else { return }
+            guard query == self.query, !Task.isCancelled else { return }
             hasMore = false
             if !more { self.error = error.localizedDescription }
         }
-        loading = false
+        asked = query
     }
+}
+
+/// The side of an exchange that says it, or both when what holds the words is a file or a source.
+private struct FoundItem: View {
+    @Environment(\.searched) private var searched
+    let item: Item
+
+    var body: some View {
+        let asked = holds(item.words), answered = holds(item.text)
+        if item.kind == .task, item.entrance != .schedule, asked != answered {
+            if asked { ItemView(item: item).prompt } else { Answer(item: item) }
+        } else {
+            ItemView(item: item)
+            // A background task's answer stands elsewhere in the conversation; here it belongs to its question.
+            if item.threaded { Answer(item: item) }
+        }
+    }
+
+    private func holds(_ text: String) -> Bool { searched.contains { text.localizedCaseInsensitiveContains($0) } }
 }

@@ -122,6 +122,20 @@ public struct DouClient: Sendable {
 
     public func schedule() async throws -> Schedule { try await call("GET", "/v1/schedule") }
 
+    /// What each of a job's latest runs said, newest first.
+    func runs(of job: String) async throws -> [JobRun] {
+        struct Reply: Decodable { var runs: [JobRun] }
+        let reply: Reply = try await call("GET", "/v1/jobs/\(job)/runs")
+        return reply.runs
+    }
+
+    /// The notes that hold every word of `query`, the likeliest first.
+    func notes(matching query: String) async throws -> [FoundNote] {
+        struct Reply: Decodable { var notes: [FoundNote] }
+        let reply: Reply = try await call("GET", "/v1/notes", query: [URLQueryItem(name: "q", value: query)])
+        return reply.notes
+    }
+
     /// A citation's `source` lets the service find the note it quoted after a rename.
     public func note(_ path: String, source: String? = nil) async throws -> Note {
         var query = [URLQueryItem(name: "path", value: path)]

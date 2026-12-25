@@ -23,12 +23,14 @@ final class Model {
     private let primary = PrimaryMac()
     private var starting = false
     var loginNotice: String? { primary.loginNotice }
-    var canReplaceModelKey: Bool {
+    /// Whether Dou runs on this Mac, or a capture shows it as if he did.
+    var runsDou: Bool {
         #if DEBUG
         if Capture.environment["DOU_CAPTURE_AS"] == "primary" { return true }
         #endif
-        return isPrimary && PrimaryMac.managesModelKey
+        return isPrimary
     }
+    var canReplaceModelKey: Bool { runsDou && (!isPrimary || PrimaryMac.managesModelKey) }
     func replaceModelKey(_ key: String) throws {
         try PrimaryMac.replaceModelKey(key)
         if account == nil { retryPrimary() }
@@ -37,19 +39,12 @@ final class Model {
         isLocalAccount ? Account.localPairing(in: PrimaryMac.stateDirectory) : account?.pairingLink
     }
     private(set) var conversation = Conversation()
-    /// What is open beside the conversation, newest last: the inspector shows the last and goes back through the rest.
+    /// What is open beside the conversation, newest last: the panel shows the last and goes back through the rest.
     private(set) var opened: [Opened] = []
-    var showsInspector = false
+    private(set) var showsPanel = false
     /// The page the rail has chosen.
     enum Page { case talk, schedule, search }
-    var page = Page.talk
-    /// Centered 480pt modal sheet floating over the live workspace (never clears the conversation).
-    enum Modal: Equatable {
-        case profile
-        case connectors(fromProfile: Bool)
-        case gmail(fromProfile: Bool)
-    }
-    var modal: Modal?
+    private(set) var page = Page.talk
     var viewing: ConversationPhoto?
     /// What Max is typing, kept here so leaving the conversation, or pairing again, does not lose it.
     var draft = ""
@@ -58,10 +53,10 @@ final class Model {
     /// Counts inspections, so showing the same note again reloads it: Dou may have just changed it.
     private(set) var inspection = 0
     private(set) var lines: [LocalLine] = []
-    /// What Max is searching everything said for; its results stand in for the conversation.
+    /// What Max is searching everything said and noted for.
     var search = ""
-    /// Set by ⌘F until the toolbar's search field has taken the cursor.
-    var searching = false
+    /// Counts searches begun, each of which puts the cursor in the field.
+    private(set) var searches = 0
     /// User-adjustable conversation body size in points (`⌘+` / `⌘-` / `⌘0`), persisted as `dou.textScale` (`pt / 15`).
     static let fontSizes = [13, 14, 15, 16, 17, 18, 20]
     static let defaultFontSize = 15
@@ -221,17 +216,36 @@ final class Model {
         if let account { conversation.connect(account) }
     }
 
-    /// Opens something beside the conversation. From a closed inspector it starts over; from an open one it goes on top, so
-    /// a job's note comes back to the job.
+    /// Opens something beside the page. From a closed panel it starts over; from an open one it goes on top, so a job's note
+    /// comes back to the job, but one job takes another's place.
     func open(_ item: Opened) {
-        if !showsInspector { opened = [] }
+        if item == .schedule { return show(.schedule) }
+        if !showsPanel { opened = [] }
+        if case .job = item, case .job = opened.last { opened.removeLast() }
         if opened.last != item { opened.append(item) }
         inspection += 1
-        showsInspector = true
+        showsPanel = true
     }
 
-    func toggleSchedule() {
-        page = page == .schedule ? .talk : .schedule
+    /// Another page starts with nothing open beside it.
+    func show(_ next: Page) {
+        if next == .search { searches += 1 }
+        guard page != next else { return }
+        page = next
+        closePanel()
+    }
+
+    func closePanel() { showsPanel = false }
+
+    func toggleDou() {
+        if showsPanel, opened == [.dou] { return closePanel() }
+        opened = [.dou]
+        showsPanel = true
+    }
+
+    func endSearch() {
+        search = ""
+        show(.talk)
     }
 
     func back() {
@@ -275,7 +289,7 @@ final class Model {
         do {
             try await conversation.act(on: job, action)
             if action == .delete, opened.last == .job(job.id) {
-                if opened.count > 1 { back() } else { showsInspector = false }
+                if opened.count > 1 { back() } else { closePanel() }
             }
             return nil
         } catch {

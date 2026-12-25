@@ -1,8 +1,8 @@
 import DouKit
 import SwiftUI
+import UIKit
 
-/// The iPhone's one screen: the conversation. The timetable, a job, a note and search push over it and come back; Dou's
-/// face opens how this iPhone reaches him.
+/// The iPhone's one screen: the conversation. Everything else pushes over it and comes back.
 struct MainView: View {
     @Binding var account: Account?
     @Environment(Conversation.self) private var conversation
@@ -11,7 +11,8 @@ struct MainView: View {
     @State private var attachments: [Attachment] = []
     @State private var lines: [LocalLine] = []
     @State private var viewing: ConversationPhoto?
-    @State private var showsAccount = false
+    @State private var pairing = Pairing()
+    @State private var search = ""
 
     private enum Screen: Hashable {
         case opened(Opened), search
@@ -19,49 +20,47 @@ struct MainView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ConversationList(lines: lines, covered: !path.isEmpty || showsAccount || viewing != nil, dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }) {
-                Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } })
+            ConversationList(lines: lines, covered: !path.isEmpty || viewing != nil || pairing.scanning,
+                             dismiss: { line in withMotion(.presence) { lines.removeAll { $0.id == line.id } } }, pairAgain: pairAgain) {
+                Composer(draft: $draft, attachments: $attachments, send: send, stop: { item in await attempt { try await conversation.stop(item) } }, failed: say)
             }
             .clearOfFold()
-            .background { Tokens.canvas.ignoresSafeArea(.all) }
-            .navigationBarTitleDisplayMode(.inline)
+            .page()
             .toolbar {
-                FaceItem(trouble: trouble) { showsAccount = true }
+                FaceItem(offline: offline) { path.append(.opened(.dou)) }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { path.append(.search) } label: { Icon(.search, size: 20) }.accessibilityLabel("搜索")
-                    Button { path.append(.opened(.schedule)) } label: { Icon(.clock, size: 20) }.accessibilityLabel("定时任务")
+                    Button { path.append(.opened(.schedule)) } label: { Icon(.clock, size: 22) }.accessibilityLabel("定时任务")
+                    Button { path.append(.search) } label: { Icon(.search, size: 22) }.accessibilityLabel("搜索")
                 }
-                .standsAtSide()
+                .bare()
             }
+            .background(SwipesBack())
             .navigationDestination(for: Screen.self) { screen in
                 Group {
                     switch screen {
-                    case .search: Search()
-                    case .opened(.schedule): ScheduleList().navigationTitle("定时任务")
-                    case .opened(.job(let id)):
-                        JobDetail(id)
-                    case .opened(.note(let reference)):
-                        NoteView(reference).navigationTitle(reference.path.noteName)
-                    case .opened(.thread(let id)):
-                        ThreadView(id).navigationTitle("话题")
+                    case .search:
+                        SearchPage(text: $search) {
+                            search = ""
+                            path.removeAll()
+                        }
+                        .toolbar(.hidden, for: .navigationBar)
+                    case .opened(let opened): page(opened)
                     }
                 }
                 .clearOfFold()
+                .page()
+                .barBack()
             }
         }
-        .sheet(isPresented: $showsAccount) {
-            NavigationStack {
-                ConnectView(current: account, forget: {
-                    Account.forget()
-                    account = nil
-                }, connected: { account = $0 })
-            }
-            .presentationDetents([.fraction(0.76), .large])
-            // Opaque: through glass, a failure line in the conversation behind shows as a red smear.
-            .presentationBackground(.background)
-        }
+        .modifier(Scanning(pairing: pairing))
         .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
         .environment(\.conversationActions, actions)
+        .onAppear {
+            pairing.connected = {
+                account = $0
+                path = []
+            }
+        }
         .onChange(of: conversation.connection) {
             // Failures from before the connection came back no longer hold; a message that did not go still did not.
             if conversation.connection == .online, lines.contains(where: { !$0.unsent }) { withMotion(.presence) { lines.removeAll { !$0.unsent } } }
@@ -71,13 +70,40 @@ struct MainView: View {
         #endif
     }
 
-    /// Said beside Dou's face only when he cannot be reached; connecting passes in a moment on every launch.
-    private var trouble: String? {
-        switch conversation.connection {
-        case .offline: "连不上"
-        case .unpaired: "配对失效了"
-        case .connecting, .online: nil
+    @ViewBuilder private func page(_ opened: Opened) -> some View {
+        switch opened {
+        case .schedule: ScheduleList()
+        case .job(let id): JobDetail(id)
+        case .note(let reference): NoteView(reference)
+        case .thread(let id): ThreadView(id)
+        case .gmail: GmailPage()
+        case .address: AddressPage(pairing: pairing, current: account?.relay == nil ? account : nil)
+        case .phone, .pairing:
+            PhonePage(pairing: pairing) {
+                Account.forget()
+                account = nil
+            }
+        case .dou:
+            DouPage { first in
+                Button { path.append(.opened(.phone)) } label: {
+                    Line(first: first) {
+                        LineIcon(.scan)
+                        Text("这台 iPhone")
+                    }
+                }
+                .buttonStyle(PressStyle())
+            }
         }
+    }
+
+    /// Said beside Dou's mark; connecting passes in a moment on every launch, and a lost pairing is said in the conversation.
+    private var offline: Bool {
+        if case .offline = conversation.connection { true } else { false }
+    }
+
+    private func pairAgain() {
+        path = [.opened(.phone)]
+        pairing.scanning = pairing.scans
     }
 
     private var actions: ConversationActions {
@@ -117,14 +143,16 @@ struct MainView: View {
             try await work()
             return true
         } catch {
-            withMotion(.presence) { lines.append(LocalLine(text: error.localizedDescription)) }
+            say(error.localizedDescription)
             return false
         }
     }
 
+    private func say(_ trouble: String) { withMotion(.presence) { lines.append(LocalLine(text: trouble)) } }
+
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `account`, `typed` (the address sheet), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
+    /// anyone tapping: `schedule`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `dou`, `gmail`, `phone`, `typed` (the address page), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
@@ -137,71 +165,101 @@ struct MainView: View {
         } else if show.hasPrefix("thread:"), let id = Int(show.dropFirst(7)) {
             path = [.opened(.thread(id))]
         } else if show.hasPrefix("search") {
+            search = String(show.dropFirst(7))
             path = [.search]
         } else if show == "schedule" {
             path = [.opened(.schedule)]
-        } else if ["account", "typed", "scan"].contains(show) {
-            showsAccount = true
+        } else if let page = ["dou": Opened.dou, "gmail": .gmail, "phone": .phone, "typed": .address][show] {
+            path = [.opened(page)]
+        } else if show == "scan" {
+            pairing.scanning = true
         }
     }
     #endif
 }
 
-/// Everything said, searched: the field is the system's, the results the conversation's own rows.
-private struct Search: View {
-    @State private var text: String = {
-        #if DEBUG
-        if let show = ProcessInfo.processInfo.environment["DOU_SHOW"], show.hasPrefix("search:") { return String(show.dropFirst(7)) }
-        #endif
-        return ""
-    }()
-    @State private var focused = true
-
-    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+/// The mailboxes Dou reads, connected on the Mac he runs on.
+private struct GmailPage: View {
+    @Environment(Conversation.self) private var conversation
 
     var body: some View {
-        Group {
-            // Empty until something is typed: the field above already says what this page is.
-            if query.isEmpty {
-                Color.clear
-            } else {
-                SearchResults(query: query)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle("Gmail").padding(.bottom, 18)
+                Mailboxes { Text("授权过期").text(.callout).foregroundStyle(Tokens.danger).fixedSize() }
             }
+            .pageMargins()
         }
-        .navigationTitle("搜索")
-        .navigationBarTitleDisplayMode(.inline)
-        // At the top, in the bar: at the foot the field floats over the results and their words show through it.
-        .searchable(text: $text, isPresented: $focused, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索说过的话")
+        .task { await conversation.refreshPlugins() }
     }
 }
 
-/// Dou's face, and his trouble with it: in words across the top, as a red dot on the face at the side.
+/// Dou's mark, and that he cannot be reached: in a word across the top, as a red dot on the mark at the side.
 private struct FaceItem: ToolbarContent {
     @Environment(\.barsAtSide) private var atSide
-    let trouble: String?
+    let offline: Bool
     let open: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(action: open) {
-                HStack(spacing: 8) {
-                    Face(size: 30, online: atSide && trouble != nil ? false : nil)
-                    if let trouble, !atSide { Text(trouble).font(.subheadline).foregroundStyle(Tokens.danger) }
+                HStack(spacing: 10) {
+                    Face(size: 40).overlay(alignment: .bottomTrailing) {
+                        if offline, atSide { Circle().fill(Tokens.danger).frame(width: 9, height: 9) }
+                    }
+                    if offline, !atSide { Text("连不上").font(.callout).foregroundStyle(Tokens.danger).fixedSize() }
                 }
             }
-            .accessibilityLabel(trouble.map { "Dou · \($0)" } ?? "Dou")
+            .buttonStyle(.plain)
+            .accessibilityLabel(offline ? "Dou · 连不上" : "Dou")
         }
-        .sharedBackgroundVisibility(.hidden)
-        .standsAtSide()
+        .bare()
     }
 }
 
-/// The standard close button of a sheet.
-struct CloseItem: ToolbarContent {
+extension View {
+    /// A page of the iPhone: Dou's paper and ink to the edges, under a bar that holds only icons.
+    func page() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Tokens.paper, ignoresSafeAreaEdges: .all)
+            .inked()
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Dou's own way back, in place of the system's.
+    func barBack() -> some View { modifier(BarBack()) }
+}
+
+private struct BarBack: ViewModifier {
     @Environment(\.dismiss) private var dismiss
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(role: .close) { dismiss() }
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden()
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Icon(.back, size: 22) }.accessibilityLabel("返回")
+                }
+                .bare()
+            }
+    }
+}
+
+/// Keeps the swipe back, which the system drops with its own back button.
+private struct SwipesBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = self
+            navigationController?.interactiveContentPopGestureRecognizer?.delegate = self
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let navigation = navigationController else { return false }
+            return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
         }
     }
 }

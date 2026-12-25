@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// Where Max talks to Dou: one field floating over the foot of the conversation, growing with what he types, holding what
+/// Where Max talks to Dou: one flat field over the foot of the conversation, growing with what he types, holding what
 /// he pasted, dropped or added with its +. One action slot at the trailing foot: sends when there is a
 /// draft (moving any running task to the background), stops when Dou is working and the field is empty, and talks by voice
 /// on iPhone when idle.
@@ -14,6 +14,8 @@ public struct Composer: View {
     /// False when it could not be sent, so the words and attachments come back.
     let send: (String, [Attachment]) async -> Bool
     let stop: (Item) async -> Void
+    /// Says in the conversation why talking came to nothing.
+    private let failed: (String) -> Void
     @State private var stopping = false
     #if os(iOS)
     @State private var voice = VoiceRecorder()
@@ -24,12 +26,14 @@ public struct Composer: View {
     #endif
 
     public init(draft: Binding<String>, attachments: Binding<[Attachment]>?,
-                send: @escaping (String, [Attachment]) async -> Bool, stop: @escaping (Item) async -> Void) {
+                send: @escaping (String, [Attachment]) async -> Bool, stop: @escaping (Item) async -> Void,
+                failed: @escaping (String) -> Void = { _ in }) {
         _draft = draft
         _attachments = attachments ?? .constant([])
         attaches = attachments != nil
         self.send = send
         self.stop = stop
+        self.failed = failed
     }
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
@@ -41,24 +45,9 @@ public struct Composer: View {
         let replying = attaches ? conversation.replying : nil
         #if os(iOS)
         let talking = voice.recording || voice.transcribing
-        let fieldRadius: CGFloat = 25
-        #else
-        let talking = false
-        let fieldRadius: CGFloat = Tokens.fieldRadius
         #endif
         VStack(alignment: .leading, spacing: 4) {
             if let replying { ReplyingLine(quote: replying.quote) { conversation.replying = nil } }
-            #if os(iOS)
-            if let error = voice.error {
-                HStack(spacing: 6) {
-                    Text(error).text(.footnote).foregroundStyle(Tokens.danger)
-                    Spacer()
-                    Button { voice.error = nil } label: { Icon(.close, size: 11).foregroundStyle(.secondary) }
-                        .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 8)
-            }
-            #endif
             if !attachments.isEmpty {
                 Pending(attachments: $attachments).padding(.top, 4).padding(.horizontal, -8)
             }
@@ -67,14 +56,14 @@ public struct Composer: View {
                 if voice.recording {
                     // As Muse has it: ✕, the clock, the waveform, then ■ to keep the words in the field; the mic has
                     // become ↑ to send them.
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         target(.cancel, icon: .close, label: "取消", tint: Tokens.danger)
-                        Text(voice.clockText).text(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                        Waveform(levels: voice.levels).foregroundStyle(ButtonTone.quietInk)
+                        Text(voice.clockText).text(.callout).monospacedDigit()
+                        Waveform(levels: voice.levels).foregroundStyle(Tokens.accent).padding(.leading, 8)
                         target(.edit, icon: .stop, label: "停止，文字留在输入框")
                     }
                 } else if voice.transcribing {
-                    Typing(dot: 4, relativeTo: .callout).padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
+                    Typing().padding(.leading, 9).frame(maxWidth: .infinity, alignment: .leading)
                 } else if attaches {
                     AttachMenu { attachments += $0 }
                 }
@@ -97,29 +86,21 @@ public struct Composer: View {
             }
             #endif
         }
-        #if os(macOS)
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 7)
-        #else
-        // As Muse and ChatGPT have it: the round buttons stand well inside the bar's rounded ends.
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 11)
         .padding(.vertical, 8)
-        #endif
-        .glassEffect(.regular, in: .rect(cornerRadius: fieldRadius, style: .continuous))
-        #if os(macOS)
-        .overlay(
-            RoundedRectangle(cornerRadius: fieldRadius, style: .continuous)
-                .strokeBorder(.primary.opacity(0.075), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
-        .frame(maxWidth: 740)
-        .padding(.horizontal, 28)
-        .padding(.bottom, 14)
-        #else
+        .background(Tokens.field, in: .rect(cornerRadius: buttonSide / 2 + 8, style: .continuous))
         .frame(maxWidth: Tokens.column)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
+        #if os(macOS)
+        .padding(.horizontal, 28)
+        .padding(.bottom, 26)
+        #else
+        .padding(.horizontal, 20)
+        .padding(.bottom, 4)
+        .onChange(of: voice.error) {
+            guard let error = voice.error else { return }
+            failed(error)
+            voice.error = nil
+        }
         #endif
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
@@ -143,7 +124,7 @@ public struct Composer: View {
 
     @ViewBuilder private func sendOrStop(_ current: Item?) -> some View {
         if let current, !canSend {
-            RoundButton(icon: .stop, label: "停止", prominent: true) {
+            RoundButton(icon: .stop, label: "停止") {
                 stopping = true
                 Task {
                     await stop(current)
@@ -154,7 +135,7 @@ public struct Composer: View {
             .keyboardShortcut(".", modifiers: .command)
             .help("停止 Dou 正在做的事（⌘.）")
         } else {
-            RoundButton(icon: .send, label: "发送", prominent: canSend, action: submit).disabled(!canSend)
+            RoundButton(icon: .send, label: "发送", action: submit).disabled(!canSend)
         }
     }
 
@@ -178,9 +159,9 @@ public struct Composer: View {
             .overlay {
                 Group {
                     if voice.recording {
-                        RoundFace(icon: .send, prominent: voice.mode == .send)
+                        RoundFace(icon: .send, chosen: voice.mode == .send)
                     } else {
-                        RoundFace(icon: .mic, prominent: false)
+                        RoundFace(icon: .mic)
                     }
                 }
                 .allowsHitTesting(false)
@@ -204,7 +185,7 @@ public struct Composer: View {
     }
 
     private func target(_ mode: VoiceRecorder.Mode, icon: Icon.Kind, label: String, tint: Color? = nil) -> some View {
-        RoundButton(icon: icon, label: label, prominent: voice.mode == mode, tint: tint) { end(mode) }
+        RoundButton(icon: icon, label: label, chosen: voice.mode == mode, tint: tint) { end(mode) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { targets[mode] = $0 }
     }
 
@@ -229,7 +210,7 @@ public struct Composer: View {
             do {
                 let text = try await conversation.transcribe(audio: captured.data).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else {
-                    voice.error = "没听清刚才说了什么。"
+                    voice.error = "没听清刚才说了什么"
                     return
                 }
                 if captured.mode == .edit {
@@ -313,55 +294,42 @@ private struct FieldRow: Layout {
     }
 }
 
-/// The round buttons' side, the + included, so the field's two ends match.
+/// The buttons' side, the + included, so the field's two ends match, and their icons'.
 #if os(macOS)
-private let buttonSide: CGFloat = 30
-#else
 private let buttonSide: CGFloat = 32
+private let iconSize: CGFloat = 18
+#else
+private let buttonSide: CGFloat = 36
+private let iconSize: CGFloat = 21
 #endif
-
-/// Concrete colors for composer buttons: semantic `.primary`/`.background` inside `.glassEffect` get muted by
-/// Liquid Glass vibrancy in dark mode, making prominent Send/Stop buttons look disabled.
-private enum ButtonTone {
-    static let prominentFill = Color(light: 0x111111, dark: 0xFFFFFF)
-    static let prominentInk = Color(light: 0xFFFFFF, dark: 0x111111)
-    static let quietFill = Color(light: 0x000000, dark: 0xFFFFFF).opacity(0.09)
-    static let ink = Color(light: 0x111111, dark: 0xFFFFFF)
-    static let quietInk = ink.opacity(0.55)
-}
 
 private struct RoundButton: View {
     let icon: Icon.Kind
     let label: String
-    let prominent: Bool
+    var chosen = false
     var tint: Color?
     let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        Button(action: action) {
-            RoundFace(icon: icon, prominent: prominent, tint: tint)
-                .opacity(enabled || !prominent ? 1 : 0.45)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        Button(action: action) { RoundFace(icon: icon, chosen: chosen, tint: tint).contentShape(.circle) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 }
 
-/// A round button's look: filled when it is what Max is about to do (with `tint` in place of ink, as ✕ has red), quiet
-/// otherwise; a quiet button's ink is dimmed only when it cannot be pressed, so ✕ and ■ never look disabled.
+/// A button's look: the bare icon, faint when it cannot be pressed; in a filled circle while recording, on what lifting the
+/// finger will do (with `tint` for ✕, which is red).
 private struct RoundFace: View {
     let icon: Icon.Kind
-    let prominent: Bool
+    var chosen = false
     var tint: Color?
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        Icon(icon, size: icon == .stop ? 20 : 15, filled: true)
-            .foregroundStyle(prominent ? (tint == nil ? ButtonTone.prominentInk : .white) : enabled ? ButtonTone.ink : ButtonTone.quietInk)
+        Icon(icon, size: chosen ? iconSize - 3 : iconSize)
+            .foregroundStyle(chosen ? (tint == nil ? Tokens.onMine : .white) : enabled ? Tokens.ink : Tokens.faint)
             .frame(width: buttonSide, height: buttonSide)
-            .background(prominent ? tint ?? ButtonTone.prominentFill : ButtonTone.quietFill, in: .circle)
+            .background { if chosen { Circle().fill(tint ?? Tokens.mine) } }
     }
 }
 
@@ -385,8 +353,8 @@ private struct AttachMenu: View {
             Button("文件…") { opening = .files }
             #endif
         } label: {
-            Icon(.plus, size: 17)
-                .foregroundStyle(ButtonTone.ink)
+            Icon(.plus, size: iconSize)
+                .foregroundStyle(Tokens.ink)
                 .frame(width: buttonSide, height: buttonSide)
                 .contentShape(.circle)
         }
@@ -432,7 +400,6 @@ private struct ReplyingLine: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Capsule().fill(.separator).frame(width: 3, height: 13)
             Text(quote.line).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // As wide as the send button below it, so the two share a centre.
             Button(action: cancel) { Icon(.close, size: 13).frame(width: buttonSide).contentShape(.rect) }
@@ -497,8 +464,8 @@ private struct PendingTile: View {
                 .padding(.leading, 12)
                 .padding(.trailing, 28)
                 .frame(maxWidth: 220, minHeight: Self.side, maxHeight: Self.side, alignment: .leading)
-                // A fill over the field, not the bubble colour, which in dark is the field's own.
-                .background(.fill.tertiary)
+                // A shade over the field.
+                .background(Tokens.ink.opacity(0.06))
             }
         }
         .clipShape(.rect(cornerRadius: 12))
@@ -554,6 +521,8 @@ struct MessageField: NSViewRepresentable {
         textView.isRichText = false
         textView.allowsUndo = true
         textView.drawsBackground = false
+        textView.textColor = NSColor(Tokens.ink)
+        textView.insertionPointColor = NSColor(Tokens.accent)
         textView.setAccessibilityLabel("消息")
         scrollView.documentView = textView
         return scrollView
@@ -666,6 +635,8 @@ struct MessageField: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
+        view.textColor = UIColor(Tokens.ink)
+        view.tintColor = UIColor(Tokens.accent)
         // Built-in vertical inset widens the UITextView hit area cleanly for both tap-to-focus and hold-to-talk,
         // and keeps bottom-line descenders clear when scrolled to the end.
         view.textContainerInset = UIEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)

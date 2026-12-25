@@ -1,4 +1,4 @@
-// Generated from design/tokens.json by scripts/tokens.ts. Do not edit.
+// The look this app was paused with (2026-12-10); design/tokens.json has moved on.
 package com.max1874.dou
 
 import androidx.compose.ui.graphics.Color

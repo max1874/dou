@@ -761,7 +761,23 @@ export async function serve(location: Location) {
         if (left.length < store.value.unread.length) setUnread(left);
         return { ok: true };
       },
+      // A run is found among what was said by what it was sent under: a message by its key, a task by its words and time.
+      runs: async key => {
+        const job = (await workspace.schedule()).jobs.find(job => job.key === key);
+        if (!job) return { runs: [] };
+        const runs = store.value.schedule[key]?.runs ?? [];
+        const archived = [...new Set(runs.map(({ at }) => dayOf(at)))].flatMap(day => memory.entries(day));
+        return { runs: runs.map(({ at, due, test, result }) => {
+          const notice = "o-" + digest(job.action === "看" ? job.key + at : job.key + due + (test ? "test" : ""));
+          const said = job.action === "做"
+            ? [...agent.list().filter(task => !isHiddenFromApps(task)).map(item), ...archived.map(archivedItem)]
+              .find(cur => cur.prompt === scheduledPrompt(job, due, at, test) && Math.abs(cur.at - at) < 60_000)
+            : [...store.value.notices.map(noticeItem), ...archived.map(archivedItem)].find(cur => cur.id === notice);
+          return { at, due, test, result, said: said?.text ?? "" };
+        }).reverse() };
+      },
       note: (path, source) => workspace.note(path, source),
+      notes: async query => ({ notes: await workspace.search(query) }),
       topics: {
         list: () => agent.topics(),
         create: input => {

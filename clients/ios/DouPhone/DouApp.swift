@@ -15,18 +15,15 @@ struct DouApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                Tokens.canvas.ignoresSafeArea(.all)
+                Tokens.paper.ignoresSafeArea(.all)
                 if account != nil {
                     MainView(account: $account)
                 } else {
-                    NavigationStack {
-                        ConnectView { account = $0 }
-                    }
+                    FirstRun { account = $0 }
                 }
             }
             .environment(conversation)
-            // Dou has no accent colour: what can be pressed is ink.
-            .tint(.primary)
+            .inked()
             .onChange(of: account, initial: true) { _, account in
                 if let account {
                     conversation.connect(account)
