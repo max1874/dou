@@ -141,15 +141,7 @@ final class Model {
     private func selectPrimary() {
         guard !isPrimary else { return }
         role = .primary
-        observePrimaryConnection()
-    }
-
-    // The menu-bar app still serves paired devices when its last window is closed.
-    private func observePrimaryConnection() {
-        let connection = withObservationTracking { conversation.connection } onChange: { [weak self] in
-            Task { @MainActor in self?.observePrimaryConnection() }
-        }
-        if account != nil, case .offline = connection { retryPrimary() }
+        primary.failed = { [weak self] in self?.primaryFailed($0) }
     }
 
     func recoverNotes(_ folder: URL, authorName: String, authorEmail: String) async -> String? {
