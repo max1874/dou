@@ -40,6 +40,9 @@ struct DouMacApp: App {
                 delegate.model = model
                 Updater.shared.start(with: model)
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.conversation.hold(true)
+            }
         }
         .defaultSize(width: 1180, height: 800)
         // On the scene, so the number stays right with the window closed.

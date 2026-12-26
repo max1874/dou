@@ -48,7 +48,7 @@ struct MainView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                     case .opened(let opened): page(opened)
-                    case .dou: DouPage(openMail: { path.append(.gmail) }, openDevices: { path.append(conversation.connection == .unpaired ? .phone : .devices) })
+                    case .dou: DouPage(openMail: { path.append(.gmail) }, openDevices: { path.append(conversation.devices.isEmpty && conversation.connection != .connecting ? .phone : .devices) })
                     case .gmail: GmailPage()
                     case .devices:
                         DevicesView(disconnect: forget)

@@ -172,11 +172,22 @@ public struct DouClient: Sendable {
     }
 
     /// Says what this device is. The first time Dou answers with a token for it alone, which the account returned holds.
-    func introduce(_ device: ThisDevice) async throws -> Account {
-        struct Reply: Decodable { var id: String; var token: String? }
-        let reply: Reply = try await call("POST", "/v1/devices", body: device)
-        guard let token = reply.token else { return account }
-        return Account(address: account.address, token: token, relay: account.relay, device: reply.id)
+    func introduce(_ device: ThisDevice) async throws {
+        struct Reply: Decodable { var id: String }
+        let _: Reply = try await call("POST", "/v1/devices", body: device)
+    }
+
+    /// The account this device goes on with; nil from a Dou of before devices had tokens of their own.
+    func enroll(_ device: ThisDevice) async throws -> Account? {
+        struct Reply: Decodable { var id: String }
+        var device = device
+        device.token = ThisDevice.ownToken
+        do {
+            let reply: Reply = try await call("POST", "/v1/devices", body: device)
+            return Account(address: account.address, token: ThisDevice.ownToken, relay: account.relay, device: reply.id)
+        } catch let error as DouError where error.status == 404 {
+            return nil
+        }
     }
 
     /// Whether Max has this device in hand.
@@ -359,7 +370,8 @@ extension DouError {
         self.init(
             message: status == 401 ? "这台设备的配对失效了，要用新的链接重新配对。"
                 : status >= 500 ? "Dou 那边出错了，过会儿再试。" : reason ?? "Dou 没能做到这件事。",
-            unpaired: status == 401
+            unpaired: status == 401,
+            status: status
         )
     }
 }

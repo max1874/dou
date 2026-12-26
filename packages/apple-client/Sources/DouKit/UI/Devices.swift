@@ -271,7 +271,8 @@ public struct PairingCode: View {
                 ProgressView().frame(width: side, height: side)
             }
         }
-        .task {
+        // Removing a device changes the link.
+        .task(id: conversation.devices.map(\.id)) {
             do {
                 link = try await conversation.pairingLink()
                 if link == nil { failure = "Dou 还没打开远程连接" }

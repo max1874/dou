@@ -64,11 +64,13 @@ extension Account {
 
     public func save() throws {
         let data = try JSONEncoder().encode(self)
-        SecItemDelete(Self.query as CFDictionary)
-        var item = Self.query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let kept: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        // In place, so the one before is never lost to a failure.
+        var status = SecItemUpdate(Self.query as CFDictionary, kept as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(Self.query.merging(kept) { $1 } as CFDictionary, nil) }
         guard status == errSecSuccess else { throw DouError(message: "钥匙串没存上（\(status)）。") }
     }
 

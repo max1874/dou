@@ -11,6 +11,8 @@ struct DouApp: App {
     @State private var account = Account.initial
     /// A pairing link opened from outside, once it has been tried: a working one waiting for a yes, or why it failed.
     @State private var opened: OpenedLink?
+    /// The moment asked of iOS on leaving the screen.
+    @State private var leaving = UIBackgroundTaskIdentifier.invalid
 
     var body: some Scene {
         WindowGroup {
@@ -26,8 +28,7 @@ struct DouApp: App {
             .inked()
             .onChange(of: account, initial: true) { _, account in
                 conversation.enrolled = {
-                    // Should it not be kept, the next start asks for another with the link's.
-                    try? $0.save()
+                    try $0.save()
                     self.account = $0
                 }
                 if let account {
@@ -50,7 +51,7 @@ struct DouApp: App {
             .onChange(of: conversation.connection) {
                 guard conversation.connection == .online else { return }
                 showUnread()
-                if scenePhase == .active { conversation.hold(true) }
+                conversation.hold(scenePhase == .active)
             }
             // A pairing link from the system camera, or any app, is the whole account.
             .onOpenURL { url in Task { await open(url) } }
@@ -70,8 +71,8 @@ struct DouApp: App {
 
     /// iOS stops the app soon after it leaves the screen, so it asks for the moment it takes to say so.
     private func putAway() {
-        let asked = UIApplication.shared.beginBackgroundTask()
-        let telling = conversation.hold(false)
+        leaving = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(leaving) }
+        let (telling, asked) = (conversation.hold(false), leaving)
         Task {
             await telling.value
             UIApplication.shared.endBackgroundTask(asked)
@@ -84,8 +85,8 @@ struct DouApp: App {
             opened = .failed("这不是 Dou 的配对链接。")
             return
         }
-        // Dou's own link again, on a device he knows.
-        if let account, account.relay?.id == paired.relay?.id, conversation.connection != .unpaired { return }
+        // Dou's own link again, on a device that reaches him.
+        if let account, account.relay?.id == paired.relay?.id, [.online, .connecting].contains(conversation.connection) { return }
         let before = account
         do {
             try await DouClient.verify(paired)

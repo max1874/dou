@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { Devices } from "./devices.ts";
+import { Devices, writeWhole } from "./devices.ts";
 import { errorMessage } from "./harness.ts";
 import { openRelay } from "./relay.ts";
 import { StateError } from "./state.ts";
@@ -61,6 +61,7 @@ const maxBody = 12 << 20;
 
 class NotFound extends Error {}
 class PrimaryMacOnly extends Error {}
+class Removed extends Error {}
 
 // Buffer.from skips characters that are not base64, so a damaged image would pass as a shorter one.
 const base64 = /^[A-Za-z0-9+/]*={0,2}$/u;
@@ -110,8 +111,10 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   }
   if (route === "GET /v1/devices/link") return { link: link() };
   if (removed) {
-    if (!devices.remove(removed[1]!)) throw new NotFound();
+    if (!devices.removable(removed[1]!)) throw new NotFound();
+    // Its pushes first: should the rest fail, the removal can be asked for again.
     routes.pushForget?.(removed[1]!);
+    devices.remove(removed[1]!);
     return { ok: true };
   }
   if (route === "GET /v1/history" && routes.history) {
@@ -234,6 +237,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   };
   const failed = (error: unknown) => {
     if (error instanceof StateError) fatal(error);
+    if (error instanceof Removed) return { status: 401, body: { error: "unauthorized" } };
     if (error instanceof PrimaryMacOnly) return { status: 403, body: { error: error.message } };
     if (error instanceof NotFound || (error as NodeJS.ErrnoException)?.code === "ENOENT") {
       return { status: 404, body: { error: "找不到了，可能已经改名或删掉" } };
@@ -249,7 +253,8 @@ export async function openApps(address: string, relay: string | undefined, lan: 
     const header = request.headers.authorization;
     const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, "");
     const local = peer === "::1" || peer?.startsWith("127.") === true;
-    const device = devices.identify(header?.startsWith("Bearer ") ? header.slice(7) : undefined, local);
+    const who = () => devices.identify(header?.startsWith("Bearer ") ? header.slice(7) : undefined, local);
+    const device = who();
     if (device === undefined) return reply(response, 401, { error: "unauthorized" });
     if (request.method === "GET" && request.url?.split("?")[0] === "/v1/events") {
       response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
@@ -261,8 +266,14 @@ export async function openApps(address: string, relay: string | undefined, lan: 
       response.on("close", listen(listener, { device, relayed: false, end: () => response.destroy() }));
       return;
     }
+    // It may have been removed while its words were on their way.
+    const sent = async () => {
+      const sent = await body(request);
+      if (who() !== device) throw new Removed();
+      return sent;
+    };
     try {
-      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request), { device, local, devices, link }));
+      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", sent, { device, local, devices, link }));
     } catch (error) {
       if (response.headersSent) return response.destroy();
       const { status, body } = failed(error);
@@ -285,7 +296,7 @@ export async function openApps(address: string, relay: string | undefined, lan: 
       return device === undefined ? undefined : listen(listener, { device, relayed: true, end });
     },
   }) : undefined;
-  await writeFile(file, JSON.stringify({ address: `http://${local}:${port}`, token }), { mode: 0o600 });
+  writeWhole(file, JSON.stringify({ address: `http://${local}:${port}`, token }));
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {

@@ -29,7 +29,7 @@ export class Devices {
   readonly #file: string;
   readonly #homeToken: string;
   readonly #changed: () => void;
-  readonly #saved: Saved;
+  #saved: Saved;
   readonly #streams = new Set<Stream>();
   // Phones put away. iOS stops an app without closing its connection, so an open stream does not say one is there.
   readonly #resting = new Set<string>();
@@ -43,7 +43,7 @@ export class Devices {
       closed: false,
       devices: [{ id: home, install: "", token: "", name: "Mac", kind: "desktop", version: "", seenAt: 0, usedAt: 0 }],
     };
-    this.#save();
+    this.#keep(this.#saved);
   }
 
   get pair() { return this.#saved.pair; }
@@ -56,62 +56,55 @@ export class Devices {
     return this.#saved.devices.find(device => device.token === given)?.id;
   }
 
-  // A device says what it is. One that has no token of its own yet is given it here, once.
-  introduce(caller: string, about: Record<string, unknown>): { id: string; token?: string } {
-    const { install, name, kind, version } = about;
+  // A device says what it is. One that has no token of its own yet brings the one it will use, so that asking again after a
+  // lost answer, or twice at once, comes to the same.
+  introduce(caller: string, about: Record<string, unknown>): { id: string } {
+    const { install, name, kind, version, token } = about;
     if (!text(install, 64) || !text(name, 64) || !text(version, 32) || !kinds.includes(kind as About["kind"])) {
       throw new Error("send { install, name, kind: 'laptop' | 'desktop' | 'phone', version, home? }");
     }
     const told = { install, name, kind: kind as About["kind"], version };
     const known = this.#find(caller === home && about.home !== true ? "" : caller);
     if (known) {
-      Object.assign(known, told);
-      this.#commit();
+      this.#commit({ devices: this.#saved.devices.map(device => device === known ? { ...device, ...told } : device) });
       return { id: known.id };
     }
-    const token = randomBytes(24).toString("hex");
+    if (typeof token !== "string" || !/^[0-9a-f]{48}$/u.test(token)) throw new Error("a new device sends its token, 24 random bytes in hex");
     const before = this.#saved.devices.find(device => device.id !== home && device.install === install);
     const device = { id: before?.id ?? randomUUID(), ...told, token: hash(token), seenAt: Date.now(), usedAt: before?.usedAt ?? 0 };
-    this.#saved.devices = [...this.#saved.devices.filter(other => other !== before), device];
-    this.#commit();
-    return { id: device.id, token };
+    this.#commit({ devices: [...this.#saved.devices.filter(other => other !== before), device] });
+    return { id: device.id };
   }
+
+  removable(id: string) { return id !== home && this.#find(id) !== undefined; }
 
   // Forgets a device for good: its token, the link it may have been paired with, and what it has open.
   remove(id: string) {
-    if (id === home || !this.#find(id)) return false;
-    this.#saved.devices = this.#saved.devices.filter(device => device.id !== id);
-    this.#saved.pair = randomBytes(24).toString("hex");
-    this.#saved.closed = true;
-    this.#commit();
+    this.#commit({ pair: randomBytes(24).toString("hex"), closed: true, devices: this.#saved.devices.filter(device => device.id !== id) });
     // After the answer, which a device that removes itself waits for on the same connection. A caller without a token of
     // its own came by what no longer opens anything.
     setImmediate(() => { for (const stream of [...this.#streams]) if (stream.device === id || !stream.device) stream.end(); });
-    return true;
   }
 
   join(stream: Stream) {
     this.#streams.add(stream);
     this.#resting.delete(stream.device);
     this.#seen(stream.device);
-    return () => { if (this.#streams.delete(stream)) this.#seen(stream.device); };
+    return () => { if (this.#streams.delete(stream)) this.#seen(stream.device, !this.#resting.has(stream.device)); };
   }
 
   // Max has this device in hand, or has just put it away.
   hold(id: string, held: boolean) {
-    const device = this.#find(id);
-    if (!device) return;
-    device.seenAt = Date.now();
-    if (held) device.usedAt = device.seenAt;
     this.#resting[held ? "delete" : "add"](id);
-    this.#commit();
+    this.#seen(id, true, held);
   }
 
   list() {
     const devices = this.#saved.devices.map(({ id, name, kind, version, seenAt, usedAt }) => {
+      // The latest says where it is: one left behind on the home network takes minutes to be noticed.
       const streams = [...this.#streams].filter(stream => stream.device === id);
       const connected = id === home || (streams.length > 0 && !this.#resting.has(id));
-      return { id, name, kind, version, seenAt, usedAt, connected, relayed: connected && streams.length > 0 && streams.every(stream => stream.relayed) };
+      return { id, name, kind, version, seenAt, usedAt, connected, relayed: connected && streams.at(-1)?.relayed === true };
     });
     const last = Math.max(...devices.filter(device => device.connected).map(device => device.usedAt));
     return devices.map(({ usedAt, ...device }) => ({ ...device, inUse: device.connected && usedAt > 0 && usedAt === last }));
@@ -119,21 +112,34 @@ export class Devices {
 
   #find(id: string) { return this.#saved.devices.find(device => device.id === id); }
 
-  #seen(id: string) {
+  // When a device was last there is worth no failure of what it came for.
+  #seen(id: string, there = true, used = false) {
     const device = this.#find(id);
     if (!device) return;
-    if (!this.#resting.has(id)) device.seenAt = Date.now();
-    this.#commit();
-  }
-
-  #commit() {
-    this.#save();
+    if (there) device.seenAt = Date.now();
+    if (used) device.usedAt = device.seenAt;
+    try {
+      this.#keep(this.#saved);
+    } catch (error) {
+      console.error("Dou could not write devices.json:", (error as Error).message);
+    }
     this.#changed();
   }
 
-  #save() {
-    const next = `${this.#file}.tmp`;
-    writeFileSync(next, JSON.stringify(this.#saved, null, 2) + "\n", { mode: 0o600 });
-    renameSync(next, this.#file);
+  #commit(change: Partial<Saved>) {
+    this.#keep({ ...this.#saved, ...change });
+    this.#changed();
   }
+
+  // On disk first: what a restart would undo never counts.
+  #keep(saved: Saved) {
+    writeWhole(this.#file, JSON.stringify(saved, null, 2) + "\n");
+    this.#saved = saved;
+  }
+}
+
+// Private, and never half written.
+export function writeWhole(file: string, text: string) {
+  writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
 }

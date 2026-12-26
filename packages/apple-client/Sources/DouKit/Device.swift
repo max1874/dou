@@ -34,6 +34,11 @@ struct ThisDevice: Encodable, Sendable {
     var version: String
     /// Whether Dou runs here.
     var home: Bool
+    /// Sent once, by a device that has none Dou knows.
+    var token: String?
+
+    /// Made here rather than by Dou, so asking again after a lost answer changes nothing.
+    static let ownToken = SymmetricKey(size: .init(bitCount: 192)).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
 
     @MainActor init?(home: Bool) {
         self.home = home

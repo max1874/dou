@@ -223,8 +223,7 @@ final class Model {
     private func use(_ account: Account?) {
         self.account = account
         conversation.enrolled = { [weak self] own in
-            // Should it not be kept, the next start asks for another with the link's.
-            try? own.saveRemote()
+            try own.saveRemote()
             self?.account = own
         }
         if let account { conversation.connect(account) }

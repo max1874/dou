@@ -539,5 +539,6 @@ public struct DouError: LocalizedError, Sendable {
     public let message: String
     /// Dou no longer knows this device: trying again cannot help, only pairing again can.
     public var unpaired = false
+    var status: Int?
     public var errorDescription: String? { message }
 }

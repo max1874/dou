@@ -114,8 +114,9 @@ export class Push {
     return { ok: true, configured: this.configured };
   }
 
+  // With it goes one that never said whose it is: the token it came with opens nothing any more either (devices.ts).
   forget(device: string) {
-    this.#devices = this.#devices.filter(entry => entry.device !== device);
+    this.#devices = this.#devices.filter(entry => entry.device && entry.device !== device);
     this.#save();
   }
 

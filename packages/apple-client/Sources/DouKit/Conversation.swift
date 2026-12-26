@@ -60,7 +60,7 @@ public final class Conversation {
     /// Which of them this one is.
     public var device: String? { account?.device }
     /// Keeps the account Dou has just given this device a token of its own in.
-    @ObservationIgnored public var enrolled: (Account) -> Void = { _ in }
+    @ObservationIgnored public var enrolled: (Account) throws -> Void = { _ in }
     private var loop: Task<Void, Never>?
     private var imageCache: [String: Data] = [:]
     private var imageTasks: [String: Task<Data?, Never>] = [:]
@@ -89,19 +89,20 @@ public final class Conversation {
         if items.isEmpty, let last = Shown.load(shown) { show(last) }
         loop = Task { [weak self] in
             var account = account
-            let device = ThisDevice(home: account.device == Device.home)
             var wait = Duration.seconds(1)
             while !Task.isCancelled {
+                let device = ThisDevice(home: account.device == Device.home)
                 do {
                     // Each attempt chooses the way in again: home when it answers, the relay otherwise.
                     let (client, events) = try await DouClient.connect(account)
-                    // A Dou from before devices had tokens of their own goes on with the one they share.
-                    if account.device == nil, let device, let own = try? await client.introduce(device), own != account {
+                    if account.device == nil, let device, let own = try await client.enroll(device) {
                         guard let self, !Task.isCancelled else { return }
-                        account = own
-                        self.account = own
-                        self.enrolled(own)
-                        continue
+                        // One that could not be kept is asked for again the next time; until then the old one serves.
+                        if (try? self.enrolled(own)) != nil {
+                            account = own
+                            self.account = own
+                            continue
+                        }
                     }
                     // Asked together: through the relay each request is a round trip of half a second or more.
                     async let snapshotReply = client.snapshot()
