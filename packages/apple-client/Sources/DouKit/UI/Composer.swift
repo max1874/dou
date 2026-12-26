@@ -825,7 +825,8 @@ extension NSItemProvider {
     /// with its URL beside its contents; a URL alone is a link, pasted as words.
     var attachmentType: UTType? {
         let types = registeredTypeIdentifiers.compactMap { UTType($0) }
-        if let image = types.first(where: { $0.conforms(to: .image) }) { return image }
+        // A GIF before the still picture some apps put beside it.
+        if let image = types.first(where: { $0 == .gif }) ?? types.first(where: { $0.conforms(to: .image) }) { return image }
         if types.contains(where: { $0.conforms(to: .text) }) { return nil }
         return types.first { $0.conforms(to: .data) && !$0.conforms(to: .url) }
     }

@@ -44,9 +44,15 @@ extension ConversationPhoto: Transferable {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether something is open over the conversation, so nothing in it need move.
+    @Entry var covered = false
+}
+
 /// A picture filling the frame it is given; a GIF plays while it is on screen, unless the system is set not to play them.
 public struct PhotoImage: View {
     @Environment(\.accessibilityPlayAnimatedImages) private var plays
+    @Environment(\.covered) private var covered
     private let photo: ConversationPhoto
     private let still: PlatformImage
     @State private var frame: CGImage?
@@ -68,9 +74,10 @@ public struct PhotoImage: View {
                 visible = NSApp.occlusionState.contains(.visible)
             }
             #endif
-            .task(id: plays && visible) {
-                frame = nil
-                guard photo.moves, plays, visible else { return }
+            .task(id: plays && visible && !covered) {
+                // Stopped, it stays at the frame it had; where GIFs are not to play, at the first.
+                if !plays { frame = nil }
+                guard photo.moves, plays, visible, !covered else { return }
                 for await next in Self.frames(of: photo.data) {
                     frame = next
                 }

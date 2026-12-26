@@ -168,14 +168,15 @@ export class Images {
   async save(bytes: Buffer) {
     if (!accepted.some(matches => matches(bytes))) throw new Error("只看得懂 JPEG、PNG、GIF、WebP 和 HEIC 图片");
     if (bytes.length > maxBytes) throw new Error("图片太大了，换一张 30 MB 以内的");
-    const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.jpg`;
-    const file = join(this.#dir, name), original = gifOf(file);
     const gif = bytes.subarray(0, 4).toString("latin1") === "GIF8" && bytes.length <= maxMoving;
-    // Saved again: touched, so a prune running now leaves it. A GIF kept without its frames is redrawn with them.
+    // A GIF is named apart from the still one it was kept as before 2026-12-26, which the apps may hold under that name.
+    const name = `${createHash("sha256").update(bytes).update(gif ? "moving" : "").digest("hex").slice(0, 32)}.jpg`;
+    const file = join(this.#dir, name), original = gifOf(file);
+    // Saved again: touched, so a prune running now leaves it.
     const now = new Date();
     try {
-      if (gif) utimesSync(original, now, now);
       utimesSync(file, now, now);
+      if (existsSync(original)) utimesSync(original, now, now);
       return name;
     } catch { /* New upload. */ }
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });

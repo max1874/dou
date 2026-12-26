@@ -164,6 +164,10 @@ public struct DouClient: Sendable {
         struct File: Encodable { var name: String; var data: Data }
         struct Message: Encodable, Sendable { var text: String; var images: [Data]; var files: [File]; var topic: String?; var quote: Replying? }
         struct Sent: Decodable { var task: Int?; var reply: String? }
+        // Over the relay a larger one would cost the connection instead of an answer.
+        guard attachments.reduce(0, { $0 + $1.data.count }) <= Attachment.most else {
+            throw DouError(message: "这条消息太大了，图片、文件或文字少一些再发")
+        }
         let body = Message(text: text, images: attachments.filter(\.isImage).map(\.data),
                            files: attachments.filter { !$0.isImage }.map { File(name: $0.name, data: $0.data) },
                            topic: topic?.isEmpty == false ? topic : nil, quote: quote)

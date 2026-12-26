@@ -15,7 +15,7 @@ public struct Attachment: Identifiable, Sendable {
     /// pasted TIFF or a 48-megapixel photo arrives as one it accepts and fits a relay frame. A GIF goes as it is, so it still
     /// moves, unless it alone would fill the frame.
     public init(name: String, data: Data) {
-        if data.count <= Self.largestGIF, CGImageSourceCreateWithData(data as CFData, nil)?.moves == true {
+        if data.count <= Self.most, CGImageSourceCreateWithData(data as CFData, nil)?.moves == true {
             self.name = name
             self.data = data
             isImage = true
@@ -43,8 +43,8 @@ public struct Attachment: Identifiable, Sendable {
         isImage = false
     }
 
-    /// In base64 it fits, with the words, the 12 MiB a message may be.
-    private static let largestGIF = 9_000_000
+    /// The bytes one message carries: in base64, with its words, they fit the 12 MiB it may be (docs/apps.md).
+    static let most = 9_400_000
 
     /// The files at these URLs, in order, leaving out a Live Photo's movie: AirDrop and Finder hand over the still and a
     /// movie of the same name, and the picture is what was meant (2026-12-14: eight photos came with eight MOVs, 32 MB, and

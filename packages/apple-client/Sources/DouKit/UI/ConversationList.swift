@@ -141,6 +141,7 @@ public struct ConversationList<Composer: View>: View {
         let rows = rows
         ScrollViewReader { proxy in
             scrollContainer(rows)
+                .environment(\.covered, covered)
                 .keepsPlace(!following)
                 // Messages fade out under the head, and end at the field: what passed below it would show around it.
                 .scrollEdgeEffectHidden(true, for: .bottom)
