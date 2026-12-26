@@ -46,8 +46,12 @@ test("a record is told in pages that leave no call out, and scheduled work is no
     }
     assert.deepEqual(seen, Array.from({ length: 20 }, (_, index) => index + 1));
 
-    assert.doesNotMatch(trace.review({ task: "7" }), /更新前/u);
-    assert.match(new Trace(state, Date.now() + 60_000).review({ task: "7" }), /^# #7 .*由更新前的 Dou 办/u);
+    // A task that went on across an update.
+    const older = new Trace(state, 1), newer = new Trace(state, 2);
+    older.write({ task: 9, kind: "tool", name: "read", ms: 1, arguments: "{}", result: "no link" });
+    newer.write({ task: 9, kind: "tool", name: "read", ms: 1, arguments: "{}", result: "link" });
+    newer.write({ task: 9, kind: "end", entrance: "app", status: "已完成", ms: 2, prompt: "the link" });
+    assert.deepEqual(newer.review({ task: "9" }).match(/^## .*$/gmu).map(line => line.endsWith("，更新前")), [true, false]);
   } finally {
     rmSync(state, { recursive: true });
   }

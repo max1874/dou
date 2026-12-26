@@ -24,7 +24,8 @@ export class Trace {
   readonly #directory: string;
   #today = "";
   #failed = false;
-  // When this Dou was put here, which its own file tells: a task that ended before was done by an older one.
+  // When this Dou was put here, which its own file tells. Every line carries it: a task may go on across an update, and an
+  // older Dou goes on working for a while beside the new files.
   readonly #updated: number;
 
   constructor(state: string, updated = statSync(import.meta.filename).ctimeMs) {
@@ -57,7 +58,7 @@ export class Trace {
         const oldest = `${day(Date.now() - keepDays * 86_400_000)}.jsonl`;
         for (const name of this.#files()) if (name < oldest) rmSync(join(this.#directory, name), { force: true });
       }
-      appendFileSync(join(this.#directory, today), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", { mode: 0o600 });
+      appendFileSync(join(this.#directory, today), JSON.stringify({ time: new Date().toISOString(), ...entry, dou: this.#updated }) + "\n", { mode: 0o600 });
     } catch (error) {
       this.#fail(error);
     }
@@ -108,10 +109,9 @@ export class Trace {
     const outcome = entries.findLast(({ kind, result }) => kind === "outcome" && result);
     const tools = entries.filter(({ kind }) => kind === "tool");
     const slow = tools.map(({ ms }, index) => ({ ms: Number(ms), index })).filter(({ ms }) => ms >= 2_000).sort((a, b) => b.ms - a.ms).slice(0, 6);
-    const calls = tools.map(({ name, ms, error, arguments: given, result }, index) =>
-      `## ${index + 1}. ${name}，${seconds(ms)}${error ? "，失败" : ""}\n${middle(String(given), 2_000)}\n→ ${middle(String(error ?? result ?? ""), 4_000)}`);
+    const calls = tools.map(({ name, ms, error, arguments: given, result, dou }, index) =>
+      `## ${index + 1}. ${name}，${seconds(ms)}${error ? "，失败" : ""}${dou === this.#updated ? "" : "，更新前"}\n${middle(String(given), 2_000)}\n→ ${middle(String(error ?? result ?? ""), 4_000)}`);
     let page = `# #${task} ${day(Date.parse(end.time))}，${seconds(end.ms)}，${calls.length} 次调用，${end.status}` +
-      (Date.parse(end.time) < this.#updated ? `，由更新前的 Dou 办（${this.updated} 更新过）` : "") +
       `${outcome ? `，${outcome.result}：${outcome.why}` : ""}\n用户：${end.prompt}\n回复：${middle(String(entries.findLast(({ kind, content }) => kind === "model" && content)?.content ?? ""), 2_000)}` +
       (slow.length ? `\n最慢的几步：${slow.map(({ ms, index }) => `第 ${index + 1} 步 ${seconds(ms)}`).join("，")}` : "");
     for (let index = from - 1; index < calls.length; index++) {
