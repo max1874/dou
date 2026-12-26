@@ -178,21 +178,24 @@ public enum Pasteboard {
         #endif
     }
 
-    /// A GIF goes as itself; on the Mac also as a file, which is how chat apps and Finder take one that moves.
-    @MainActor @discardableResult public static func copy(_ photo: ConversationPhoto) -> Bool {
-        #if os(macOS)
+    #if os(macOS)
+    /// A GIF goes as itself and as a file, which is how chat apps and Finder take one that moves.
+    @MainActor @discardableResult public static func copy(_ photos: [ConversationPhoto]) -> Bool {
         NSPasteboard.general.clearContents()
-        guard photo.moves else { return NSPasteboard.general.writeObjects([photo.image]) }
-        let item = NSPasteboardItem()
-        item.setData(photo.data, forType: .gif)
-        let file = FileManager.default.temporaryDirectory.appending(path: "图片 \(photo.name.prefix(8)).gif")
-        if (try? photo.data.write(to: file)) != nil { item.setString(file.absoluteString, forType: .fileURL) }
-        return NSPasteboard.general.writeObjects([item])
-        #else
-        UIPasteboard.general.setData(photo.data, forPasteboardType: (photo.moves ? UTType.gif : .jpeg).identifier)
-        return true
-        #endif
+        return NSPasteboard.general.writeObjects(photos.map { photo -> NSPasteboardWriting in
+            guard photo.moves else { return photo.image }
+            let item = NSPasteboardItem()
+            item.setData(photo.data, forType: .gif)
+            let file = FileManager.default.temporaryDirectory.appending(path: "图片 \(photo.name.prefix(8)).gif")
+            if (try? photo.data.write(to: file)) != nil { item.setString(file.absoluteString, forType: .fileURL) }
+            return item
+        })
     }
+    #else
+    @MainActor public static func copy(_ photo: ConversationPhoto) {
+        UIPasteboard.general.setData(photo.data, forPasteboardType: (photo.moves ? UTType.gif : .jpeg).identifier)
+    }
+    #endif
 }
 
 /// Dou's own mark, from each app's `Logo` asset.

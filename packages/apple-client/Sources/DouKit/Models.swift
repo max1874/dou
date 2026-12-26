@@ -542,3 +542,7 @@ public struct DouError: LocalizedError, Sendable {
     var status: Int?
     public var errorDescription: String? { message }
 }
+
+public extension DouError {
+    init(message: String) { self.init(message: message, unpaired: false, status: nil) }
+}

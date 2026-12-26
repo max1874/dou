@@ -116,6 +116,7 @@ struct MainView: View {
         var actions = ConversationActions()
         actions.open = { path.append(.opened($0)) }
         actions.viewPhoto = { viewing = $0 }
+        actions.keepPhotos = { photos in await attempt { try await ConversationPhoto.save(photos) } }
         actions.retry = { item in await attempt { try await conversation.retry(item) } }
         actions.stop = { item in await attempt { try await conversation.stop(item) } }
         actions.answer = { item, text in await attempt { try await conversation.answer(item, text) } }

@@ -7,7 +7,6 @@ import SwiftUI
 struct ImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let photo: ConversationPhoto
-    @State private var saved = 0
     @State private var unsaved: String?
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -30,7 +29,7 @@ struct ImageViewer: View {
                 PhotoImage(photo)
                     .scaledToFit()
                     .contextMenu {
-                        Button("存到照片") { Task { await save() } }
+                        Button("存到照片") { Task { do { try await ConversationPhoto.save([photo]) } catch { unsaved = error.localizedDescription } } }
                         Button("拷贝") { Pasteboard.copy(photo) }
                         share { Text("分享") }
                     }
@@ -81,7 +80,6 @@ struct ImageViewer: View {
             .padding(.bottom, 6)
             .opacity(pull > 0 ? 0 : 1)
         }
-        .sensoryFeedback(.success, trigger: saved)
         .alert("没存到照片", isPresented: Binding { unsaved != nil } set: { if !$0 { unsaved = nil } }) {} message: { Text(unsaved ?? "") }
         .statusBarHidden()
         .presentationBackground(.clear)
@@ -89,19 +87,6 @@ struct ImageViewer: View {
 
     private func share(@ViewBuilder label: () -> some View) -> some View {
         ShareLink(item: photo, preview: SharePreview("图片", image: Image(uiImage: photo.image)), label: label)
-    }
-
-    /// The picture's own bytes, so a GIF still moves in Photos.
-    private func save() async {
-        do {
-            let data = photo.data
-            try await PHPhotoLibrary.shared().performChanges { @Sendable in
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-            }
-            saved += 1
-        } catch {
-            unsaved = error.localizedDescription
-        }
     }
 
     private func anchored(at point: CGPoint, in size: CGSize, scale: CGFloat) -> CGSize {
@@ -131,5 +116,18 @@ struct ImageViewer: View {
             .background(.white.opacity(0.14), in: .circle)
             .background(.black.opacity(0.35), in: .circle)
             .contentShape(.circle)
+    }
+}
+
+extension ConversationPhoto {
+    /// Into Photos as the bytes Dou keeps, so a GIF still moves there.
+    @MainActor static func save(_ photos: [ConversationPhoto]) async throws {
+        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
+            throw DouError(message: "Dou 还不能往照片里存。在「设置」里找到 Dou，把照片打开。")
+        }
+        try await PHPhotoLibrary.shared().performChanges { @Sendable in
+            for photo in photos { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: photo.data, options: nil) }
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

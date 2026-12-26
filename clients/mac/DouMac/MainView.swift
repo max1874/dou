@@ -96,6 +96,7 @@ struct MainView: View {
         var actions = ConversationActions()
         actions.open = { [model] in model.open($0) }
         actions.viewPhoto = { [model] in model.viewing = $0 }
+        actions.keepPhotos = { Pasteboard.copy($0) }
         actions.retry = { [model] in await model.retry($0) }
         actions.stop = { [model] in await model.stop($0) }
         actions.answer = { [model] in await model.answer($0, $1) }
@@ -227,7 +228,7 @@ private struct ImageViewer: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
                 control(copied ? .check : .copy, "拷贝图片", key: KeyboardShortcut("c")) {
-                    copied = Pasteboard.copy(photo)
+                    copied = Pasteboard.copy([photo])
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
                         copied = false

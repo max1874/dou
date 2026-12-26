@@ -4,6 +4,8 @@ import SwiftUI
 public struct ConversationActions: Sendable {
     public var open: @MainActor @Sendable (Opened) -> Void = { _ in }
     public var viewPhoto: @MainActor @Sendable (ConversationPhoto) -> Void = { _ in }
+    /// Takes a message's pictures out of Dou: into Photos on the iPhone, onto the pasteboard on the Mac.
+    public var keepPhotos: @MainActor @Sendable ([ConversationPhoto]) async -> Void = { _ in }
     /// False when it could not be sent again.
     public var retry: @MainActor @Sendable (Item) async -> Bool = { _ in false }
     public var stop: @MainActor @Sendable (Item) async -> Void = { _ in }
@@ -140,12 +142,31 @@ private struct Said<Content: View>: View {
 }
 
 private struct Prompt: View {
+    @Environment(Conversation.self) private var conversation
+    @Environment(\.conversationActions) private var actions
     let item: Item
 
     var body: some View {
         Asked(quote: item.quote, pictures: item.ownImages.isEmpty ? nil : MessageImages(names: item.ownImages),
-              files: item.files, words: item.words, answering: item.asked) {
+              files: item.files, words: item.words, answering: item.asked, extra: item.ownImages.isEmpty ? [] : [keep]) {
             if item.threaded { ThreadLine(item: item) }
+        }
+    }
+
+    private var keep: MenuAction {
+        #if os(macOS)
+        let title = "拷贝图片"
+        #else
+        let title = "存到照片"
+        #endif
+        return MenuAction(title: title) { [conversation, actions, names = item.ownImages] in
+            Task {
+                var photos: [ConversationPhoto] = []
+                for name in names {
+                    if let data = await conversation.imageData(name), let photo = ConversationPhoto(name: name, data: data) { photos.append(photo) }
+                }
+                await actions.keepPhotos(photos)
+            }
         }
     }
 }
@@ -171,6 +192,7 @@ private struct Asked<Pictures: View, After: View>: View {
     let words: String
     /// What 回复 on it answers; nil while it is still on its way.
     let answering: Replying?
+    var extra: [MenuAction] = []
     @ViewBuilder var after: After
 
     var body: some View {
@@ -188,7 +210,7 @@ private struct Asked<Pictures: View, After: View>: View {
                         Bubble(mine: true) { Found(words, mine: true).lineSpacing(5).textSelection(.enabled) }.text(.body)
                     }
                 }
-                .modifier(Answerable(answering: answering))
+                .modifier(Answerable(answering: answering, extra: extra))
                 after
             }
         }
@@ -197,9 +219,10 @@ private struct Asked<Pictures: View, After: View>: View {
 
 private struct Answerable: ViewModifier {
     let answering: Replying?
+    let extra: [MenuAction]
 
     func body(content: Content) -> some View {
-        if let answering { content.messageMenu(answering) } else { content }
+        if let answering { content.messageMenu(answering, extra: extra) } else { content }
     }
 }
 
