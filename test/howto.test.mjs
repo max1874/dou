@@ -45,6 +45,9 @@ test("a record is told in pages that leave no call out, and scheduled work is no
       from = /--from (\d+)$/u.exec(page)?.[1];
     }
     assert.deepEqual(seen, Array.from({ length: 20 }, (_, index) => index + 1));
+
+    assert.doesNotMatch(trace.review({ task: "7" }), /更新前/u);
+    assert.match(new Trace(state, Date.now() + 60_000).review({ task: "7" }), /^# #7 .*由更新前的 Dou 办/u);
   } finally {
     rmSync(state, { recursive: true });
   }

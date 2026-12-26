@@ -544,7 +544,7 @@ export async function serve(location: Location) {
       const { text } = await harness.ask(AbortSignal.any([stopping.signal, AbortSignal.timeout(180_000)]), pickKinds,
         `<howto>\n${(await workspace.howtos()).join("\n") || "none yet"}\n</howto>\n<yesterday>\n${yesterday.join("\n")}\n</yesterday>\n<two_weeks>\n${trace.tasks({ words: "" }).slice(-400).join("\n")}\n</two_weeks>`);
       for (const kind of closing ? [] : pickedKinds(text)) {
-        agent.send(`定时任务到点了（${job.when}）：${lookBack(kind)}`, lookingBack + digest(job.key + due + kind.name));
+        agent.send(`定时任务到点了（${job.when}）：${lookBack(kind, trace.updated)}`, lookingBack + digest(job.key + due + kind.name));
       }
     } catch (error) {
       if (!closing) console.error("Dou could not look back on yesterday:", errorMessage(error));

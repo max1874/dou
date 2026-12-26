@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const keepDays = 14;
@@ -9,6 +9,7 @@ export type Entry = { time: string; task: number; kind: string } & Record<string
 
 // The Beijing day.
 const day = (time: number) => new Date(time + 8 * 3_600_000).toISOString().slice(0, 10);
+const minute = (time: number) => new Date(time + 8 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
 
 const oneLine = (text: unknown, max: number) => middle(String(text ?? "").replace(/\s+/gu, " ").trim(), max);
 // A cut may fall inside a character, which the model's API refuses.
@@ -23,8 +24,11 @@ export class Trace {
   readonly #directory: string;
   #today = "";
   #failed = false;
+  // When this Dou was put here, which its own file tells: a task that ended before was done by an older one.
+  readonly #updated: number;
 
-  constructor(state: string) {
+  constructor(state: string, updated = statSync(import.meta.filename).ctimeMs) {
+    this.#updated = updated;
     this.#directory = join(state, "trace");
     try {
       mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
@@ -32,6 +36,8 @@ export class Trace {
       this.#fail(error);
     }
   }
+
+  get updated() { return minute(this.#updated); }
 
   #fail(error: unknown) {
     if (!this.#failed) console.error("Dou could not write its trace:", error);
@@ -105,6 +111,7 @@ export class Trace {
     const calls = tools.map(({ name, ms, error, arguments: given, result }, index) =>
       `## ${index + 1}. ${name}，${seconds(ms)}${error ? "，失败" : ""}\n${middle(String(given), 2_000)}\n→ ${middle(String(error ?? result ?? ""), 4_000)}`);
     let page = `# #${task} ${day(Date.parse(end.time))}，${seconds(end.ms)}，${calls.length} 次调用，${end.status}` +
+      (Date.parse(end.time) < this.#updated ? `，由更新前的 Dou 办（${this.updated} 更新过）` : "") +
       `${outcome ? `，${outcome.result}：${outcome.why}` : ""}\n用户：${end.prompt}\n回复：${middle(String(entries.findLast(({ kind, content }) => kind === "model" && content)?.content ?? ""), 2_000)}` +
       (slow.length ? `\n最慢的几步：${slow.map(({ ms, index }) => `第 ${index + 1} 步 ${seconds(ms)}`).join("，")}` : "");
     for (let index = from - 1; index < calls.length; index++) {
