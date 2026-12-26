@@ -7,7 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { errorMessage } from "./harness.ts";
 
 export type PushEnv = "production" | "sandbox";
-type Device = { token: string; env: PushEnv; updatedAt: number };
+// `device` is whose it is (devices.ts), so a removed one hears nothing more.
+type Device = { token: string; env: PushEnv; updatedAt: number; device?: string };
 type Stored = { devices: Device[] };
 
 export type PushConfig = {
@@ -101,16 +102,21 @@ export class Push {
     return this.#devices.slice();
   }
 
-  register(rawToken: string, rawEnv?: string): { ok: true; configured: boolean } {
+  register(rawToken: string, rawEnv?: string, device?: string): { ok: true; configured: boolean } {
     const token = rawToken.trim().toLowerCase();
     if (!tokenPattern.test(token)) throw new Error("推送令牌格式不对");
     const env: PushEnv = rawEnv === "sandbox" ? "sandbox" : "production";
     this.#devices = [
       ...this.#devices.filter(device => device.token !== token),
-      { token, env, updatedAt: Date.now() },
+      { token, env, updatedAt: Date.now(), ...device ? { device } : {} },
     ].slice(-maxDevices);
     this.#save();
     return { ok: true, configured: this.configured };
+  }
+
+  forget(device: string) {
+    this.#devices = this.#devices.filter(entry => entry.device !== device);
+    this.#save();
   }
 
   async notify(message: { title?: string; body: string; task?: number }) {
@@ -141,7 +147,7 @@ export class Push {
     if (!this.configured) return;
     const id = randomUUID();
     const began = Date.now();
-    for (let attempt = 1; ; attempt++) {
+    for (let attempt = 1; this.#devices.some(({ token }) => token === device.token); attempt++) {
       const badge = this.#badge;
       try {
         const { status, reason = "" } = await this.#send(device, JSON.stringify({ aps: { ...aps, badge }, ...(task !== undefined ? { task } : {}) }), id);

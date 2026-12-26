@@ -35,9 +35,6 @@ final class Model {
         try PrimaryMac.replaceModelKey(key)
         if account == nil { retryPrimary() }
     }
-    var pairingLink: String? {
-        isLocalAccount ? Account.localPairing(in: PrimaryMac.stateDirectory) : account?.pairingLink
-    }
     private(set) var conversation = Conversation()
     /// What is open beside the conversation, newest last: the panel shows the last and goes back through the rest.
     private(set) var opened: [Opened] = []
@@ -225,6 +222,11 @@ final class Model {
 
     private func use(_ account: Account?) {
         self.account = account
+        conversation.enrolled = { [weak self] own in
+            // Should it not be kept, the next start asks for another with the link's.
+            try? own.saveRemote()
+            self?.account = own
+        }
         if let account { conversation.connect(account) }
     }
 

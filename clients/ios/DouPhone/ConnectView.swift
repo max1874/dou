@@ -64,7 +64,7 @@ struct FirstRun: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
                 Face(size: 168)
-                Text("在 Mac 上打开 Dou，\n点「设置 › 设备」")
+                Text("在 Mac 上打开 Dou，\n点「设置 › 设备 › ＋」")
                     .text(.body)
                     .lineSpacing(6)
                     .multilineTextAlignment(.center)
@@ -99,7 +99,7 @@ struct FirstRun: View {
     }
 }
 
-/// How this iPhone reaches Dou, once it does.
+/// Pairing this iPhone again, once Dou no longer knows it.
 struct PhonePage: View {
     let pairing: Pairing
     let typeAddress: () -> Void

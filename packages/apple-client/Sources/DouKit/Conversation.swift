@@ -54,6 +54,13 @@ public final class Conversation {
     public private(set) var outgoing: [Outgoing] = []
     public private(set) var connection = Connection.connecting
     public private(set) var client: DouClient?
+    /// Every device Dou is reached from, kept current by the stream.
+    public private(set) var devices: [Device] = []
+    private var account: Account?
+    /// Which of them this one is.
+    public var device: String? { account?.device }
+    /// Keeps the account Dou has just given this device a token of its own in.
+    @ObservationIgnored public var enrolled: (Account) -> Void = { _ in }
     private var loop: Task<Void, Never>?
     private var imageCache: [String: Data] = [:]
     private var imageTasks: [String: Task<Data?, Never>] = [:]
@@ -70,17 +77,32 @@ public final class Conversation {
     }
 
     public func connect(_ account: Account) {
+        // Already under way, unless it is waiting for its next attempt.
+        if account == self.account {
+            guard case .offline = connection else { return }
+        }
+        self.account = account
         loop?.cancel()
         client = nil
         connection = .connecting
         shown = Shown.key(account)
         if items.isEmpty, let last = Shown.load(shown) { show(last) }
         loop = Task { [weak self] in
+            var account = account
+            let device = ThisDevice(home: account.device == Device.home)
             var wait = Duration.seconds(1)
             while !Task.isCancelled {
                 do {
                     // Each attempt chooses the way in again: home when it answers, the relay otherwise.
                     let (client, events) = try await DouClient.connect(account)
+                    // A Dou from before devices had tokens of their own goes on with the one they share.
+                    if account.device == nil, let device, let own = try? await client.introduce(device), own != account {
+                        guard let self, !Task.isCancelled else { return }
+                        account = own
+                        self.account = own
+                        self.enrolled(own)
+                        continue
+                    }
                     // Asked together: through the relay each request is a round trip of half a second or more.
                     async let snapshotReply = client.snapshot()
                     async let scheduleReply = client.schedule()
@@ -103,6 +125,8 @@ public final class Conversation {
                     self.model = snapshot.model
                     self.connection = .online
                     self.unread = snapshot.unread
+                    self.devices = snapshot.devices
+                    if let device, account.device != nil { Task { try? await client.introduce(device) } }
                     self.see()
                     self.remember()
                     if let push = self.pushToken {
@@ -115,6 +139,8 @@ public final class Conversation {
                     guard let self, !Task.isCancelled else { return }
                     if (error as? DouError)?.unpaired == true {
                         self.client = nil
+                        self.account = nil
+                        self.devices = []
                         self.connection = .unpaired
                         Shown.forget(self.shown)
                         return
@@ -128,8 +154,18 @@ public final class Conversation {
     }
 
     public func disconnect() {
+        if let account, let device = account.device, device != Device.home {
+            // Over a connection of its own, since this one ends here. Should it not get through, Dou goes on listing this device.
+            Task {
+                let (client, events) = try await DouClient.connect(account)
+                try await client.remove(device: device)
+                withExtendedLifetime(events) {}
+            }
+        }
         loop?.cancel()
         loop = nil
+        account = nil
+        devices = []
         client = nil
         // Called when the account is let go, so its words are not kept on this device.
         saving?.cancel()
@@ -188,6 +224,8 @@ public final class Conversation {
             self.schedule = schedule
         case .topics(let topics):
             self.topics = topics
+        case .devices(let devices):
+            self.devices = devices
         case .unread(let unread):
             self.unread = unread
             see()
@@ -439,6 +477,22 @@ public final class Conversation {
     func tick(_ job: Schedule.Job, due: Date, done: Bool) async throws {
         guard let client else { throw DouError(message: "还没连上 Dou。") }
         try await client.tick(job.key, due: due, done: done)
+    }
+
+    /// Max has taken this device in hand, or put it away.
+    @discardableResult public func hold(_ held: Bool) -> Task<Void, Never> {
+        Task { try? await client?.hold(held) }
+    }
+
+    /// The result arrives as a devices event.
+    func remove(_ device: Device) async throws {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        try await client.remove(device: device.id)
+    }
+
+    func pairingLink() async throws -> String? {
+        guard let client else { throw DouError(message: "还没连上 Dou。") }
+        return try await client.pairingLink()
     }
 
     /// A Dou from before it listed them has none to show.

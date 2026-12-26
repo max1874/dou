@@ -129,7 +129,7 @@ struct DisconnectButton: View {
         Button(title) {
             let alert = NSAlert()
             alert.messageText = "断开与主 Mac 的连接？"
-            alert.informativeText = "之后要在主 Mac 上重新拷贝配对链接才能再连上。"
+            alert.informativeText = "之后要用别的设备上的配对链接才能再连上。"
             alert.addButton(withTitle: "断开").hasDestructiveAction = true
             alert.addButton(withTitle: "取消")
             if alert.runModal() == .alertFirstButtonReturn { disconnect() }

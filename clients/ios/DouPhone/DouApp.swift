@@ -25,6 +25,11 @@ struct DouApp: App {
             .environment(conversation)
             .inked()
             .onChange(of: account, initial: true) { _, account in
+                conversation.enrolled = {
+                    // Should it not be kept, the next start asks for another with the link's.
+                    try? $0.save()
+                    self.account = $0
+                }
                 if let account {
                     conversation.connect(account)
                     PushDelegate.register(onToken: { token, env in conversation.registerPush(token: token, env: env) })
@@ -35,11 +40,18 @@ struct DouApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+                    conversation.hold(true)
+                } else if phase == .background {
+                    putAway()
                 }
             }
             .onChange(of: conversation.unread?.count) { showUnread() }
             // A push may have set the icon while the app slept, and what is seen at once on opening never changes the count here.
-            .onChange(of: conversation.connection) { if conversation.connection == .online { showUnread() } }
+            .onChange(of: conversation.connection) {
+                guard conversation.connection == .online else { return }
+                showUnread()
+                if scenePhase == .active { conversation.hold(true) }
+            }
             // A pairing link from the system camera, or any app, is the whole account.
             .onOpenURL { url in Task { await open(url) } }
             .alert(opened?.title ?? "", isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } }),
@@ -56,13 +68,24 @@ struct DouApp: App {
         UNUserNotificationCenter.current().setBadgeCount(conversation.unread?.count ?? 0) { _ in }
     }
 
+    /// iOS stops the app soon after it leaves the screen, so it asks for the moment it takes to say so.
+    private func putAway() {
+        let asked = UIApplication.shared.beginBackgroundTask()
+        let telling = conversation.hold(false)
+        Task {
+            await telling.value
+            UIApplication.shared.endBackgroundTask(asked)
+        }
+    }
+
     /// Tries the link as manual pairing does, and asks once before it replaces a pairing that is already there.
     private func open(_ url: URL) async {
         guard let paired = Account(link: url.absoluteString) else {
             opened = .failed("这不是 Dou 的配对链接。")
             return
         }
-        guard paired != account else { return }
+        // Dou's own link again, on a device he knows.
+        if let account, account.relay?.id == paired.relay?.id, conversation.connection != .unpaired { return }
         let before = account
         do {
             try await DouClient.verify(paired)

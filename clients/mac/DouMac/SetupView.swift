@@ -92,7 +92,7 @@ struct SetupView: View {
 
     private var secondary: some View {
         form("连接已有的 Dou") {
-            Text("在那台 Mac 上打开 Dou，点「设置 › 设备」，拷贝链接。").text(.body).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+            Text("在那台 Mac 上打开 Dou，点「设置 › 设备」右上角的 ＋，拷贝链接。").text(.body).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
             field("链接") { SecureField("链接", text: $link, prompt: Text(verbatim: "")).onSubmit(connect) }
             actions("连接", enabled: !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: connect)
         }

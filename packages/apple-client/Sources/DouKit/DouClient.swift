@@ -7,6 +7,8 @@ public struct Account: Codable, Hashable, Sendable {
     public var address: URL?
     public var token: String
     public var relay: Relay?
+    /// Which of Dou's devices this one is, once Dou has given it a token of its own; nil while it holds the link's.
+    public var device: String?
 
     public struct Relay: Codable, Hashable, Sendable {
         public var url: URL
@@ -16,10 +18,11 @@ public struct Account: Codable, Hashable, Sendable {
         public var key: Data
     }
 
-    public init(address: URL?, token: String, relay: Relay? = nil) {
+    public init(address: URL?, token: String, relay: Relay? = nil, device: String? = nil) {
         self.address = address
         self.token = token
         self.relay = relay
+        self.device = device
     }
 
     /// The account a pairing link carries: `dou://pair?relay=…&id=…&key=…&lan=…&token=…` (docs/relay.md).
@@ -168,6 +171,32 @@ public struct DouClient: Sendable {
         return (sent.task, sent.reply)
     }
 
+    /// Says what this device is. The first time Dou answers with a token for it alone, which the account returned holds.
+    func introduce(_ device: ThisDevice) async throws -> Account {
+        struct Reply: Decodable { var id: String; var token: String? }
+        let reply: Reply = try await call("POST", "/v1/devices", body: device)
+        guard let token = reply.token else { return account }
+        return Account(address: account.address, token: token, relay: account.relay, device: reply.id)
+    }
+
+    /// Whether Max has this device in hand.
+    func hold(_ held: Bool) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("POST", "/v1/devices/hold", body: ["held": held])
+    }
+
+    func remove(device: String) async throws {
+        struct Done: Decodable { var ok: Bool }
+        let _: Done = try await call("DELETE", "/v1/devices/\(device)")
+    }
+
+    /// The link another device pairs with; nil when Dou has no relay.
+    func pairingLink() async throws -> String? {
+        struct Reply: Decodable { var link: String? }
+        let reply: Reply = try await call("GET", "/v1/devices/link")
+        return reply.link
+    }
+
     public func registerPush(token: String, env: String) async throws {
         struct Payload: Encodable, Sendable { var token: String; var env: String }
         struct Done: Decodable { var ok: Bool }
@@ -302,6 +331,9 @@ public struct DouClient: Sendable {
                         case "topics":
                             struct Payload: Decodable { var topics: [Topic] }
                             continuation.yield(.topics(try Self.decoder.decode(Payload.self, from: data).topics))
+                        case "devices":
+                            struct Payload: Decodable { var devices: [Device] }
+                            continuation.yield(.devices(try Self.decoder.decode(Payload.self, from: data).devices))
                         case "unread": continuation.yield(.unread(try Self.decoder.decode(Unread.self, from: data)))
                         case "text":
                             struct Piece: Decodable { var task: Int; var text: String }
@@ -325,7 +357,7 @@ extension DouError {
         let reason = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]
         // Shown to Max as is: the service words its refusals in Chinese; a bare status code would mean nothing to him.
         self.init(
-            message: status == 401 ? "这台设备的配对失效了，到主 Mac 上重新配对。"
+            message: status == 401 ? "这台设备的配对失效了，要用新的链接重新配对。"
                 : status >= 500 ? "Dou 那边出错了，过会儿再试。" : reason ?? "Dou 没能做到这件事。",
             unpaired: status == 401
         )

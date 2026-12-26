@@ -13,11 +13,12 @@ struct MainView: View {
     @State private var viewing: ConversationPhoto?
     @State private var pairing = Pairing()
     @State private var search = ""
+    @State private var adding = false
 
     private enum Screen: Hashable {
         case opened(Opened), search
         /// Dou himself, and what his page leads to.
-        case dou, gmail, phone, address
+        case dou, gmail, devices, phone, address
     }
 
     var body: some View {
@@ -47,13 +48,19 @@ struct MainView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                     case .opened(let opened): page(opened)
-                    case .dou: DouPage(openMail: { path.append(.gmail) }, openPhone: { path.append(.phone) })
+                    case .dou: DouPage(openMail: { path.append(.gmail) }, openDevices: { path.append(conversation.connection == .unpaired ? .phone : .devices) })
                     case .gmail: GmailPage()
+                    case .devices:
+                        DevicesView(disconnect: forget)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button { adding = true } label: { Icon(.plus, size: 22) }.accessibilityLabel("连接其他设备")
+                                }
+                                .bare()
+                            }
+                            .sheet(isPresented: $adding) { PairingCode().frame(maxWidth: .infinity).padding(.vertical, 32).hugged() }
                     case .phone:
-                        PhonePage(pairing: pairing, typeAddress: { path.append(.address) }) {
-                            Account.forget()
-                            account = nil
-                        }
+                        PhonePage(pairing: pairing, typeAddress: { path.append(.address) }, forget: forget)
                     case .address: AddressPage(pairing: pairing, current: account?.relay == nil ? account : nil)
                     }
                 }
@@ -93,6 +100,11 @@ struct MainView: View {
     /// Said beside Dou's mark; connecting passes in a moment on every launch, and a lost pairing is said in the conversation.
     private var offline: Bool {
         if case .offline = conversation.connection { true } else { false }
+    }
+
+    private func forget() {
+        Account.forget()
+        account = nil
     }
 
     private func pairAgain() {
@@ -146,7 +158,7 @@ struct MainView: View {
 
     #if DEBUG
     /// Reaches a screen named by `DOU_SHOW` once the conversation has loaded, so a simulator can be photographed without
-    /// anyone tapping: `things`, `later`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `dou`, `gmail`, `phone`, `typed` (the address page), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
+    /// anyone tapping: `things`, `later`, `job:<text>`, `note:<path>:<line>`, `search:<text>`, `thread:<task>`, `dou`, `gmail`, `devices`, `phone`, `typed` (the address page), `scan` (the scanner), `photo` (the last picture, opened) or `attach:<path>;…` (those files in the composer, as the file picker gives them).
     private func rehearse() async {
         guard let show = ProcessInfo.processInfo.environment["DOU_SHOW"], !show.isEmpty else { return }
         while conversation.items.isEmpty || conversation.schedule == nil { try? await Task.sleep(for: .milliseconds(200)) }
@@ -163,7 +175,7 @@ struct MainView: View {
             path = [.search]
         } else if show == "later" {
             path = [.opened(.things), .opened(.later(after: Date.now.beijingDay))]
-        } else if let page = ["things": Screen.opened(.things), "dou": .dou, "gmail": .gmail, "phone": .phone, "typed": .address][show] {
+        } else if let page = ["things": Screen.opened(.things), "dou": .dou, "gmail": .gmail, "devices": .devices, "phone": .phone, "typed": .address][show] {
             path = [page]
         } else if show == "scan" {
             pairing.scanning = true
@@ -172,11 +184,11 @@ struct MainView: View {
     #endif
 }
 
-/// Dou himself: his mark, what he is connected to, and how this iPhone reaches him.
+/// Dou himself: his mark, what he is connected to, and the devices he is reached from.
 private struct DouPage: View {
     @Environment(Conversation.self) private var conversation
     let openMail: () -> Void
-    let openPhone: () -> Void
+    let openDevices: () -> Void
 
     var body: some View {
         let mail = conversation.mailAccounts
@@ -193,9 +205,9 @@ private struct DouPage: View {
                     .buttonStyle(PressStyle())
                 }
                 OtherServices(first: mail.isEmpty)
-                Button(action: openPhone) {
-                    ServiceLine("这台 iPhone", first: mail.isEmpty && !conversation.feishu && conversation.plugins.allSatisfy { $0.name == "mail" }) {
-                        Icon(.scan, size: 21)
+                Button(action: openDevices) {
+                    ServiceLine("设备", first: mail.isEmpty && !conversation.feishu && conversation.plugins.allSatisfy { $0.name == "mail" }) {
+                        Icon(.devices, size: 21)
                     } trailing: {
                         Icon(.forward, size: 14).foregroundStyle(.tertiary)
                     }

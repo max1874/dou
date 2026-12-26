@@ -39,7 +39,7 @@ Ask a question whose answer is in your notes. Dou shows the filename, line numbe
 
 If the model provider rejects your key, open **Dou → 设置…** on the Mac where you first entered it. Beside **模型密钥** choose **更换**, enter the replacement and choose **保存**. Dou restarts with the new key; as after any restart, a task interrupted before it changed anything starts again. If the failed question offers **再试一次**, you can retry it in the same conversation.
 
-To add another Mac, choose **连接已有的 Dou** there. On the primary Mac, **设置 → 设备** shows a pairing link and a QR code for phones. Every paired device reaches the same conversation and notes.
+To add another Mac, choose **连接已有的 Dou** there. On a Mac that has Dou, **设置 → 设备 → ＋** shows a pairing link and a QR code. Every paired device reaches the same conversation and notes.
 
 To use Gmail, open **插件 → 邮件** on the primary Mac. On first setup you can import your own Google Desktop app JSON file and authorize the account in your browser. The same mailbox is then available through Dou's other entrances. [Connect your own Gmail account](docs/plugins.md#connect-your-own-gmail-account)
 

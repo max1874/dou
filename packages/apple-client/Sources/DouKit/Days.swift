@@ -35,6 +35,17 @@ public extension Date {
         return (date, weekday)
     }
 
+    /// When a device was last there: the time today and yesterday, the day before that.
+    var lastSeen: String {
+        let c = Self.beijing.dateComponents([.hour, .minute], from: self)
+        let time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        switch dayName {
+        case "今天": return time
+        case "昨天": return "昨天 " + time
+        default: return dayName
+        }
+    }
+
     /// A day in as few words as say it: 今天, 昨天, 明天, a weekday within the week, then the date.
     var dayName: String {
         let calendar = Self.beijing

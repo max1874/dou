@@ -822,7 +822,8 @@ export async function serve(location: Location) {
         return { task: agent.send(text.trim(), app, [...recalled?.images ?? [], ...saved], recalled?.quote, topic, kept, true).id };
       },
       image: async name => ({ url: await images.url(name) }),
-      pushRegister: (token, env) => push.register(token, env),
+      pushRegister: (token, env, device) => push.register(token, env, device),
+      pushForget: device => push.forget(device),
       transcribe: audio => transcribeAudio(audio),
       stop: id => ({ ok: agent.stop(id) }),
       answer: async (id, text) => ({ ok: await agent.answer(id, text) }),

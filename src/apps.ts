@@ -1,9 +1,10 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { Devices } from "./devices.ts";
 import { errorMessage } from "./harness.ts";
 import { openRelay } from "./relay.ts";
 import { StateError } from "./state.ts";
@@ -32,7 +33,8 @@ export type Routes = {
   notes(query: string): Promise<unknown>;
   // What Dou last wrote down, and the last pictures Max sent.
   recent(): Promise<unknown>;
-  pushRegister?(token: string, env?: string): unknown;
+  pushRegister?(token: string, env: string | undefined, device: string): unknown;
+  pushForget?(device: string): void;
   transcribe?(audio: Buffer): Promise<unknown>;
   topics?: {
     list(): unknown;
@@ -81,8 +83,14 @@ async function body(request: IncomingMessage) {
   }
 }
 
+// Who asks, and the devices it may ask about.
+type Asking = { device: string; local: boolean; devices: Devices; link: () => string | null };
+
+// What Max does with a device in his hands, unlike what its app asks by itself.
+const byHand = /^POST \/v1\/(messages|read|transcribe|tasks\/\d+\/answer)$/u;
+
 // One route of the interface, whichever way the request came.
-async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>, local = false) {
+async function answer(routes: Routes, method: string, url: string, body: () => Promise<Call["body"]>, { device, local, devices, link }: Asking) {
   const { pathname, searchParams } = new URL(url, "http://dou");
   const route = `${method} ${pathname}`;
   const task = /^POST \/v1\/tasks\/(\d+)\/(stop|undo|retry|answer)$/u.exec(route);
@@ -90,7 +98,22 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
   const tick = /^POST \/v1\/jobs\/([0-9a-f]{24})\/(tick|untick)$/u.exec(route);
   const runs = /^GET \/v1\/jobs\/([0-9a-f]{24})\/runs$/u.exec(route);
   const topicRoute = /^(PATCH|DELETE) \/v1\/topics\/([a-z0-9-]+)$/u.exec(route);
-  if (route === "GET /v1/snapshot") return routes.snapshot();
+  const removed = /^DELETE \/v1\/devices\/([0-9a-f-]{36})$/u.exec(route);
+  if (byHand.test(route)) devices.hold(device, true);
+  if (route === "GET /v1/snapshot") return { ...routes.snapshot() as object, devices: devices.list() };
+  if (route === "POST /v1/devices") return devices.introduce(device, await body() ?? {});
+  if (route === "POST /v1/devices/hold") {
+    const { held } = await body() ?? {};
+    if (typeof held !== "boolean") throw new Error("send { held }");
+    devices.hold(device, held);
+    return { ok: true };
+  }
+  if (route === "GET /v1/devices/link") return { link: link() };
+  if (removed) {
+    if (!devices.remove(removed[1]!)) throw new NotFound();
+    routes.pushForget?.(removed[1]!);
+    return { ok: true };
+  }
   if (route === "GET /v1/history" && routes.history) {
     const rawBefore = searchParams.get("before");
     const rawLimit = searchParams.get("limit");
@@ -149,7 +172,7 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
     if (typeof token !== "string" || (env !== undefined && typeof env !== "string")) {
       throw new Error("send { token, env?: 'production' | 'sandbox' }");
     }
-    return routes.pushRegister(token, env);
+    return routes.pushRegister(token, env, device);
   }
   if (route === "POST /v1/transcribe" && routes.transcribe) {
     const { data } = await body() ?? {};
@@ -184,8 +207,8 @@ async function answer(routes: Routes, method: string, url: string, body: () => P
 }
 
 // Listens on `address` (host:port) for the apps, and when `relay` is set, reaches them through it too (docs/relay.md). Every
-// request carries the bearer token kept in <state>/app.json, which an app on the same machine reads and a phone is given
-// once, in the pairing link.
+// request carries a bearer token: an app on the same machine reads its own from <state>/app.json, and another device is
+// given one when it is paired (devices.ts).
 export async function openApps(address: string, relay: string | undefined, lan: string | undefined, state: string,
   routes: Routes, fatal: (error: unknown) => void) {
   const [, host, port] = /^(.+):(\d+)$/u.exec(address) ?? [];
@@ -193,12 +216,18 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   const file = join(state, "app.json");
   const saved = await readFile(file, "utf8").then(text => String(JSON.parse(text).token), () => "");
   const token = /^[0-9a-f]{48}$/u.test(saved) ? saved : randomBytes(24).toString("hex");
-  const expected = Buffer.from(token);
-  const authorized = (given = "") => {
-    const bytes = Buffer.from(given);
-    return bytes.length === expected.length && timingSafeEqual(bytes, expected);
-  };
   const listeners = new Set<Listener>();
+  const devices = new Devices(state, token, () => { for (const listener of listeners) listener("devices", { devices: devices.list() }); });
+  // The pairing link carries a token and Dou's key: an app shows it as a QR code for the next device to scan.
+  const link = () => linked ? `dou://pair?${new URLSearchParams({ relay: relay!, id: linked.id, key: linked.key, ...lan ? { lan } : {}, token: devices.pair })}` : null;
+  const listen = (listener: Listener, stream: Parameters<Devices["join"]>[0]) => {
+    const leave = devices.join(stream);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      leave();
+    };
+  };
   const reply = (response: ServerResponse, status: number, value: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     response.end(JSON.stringify(value));
@@ -218,7 +247,10 @@ export async function openApps(address: string, relay: string | undefined, lan: 
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const header = request.headers.authorization;
-    if (!authorized(header?.startsWith("Bearer ") ? header.slice(7) : undefined)) return reply(response, 401, { error: "unauthorized" });
+    const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, "");
+    const local = peer === "::1" || peer?.startsWith("127.") === true;
+    const device = devices.identify(header?.startsWith("Bearer ") ? header.slice(7) : undefined, local);
+    if (device === undefined) return reply(response, 401, { error: "unauthorized" });
     if (request.method === "GET" && request.url?.split("?")[0] === "/v1/events") {
       response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
       response.write(": dou\n\n");
@@ -226,14 +258,11 @@ export async function openApps(address: string, relay: string | undefined, lan: 
         if (response.writableLength > 1 << 20) response.destroy();
         else response.write(type ? `event: ${type}\ndata: ${JSON.stringify(data)}\n\n` : ": \n\n");
       };
-      listeners.add(listener);
-      response.on("close", () => listeners.delete(listener));
+      response.on("close", listen(listener, { device, relayed: false, end: () => response.destroy() }));
       return;
     }
     try {
-      const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, "");
-      const local = peer === "::1" || peer?.startsWith("127.") === true;
-      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request), local));
+      reply(response, 200, await answer(routes, request.method ?? "", request.url ?? "/", () => body(request), { device, local, devices, link }));
     } catch (error) {
       if (response.headersSent) return response.destroy();
       const { status, body } = failed(error);
@@ -247,18 +276,16 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   const local = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
   const linked = relay ? await openRelay(relay, state, {
     async call({ method, path, token, body }) {
-      if (!authorized(token)) return { status: 401, body: { error: "unauthorized" } };
-      return answer(routes, method, path, async () => body).then(body => ({ status: 200, body }), failed);
+      const device = devices.identify(token);
+      if (device === undefined) return { status: 401, body: { error: "unauthorized" } };
+      return answer(routes, method, path, async () => body, { device, local: false, devices, link }).then(body => ({ status: 200, body }), failed);
     },
-    listen(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    listen(token, listener, end) {
+      const device = devices.identify(token);
+      return device === undefined ? undefined : listen(listener, { device, relayed: true, end });
     },
-    authorized,
   }) : undefined;
-  // The pairing link carries the token and Dou's key: the Mac app shows it as a QR code on the Mac mini's own screen.
-  const pairing = linked && `dou://pair?${new URLSearchParams({ relay: relay!, id: linked.id, key: linked.key, ...lan ? { lan } : {}, token })}`;
-  await writeFile(file, JSON.stringify({ address: `http://${local}:${port}`, token, ...pairing ? { pairing } : {} }), { mode: 0o600 });
+  await writeFile(file, JSON.stringify({ address: `http://${local}:${port}`, token }), { mode: 0o600 });
   // A comment now and then keeps proxies and the phone's network from closing a quiet stream.
   const alive = setInterval(() => { for (const listener of listeners) listener("", null); }, 25_000);
   return {

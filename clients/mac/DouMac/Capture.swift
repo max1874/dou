@@ -13,12 +13,13 @@ import SwiftUI
 /// - `DOU_CAPTURE_NOTE=<path>:<line>` opens that note at that line instead; `DOU_CAPTURE_THREAD=<task>` that task's thread.
 /// - `DOU_CAPTURE_REPLY=<item id>[/dou]` answers Max's message of that item (or Dou's answer), as 回复 in its menu does.
 /// - `DOU_CAPTURE_AS=primary|secondary` shows the settings rows that Mac would have, over the development service.
-/// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with; `DOU_CAPTURE_PAIR_LINK=<link>` stands in
-///   for the pairing link a development Dou does not have; `DOU_SHOW=photo` opens the conversation's last picture.
+/// - `DOU_CAPTURE_SETUP=1` shows first run, whatever this Mac is paired with;
+///   `DOU_SHOW=photo` opens the conversation's last picture.
 /// - `DOU_CAPTURE_CLICK=<x>,<y>[,2];…` clicks each point (from the window's top left) through the window's own event handling,
 ///   without the pointer. A trailing 2 makes a double click; `esc` and `return` send those keys, and `key=cmd+shift+t` presses
 ///   that shortcut, printing `key <shortcut> taken|not taken`.
 ///   `field=<x>,<y>` clicks a native text field, then `text=<fixture text>` types without using the system pasteboard.
+///   `press=<title>` presses that button of an alert, whose own buttons take no such click.
 ///   `menu=<x>,<y>,<item>` right-clicks through the app's own dispatch, prints `menu <titles>` of what opens, closes it as it
 ///   opens and chooses that item.
 ///   It prints `clicked <x>,<y> <section>`: what a click reaches, the title bar zone included. A
@@ -155,6 +156,15 @@ private struct CaptureModifier: ViewModifier {
                 if let editor = window.firstResponder as? NSTextView {
                     editor.insertText(String(point.dropFirst(5)), replacementRange: editor.selectedRange())
                 }
+                continue
+            }
+            if point.hasPrefix("press=") {
+                let title = String(point.dropFirst(6))
+                let button = window.contentView?.first(NSButton.self, where: { $0.title == title })
+                button?.performClick(nil)
+                print("press \(title) \(button == nil ? "not found" : "done")")
+                fflush(stdout)
+                try? await Task.sleep(for: .milliseconds(800))
                 continue
             }
             if point == "esc" || point == "return" {
@@ -313,8 +323,10 @@ private struct CaptureModifier: ViewModifier {
 }
 
 private extension NSView {
-    func first<View: NSView>(_ type: View.Type) -> View? {
-        self as? View ?? subviews.lazy.compactMap { $0.first(type) }.first
+    func first<View: NSView>(_ type: View.Type, where matches: (View) -> Bool = { _ in true }) -> View? {
+        if let view = self as? View, matches(view) { return view }
+        for view in subviews { if let found = view.first(type, where: matches) { return found } }
+        return nil
     }
 }
 

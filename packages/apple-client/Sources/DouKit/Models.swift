@@ -368,9 +368,10 @@ public struct Snapshot: Codable, Sendable {
     public var topics: [Topic]
     /// Nil from a Dou that does not count it yet.
     public var unread: Unread?
+    public var devices: [Device]
     public var items: [Item]
 
-    enum CodingKeys: String, CodingKey { case feishu, model, topics, unread, items }
+    enum CodingKeys: String, CodingKey { case feishu, model, topics, unread, devices, items }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -378,6 +379,7 @@ public struct Snapshot: Codable, Sendable {
         model = try c.decode(String.self, forKey: .model)
         topics = try c.decodeIfPresent([Topic].self, forKey: .topics) ?? []
         unread = try c.decodeIfPresent(Unread.self, forKey: .unread)
+        devices = try c.decodeIfPresent([Device].self, forKey: .devices) ?? []
         items = try c.decode([Item].self, forKey: .items)
     }
 }
@@ -522,6 +524,8 @@ public enum Event: Sendable {
     case topics([Topic])
     /// What Max has not seen, whenever it changes, on this device or another.
     case unread(Unread)
+    /// The devices, whole, whenever one comes, goes or is taken in hand.
+    case devices([Device])
 }
 
 /// What an app can do to one scheduled job. Its time and text change by asking Dou in the conversation.

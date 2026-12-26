@@ -10,8 +10,8 @@ import type { Call, Listener } from "./apps.ts";
 
 type Interface = {
   call(call: Call): Promise<{ status: number; body: unknown }>;
-  listen(listener: Listener): () => void;
-  authorized(token?: string): boolean;
+  // Undefined when the token opens nothing; `end` drops the phone when it no longer does.
+  listen(token: string | undefined, listener: Listener, end: () => void): (() => void) | undefined;
 };
 
 const salt = Buffer.from("dou-relay-1");
@@ -44,11 +44,13 @@ class Channel {
   readonly exchange: KeyObject;
   readonly frame: (payload: Buffer) => void;
   readonly api: Interface;
+  readonly drop: () => void;
 
-  constructor(exchange: KeyObject, frame: (payload: Buffer) => void, api: Interface) {
+  constructor(exchange: KeyObject, frame: (payload: Buffer) => void, api: Interface, drop: () => void) {
     this.exchange = exchange;
     this.frame = frame;
     this.api = api;
+    this.drop = drop;
   }
 
   // Returns false when the frame does not open, and the channel must close.
@@ -87,9 +89,10 @@ class Channel {
   async #serve({ id, ...call }: Call & { id: number }) {
     if (call.method !== "GET" || call.path !== "/v1/events") return this.#send({ id, ...await this.api.call(call) });
     // The stream answers like any request, then carries events until the channel closes.
-    if (!this.api.authorized(call.token)) return this.#send({ id, status: 401, body: { error: "unauthorized" } });
+    const stop = this.api.listen(call.token, (event, data) => { if (event) this.#send({ id, event, data }); }, this.drop);
+    if (!stop) return this.#send({ id, status: 401, body: { error: "unauthorized" } });
+    this.#stops.push(stop);
     this.#send({ id, status: 200 });
-    this.#stops.push(this.api.listen((event, data) => { if (event) this.#send({ id, event, data }); }));
   }
 
   end() {
@@ -139,12 +142,13 @@ export async function openRelay(url: string, state: string, api: Interface) {
         return;
       }
       let channel = channels.get(number);
-      if (!channel) channels.set(number, channel = new Channel(exchange, payload => frame(number, payload), api));
-      if (!channel.receive(payload)) {
-        channel.end();
+      const drop = () => {
+        channels.get(number)?.end();
         channels.delete(number);
         frame(number, Buffer.of(close));
-      }
+      };
+      if (!channel) channels.set(number, channel = new Channel(exchange, payload => frame(number, payload), api, drop));
+      if (!channel.receive(payload)) drop();
     });
     ws.addEventListener("close", () => {
       clearInterval(watch);

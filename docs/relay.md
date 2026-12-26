@@ -4,7 +4,7 @@ How a phone reaches Max's one Dou from anywhere, and how it is paired. Asked for
 
 ## What Max does
 
-1. On the Mac mini, in the Dou window, choose 连接其他设备…. A QR code appears.
+1. On any device that has Dou, open 设备 and choose ＋. A QR code appears.
 2. Scan it with the phone (the system camera opens the app, or the app's own scanner). The phone is paired.
 
 From then on the phone reaches Dou directly on the home network and through the relay everywhere else, without Max choosing.
@@ -28,13 +28,13 @@ The service keeps, in its private state (`relay.json`, mode 600):
 - an Ed25519 key pair: Dou's identity at the relay. Dou's relay ID is the first 16 bytes of SHA-256 of its public key, in hex.
 - an X25519 key pair: the static key phones encrypt to.
 
-The pairing link, shown as the QR code and written to `app.json` for the Mac app:
+The pairing link, shown as the QR code:
 
 ```
-dou://pair?relay=wss://relay.yourdou.com&id=<relay id>&key=<X25519 public key, base64url>&lan=http://10.0.0.2:8686&token=<app token>
+dou://pair?relay=wss://relay.yourdou.com&id=<relay id>&key=<X25519 public key, base64url>&lan=http://10.0.0.2:8686&token=<link token>
 ```
 
-It is a password: whoever has it can talk to Dou. It is shown only on the Mac mini's screen, never sent anywhere.
+It is a password: whoever has it can talk to Dou. A device that opens it gets a token of its own and keeps that instead ([apps](apps.md)). Removing any device changes the link, so a link seen earlier opens nothing, and closes the removed device's channel.
 
 ## Relay protocol
 
@@ -55,7 +55,7 @@ Noise NK in spirit, built from what all three platforms have natively (X25519, H
 3. Both compute `k = HKDF-SHA256(salt: "dou-relay-1", ikm: DH(e, Dou's static) ‖ DH(e, e'), info: "", 64 bytes)`. The first 32 bytes key phone→Dou, the last 32 key Dou→phone.
 4. Every later frame is `ChaCha20-Poly1305(key, nonce: 12-byte big-endian counter, starting at 0 per direction)`. A frame that fails to open closes the connection.
 
-Only the holder of Dou's static key can derive `k`, so the phone knows it talks to Dou. Dou's fresh `e'` means a recorded session replayed by the relay derives different keys and fails. The phone proves itself with the app token inside the encrypted channel, as it does over HTTP.
+Only the holder of Dou's static key can derive `k`, so the phone knows it talks to Dou. Dou's fresh `e'` means a recorded session replayed by the relay derives different keys and fails. The phone proves itself with its token inside the encrypted channel, as it does over HTTP.
 
 ## Messages inside the channel
 

@@ -2,7 +2,7 @@ import DouKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The settings, a small window of their own: this Mac's few choices, what Dou is connected to, and pairing another device.
+/// The settings, a small window of their own: this Mac's few choices, what Dou is connected to, and the devices he is reached from.
 struct SettingsView: View {
     @Environment(Model.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
@@ -12,7 +12,7 @@ struct SettingsView: View {
             VStack(spacing: 2) {
                 row("通用", .settings, .general)
                 row("连接", .connectors, .connections)
-                row("设备", .qr, .devices)
+                row("设备", .devices, .devices)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
@@ -20,21 +20,21 @@ struct SettingsView: View {
             .frame(width: 196)
             .frame(maxHeight: .infinity)
             .background(Tokens.field.opacity(0.7))
-            ScrollView {
-                Group {
-                    switch model.settings {
-                    case .general: GeneralSettings()
-                    case .connections: ConnectionSettings()
-                    case .devices: PairingPage()
+            if model.settings == .devices {
+                DevicesView(disconnect: model.disconnectRemote)
+            } else {
+                ScrollView {
+                    Group {
+                        if model.settings == .general { GeneralSettings() } else { ConnectionSettings() }
                     }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 56)
+                    .padding(.bottom, 32)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 32)
-                .padding(.top, 56)
-                .padding(.bottom, 32)
+                .scrollBounceBehavior(.basedOnSize)
+                .id(model.settings)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .id(model.settings)
         }
         .ignoresSafeArea()
         .frame(width: 750, height: 560)
