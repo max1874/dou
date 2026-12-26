@@ -20,6 +20,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Dou 用相机扫 Mac mini 上的连接码，也用它拍照发给 Dou。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Dou 把你选的图片存到照片。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Dou 用麦克风录下你说的话并转成文字发给 Dou。</string>
 	<key>NSLocalNetworkUsageDescription</key>

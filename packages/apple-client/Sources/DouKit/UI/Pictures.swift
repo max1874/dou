@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A picture of the conversation: the whole of it for the viewer, decoded only when drawn, and its tile decoded at the tile's
 /// size. Drawn from the whole picture, each tile held a full-size bitmap, about 4 MB a photo (2026-12-15).
@@ -8,6 +9,8 @@ public struct ConversationPhoto: Identifiable, @unchecked Sendable {
     public let data: Data
     public let image: PlatformImage
     let thumbnail: PlatformImage
+    /// Whether it is a GIF that plays.
+    public let moves: Bool
     public var id: String { name }
 
     init?(name: String, data: Data) {
@@ -18,7 +21,7 @@ public struct ConversationPhoto: Identifiable, @unchecked Sendable {
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true,
         ] as CFDictionary) else { return nil }
-        (self.name, self.data, self.image) = (name, data, image)
+        (self.name, self.data, self.image, moves) = (name, data, image, source.moves)
         #if os(macOS)
         thumbnail = NSImage(cgImage: tile, size: .zero)
         #else
@@ -31,6 +34,59 @@ public struct ConversationPhoto: Identifiable, @unchecked Sendable {
     #else
     private static let scale: CGFloat = 3
     #endif
+}
+
+/// What leaves the app is the picture as Dou keeps it: a GIF still moves where it is shared to.
+extension ConversationPhoto: Transferable {
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .gif, exporting: \.data).exportingCondition(\.moves).suggestedFileName("图片.gif")
+        DataRepresentation(exportedContentType: .jpeg, exporting: \.data).exportingCondition { !$0.moves }.suggestedFileName("图片.jpg")
+    }
+}
+
+/// A picture filling the frame it is given; a GIF plays while it is on screen, unless the system is set not to play them.
+public struct PhotoImage: View {
+    @Environment(\.accessibilityPlayAnimatedImages) private var plays
+    private let photo: ConversationPhoto
+    private let still: PlatformImage
+    @State private var frame: CGImage?
+    #if os(macOS)
+    /// Windows all hidden, or the screen locked: decoding frames nobody sees held 5% of a core.
+    @State private var visible = NSApp.occlusionState.contains(.visible)
+    #else
+    private let visible = true
+    #endif
+
+    public init(_ photo: ConversationPhoto) { self.init(photo, still: photo.image) }
+    init(_ photo: ConversationPhoto, still: PlatformImage) { (self.photo, self.still) = (photo, still) }
+
+    public var body: some View {
+        (frame.map { Image($0, scale: 1, label: Text("图片")) } ?? Image(platformImage: still))
+            .resizable()
+            #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in
+                visible = NSApp.occlusionState.contains(.visible)
+            }
+            #endif
+            .task(id: plays && visible) {
+                frame = nil
+                guard photo.moves, plays, visible else { return }
+                for await next in Self.frames(of: photo.data) {
+                    frame = next
+                }
+            }
+    }
+
+    /// The GIF's frames, each at its time and over again, until nobody waits for them.
+    private static func frames(of data: Data) -> AsyncStream<CGImage> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { frames in
+            let options = [kCGImageAnimationLoopCount: Double.infinity] as CFDictionary
+            let status = CGAnimateImageDataWithBlock(data as CFData, options) { _, image, stop in
+                if case .terminated = frames.yield(image) { stop.pointee = true }
+            }
+            if status != noErr { frames.finish() }
+        }
+    }
 }
 
 /// A file sent, or about to be: its name and size.
@@ -125,8 +181,7 @@ struct PhotoTile: View {
 
     var body: some View {
         let size = size
-        Image(platformImage: photo.thumbnail)
-            .resizable()
+        PhotoImage(photo, still: photo.thumbnail)
             .scaledToFill()
             .frame(width: size.width, height: size.height)
             .clipShape(Self.shape)

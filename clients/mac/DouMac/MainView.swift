@@ -212,8 +212,7 @@ private struct ImageViewer: View {
         ZStack {
             Rectangle().fill(Color(light: 0x0A0B0E, dark: 0x0A0B0E)).ignoresSafeArea().onTapGesture(perform: close)
             ScrollView([.horizontal, .vertical]) {
-                Image(platformImage: photo.image)
-                    .resizable()
+                PhotoImage(photo)
                     .scaledToFit()
                     .containerRelativeFrame([.horizontal, .vertical]) { length, _ in length * zoom * pinch }
                     .onTapGesture(count: 2) { withMotion(.panel) { zoom = zoom > 1 ? 1 : 2 } }
@@ -228,8 +227,7 @@ private struct ImageViewer: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
                 control(copied ? .check : .copy, "拷贝图片", key: KeyboardShortcut("c")) {
-                    NSPasteboard.general.clearContents()
-                    copied = NSPasteboard.general.writeObjects([photo.image])
+                    copied = Pasteboard.copy(photo)
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
                         copied = false

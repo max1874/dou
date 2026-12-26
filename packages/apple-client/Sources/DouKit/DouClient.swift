@@ -146,7 +146,7 @@ public struct DouClient: Sendable {
         return try await call("GET", "/v1/note", query: query)
     }
 
-    /// One image attached to a message, decoded from its `data:` URL into JPEG bytes.
+    /// One image attached to a message, decoded from its `data:` URL: a JPEG, or a GIF as it was sent.
     public func image(_ name: String) async throws -> Data {
         struct ImageReply: Decodable { var url: String }
         let reply: ImageReply = try await call("GET", "/v1/image", query: [URLQueryItem(name: "name", value: name)])

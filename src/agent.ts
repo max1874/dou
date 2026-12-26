@@ -1282,15 +1282,15 @@ export class Agent {
         const first = images.indexOf(name);
         if (first !== index) return { note: `与第 ${first + 1} 张是同一张` };
       }
-      try { return { url: await this.#images.url(name) }; }
+      try { return { url: await this.#images.url(name), moving: this.#images.moving(name) }; }
       catch { return { note: "无法读取" }; }
     }));
-    const labelled = quoted > 0 || slots.some(slot => slot.note);
+    const labelled = quoted > 0 || slots.some(slot => slot.note ?? slot.moving);
     const parts: Part[] = [{ type: "text", text }];
     for (const [index, slot] of slots.entries()) {
       if (labelled) {
         const source = quote?.to !== undefined ? "引用的 Dou 回答所回的用户消息里的" : `引用的${quote?.from === "dou" ? "Dou" : "用户"}消息里的`;
-        const label = [`原消息第 ${index + 1} 张图`, index < quoted && source, slot.note ?? "如下"];
+        const label = [`原消息第 ${index + 1} 张图`, index < quoted && source, slot.note ?? (slot.moving ? "是一张动图，如下是从头到尾依次抽出的几帧，从左到右、从上到下" : "如下")];
         parts.push({ type: "text", text: `（${label.filter(Boolean).join("，")}）` });
       }
       if (slot.url) parts.push({ type: "image_url", image_url: { url: slot.url } });

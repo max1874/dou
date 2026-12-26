@@ -821,7 +821,7 @@ export async function serve(location: Location) {
           Promise.all(files.map(file => images.saveFile(file.name, file.data)))]);
         return { task: agent.send(text.trim(), app, [...recalled?.images ?? [], ...saved], recalled?.quote, topic, kept, true).id };
       },
-      image: async name => ({ url: await images.url(name) }),
+      image: async name => ({ url: await images.shown(name) }),
       pushRegister: (token, env, device) => push.register(token, env, device),
       pushForget: device => push.forget(device),
       transcribe: audio => transcribeAudio(audio),

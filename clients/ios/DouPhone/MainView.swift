@@ -70,7 +70,7 @@ struct MainView: View {
             }
         }
         .modifier(Scanning(pairing: pairing))
-        .fullScreenCover(item: $viewing) { ImageViewer(image: $0.image) }
+        .fullScreenCover(item: $viewing) { ImageViewer(photo: $0) }
         .environment(\.conversationActions, actions)
         .onAppear {
             pairing.connected = {

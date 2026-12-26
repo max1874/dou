@@ -590,7 +590,7 @@ public final class AttachingTextView: NSTextView {
     public var onAttach: ([Attachment]) -> Void = { _ in }
 
     public override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        [.fileURL, .png, .tiff] + super.readablePasteboardTypes
+        [.fileURL, .gif, .png, .tiff] + super.readablePasteboardTypes
     }
 
     public override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
@@ -600,7 +600,7 @@ public final class AttachingTextView: NSTextView {
             onAttach(files)
             return true
         }
-        if pboard.string(forType: .string) == nil, let picture = pboard.data(forType: .png) ?? pboard.data(forType: .tiff) {
+        if pboard.string(forType: .string) == nil, let picture = pboard.data(forType: .gif) ?? pboard.data(forType: .png) ?? pboard.data(forType: .tiff) {
             onAttach([Attachment(name: "图片", data: picture)])
             return true
         }

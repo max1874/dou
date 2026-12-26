@@ -12,8 +12,15 @@ public struct Attachment: Identifiable, Sendable {
     public let isImage: Bool
 
     /// A picture is redrawn as a JPEG at most 2048 px on its long side, the size the service keeps (docs/apps.md), so a
-    /// pasted TIFF or a 48-megapixel photo arrives as one it accepts and fits a relay frame.
+    /// pasted TIFF or a 48-megapixel photo arrives as one it accepts and fits a relay frame. A GIF goes as it is, so it still
+    /// moves, unless it alone would fill the frame.
     public init(name: String, data: Data) {
+        if data.count <= Self.largestGIF, CGImageSourceCreateWithData(data as CFData, nil)?.moves == true {
+            self.name = name
+            self.data = data
+            isImage = true
+            return
+        }
         if let source = CGImageSourceCreateWithData(data as CFData, nil),
            let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }), type.conforms(to: .image),
            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -36,6 +43,9 @@ public struct Attachment: Identifiable, Sendable {
         isImage = false
     }
 
+    /// In base64 it fits, with the words, the 12 MiB a message may be.
+    private static let largestGIF = 9_000_000
+
     /// The files at these URLs, in order, leaving out a Live Photo's movie: AirDrop and Finder hand over the still and a
     /// movie of the same name, and the picture is what was meant (2026-12-14: eight photos came with eight MOVs, 32 MB, and
     /// the message was refused as too big).
@@ -57,4 +67,9 @@ public struct SentFile: Codable, Hashable, Sendable {
     public var size: Int
 
     public var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file) }
+}
+
+extension CGImageSource {
+    /// Whether this is a GIF of more than one frame.
+    var moves: Bool { CGImageSourceGetType(self) as String? == UTType.gif.identifier && CGImageSourceGetCount(self) > 1 }
 }

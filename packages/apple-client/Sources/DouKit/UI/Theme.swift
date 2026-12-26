@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 public typealias PlatformImage = NSImage
@@ -161,6 +162,12 @@ public extension View {
     }
 }
 
+#if os(macOS)
+extension NSPasteboard.PasteboardType {
+    static let gif = Self(UTType.gif.identifier)
+}
+#endif
+
 public enum Pasteboard {
     @MainActor public static func copy(_ text: String) {
         #if os(macOS)
@@ -168,6 +175,22 @@ public enum Pasteboard {
         NSPasteboard.general.setString(text, forType: .string)
         #else
         UIPasteboard.general.string = text
+        #endif
+    }
+
+    /// A GIF goes as itself; on the Mac also as a file, which is how chat apps and Finder take one that moves.
+    @MainActor @discardableResult public static func copy(_ photo: ConversationPhoto) -> Bool {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        guard photo.moves else { return NSPasteboard.general.writeObjects([photo.image]) }
+        let item = NSPasteboardItem()
+        item.setData(photo.data, forType: .gif)
+        let file = FileManager.default.temporaryDirectory.appending(path: "图片 \(photo.name.prefix(8)).gif")
+        if (try? photo.data.write(to: file)) != nil { item.setString(file.absoluteString, forType: .fileURL) }
+        return NSPasteboard.general.writeObjects([item])
+        #else
+        UIPasteboard.general.setData(photo.data, forPasteboardType: (photo.moves ? UTType.gif : .jpeg).identifier)
+        return true
         #endif
     }
 }

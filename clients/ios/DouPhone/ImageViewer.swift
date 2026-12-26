@@ -1,11 +1,14 @@
 import DouKit
+import Photos
 import SwiftUI
 
 /// A conversation photo at screen size. Zoom toward the point under the fingers; keep the
 /// shorter axis centred until the photo is large enough to pan along it.
 struct ImageViewer: View {
     @Environment(\.dismiss) private var dismiss
-    let image: UIImage
+    let photo: ConversationPhoto
+    @State private var saved = 0
+    @State private var unsaved: String?
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var pinch: MagnifyGesture.Value?
@@ -24,9 +27,13 @@ struct ImageViewer: View {
                 let pan = pinch.map { anchored(at: $0.startLocation, in: size, scale: scale) }
                     ?? CGSize(width: offset.width + drag.width, height: offset.height + drag.height)
                 let shift = bounded(pan, in: size, scale: scale)
-                Image(uiImage: image)
-                    .resizable()
+                PhotoImage(photo)
                     .scaledToFit()
+                    .contextMenu {
+                        Button("存到照片") { Task { await save() } }
+                        Button("拷贝") { Pasteboard.copy(photo) }
+                        share { Text("分享") }
+                    }
                     .scaleEffect(scale * (1 - min(pull / 1600, 0.25)))
                     .offset(x: shift.width, y: shift.height + pull)
                     .frame(width: size.width, height: size.height)
@@ -64,10 +71,7 @@ struct ImageViewer: View {
             }
             .ignoresSafeArea()
             HStack {
-                ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
-                    control(.share)
-                }
-                .accessibilityLabel("分享图片")
+                share { control(.share) }.accessibilityLabel("分享图片")
                 Spacer()
                 Button { dismiss() } label: { control(.close) }
                     .accessibilityLabel("关掉")
@@ -77,8 +81,27 @@ struct ImageViewer: View {
             .padding(.bottom, 6)
             .opacity(pull > 0 ? 0 : 1)
         }
+        .sensoryFeedback(.success, trigger: saved)
+        .alert("没存到照片", isPresented: Binding { unsaved != nil } set: { if !$0 { unsaved = nil } }) {} message: { Text(unsaved ?? "") }
         .statusBarHidden()
         .presentationBackground(.clear)
+    }
+
+    private func share(@ViewBuilder label: () -> some View) -> some View {
+        ShareLink(item: photo, preview: SharePreview("图片", image: Image(uiImage: photo.image)), label: label)
+    }
+
+    /// The picture's own bytes, so a GIF still moves in Photos.
+    private func save() async {
+        do {
+            let data = photo.data
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            saved += 1
+        } catch {
+            unsaved = error.localizedDescription
+        }
     }
 
     private func anchored(at point: CGPoint, in size: CGSize, scale: CGFloat) -> CGSize {
@@ -87,13 +110,13 @@ struct ImageViewer: View {
     }
 
     private func fit(in size: CGSize) -> CGFloat {
-        min(size.width / image.size.width, size.height / image.size.height)
+        min(size.width / photo.image.size.width, size.height / photo.image.size.height)
     }
 
     private func bounded(_ offset: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
         let fit = fit(in: size)
-        let x = max((image.size.width * fit * scale - size.width) / 2, 0)
-        let y = max((image.size.height * fit * scale - size.height) / 2, 0)
+        let x = max((photo.image.size.width * fit * scale - size.width) / 2, 0)
+        let y = max((photo.image.size.height * fit * scale - size.height) / 2, 0)
         return CGSize(width: clamp(offset.width, -x, x), height: clamp(offset.height, -y, y))
     }
 
