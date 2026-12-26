@@ -34,7 +34,7 @@ async function redraw(input: string, output: string, pixels: number) {
   await run("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", ...size, input, "--out", output], { timeout: 20_000 });
 }
 
-// A GIF's frames, at most this many, evenly through it.
+// A GIF's frames, at most this many, evenly from its first to its last.
 const maxFrames = 9;
 const frames = [
   'ObjC.import("AppKit");',
@@ -50,7 +50,7 @@ const frames = [
   "  $.NSColor.whiteColor.set;",
   "  $.NSRectFill($.NSMakeRect(0, 0, width * across, height * down));",
   "  for (let i = 0; i < shown; i++) {",
-  "    gif.setPropertyWithValue($.NSImageCurrentFrame, $(Math.floor(i * count / shown)));",
+  "    gif.setPropertyWithValue($.NSImageCurrentFrame, $(Math.round(i * (count - 1) / Math.max(1, shown - 1))));",
   "    gif.drawInRectFromRectOperationFractionRespectFlippedHints(",
   "      $.NSMakeRect(i % across * width, (down - 1 - Math.floor(i / across)) * height, width, height), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1, false, $());",
   "  }",
@@ -69,7 +69,7 @@ async function redrawFrames(input: string, output: string, pixels: number) {
   }
   const { stdout } = await run("identify", ["-format", "%n\n", `gif:${input}`], { timeout: 20_000 });
   const count = Number.parseInt(stdout, 10), shown = Math.min(count, maxFrames), across = Math.ceil(Math.sqrt(shown));
-  const picked = new Set(Array.from({ length: shown }, (_, index) => Math.floor(index * count / shown)));
+  const picked = new Set(Array.from({ length: shown }, (_, index) => Math.round(index * (count - 1) / Math.max(1, shown - 1))));
   const left = Array.from({ length: count }, (_, index) => index).filter(index => !picked.has(index));
   await run("montage", ["(", `gif:${input}`, "-coalesce", ...left.length ? ["-delete", left.join(",")] : [],
     "-resize", `${Math.floor(pixels / (across * Math.ceil(shown / across)))}@>`, ")",
