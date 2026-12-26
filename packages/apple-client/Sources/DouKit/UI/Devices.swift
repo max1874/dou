@@ -363,7 +363,7 @@ private extension Device.Kind {
 
 /// A device in a few plain lines, standing on the ground.
 private struct DeviceDrawing: View {
-    static let line: CGFloat = 1.5
+    nonisolated static let line: CGFloat = 1.5
     let kind: Device.Kind
     let scale: CGFloat
     private let fill: Color, stroke: Color, mark: Color

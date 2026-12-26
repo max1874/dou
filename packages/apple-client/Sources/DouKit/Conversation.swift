@@ -161,8 +161,8 @@ public final class Conversation {
         if let account, let device = account.device, device != Device.home {
             // Over a connection of its own, since this one ends here. Should it not get through, Dou goes on listing this device.
             Task {
-                let (client, events) = try await DouClient.connect(account)
-                try await client.remove(device: device)
+                guard let (client, events) = try? await DouClient.connect(account) else { return }
+                try? await client.remove(device: device)
                 withExtendedLifetime(events) {}
             }
         }
