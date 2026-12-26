@@ -178,13 +178,13 @@ public struct DouClient: Sendable {
     }
 
     /// The account this device goes on with; nil from a Dou of before devices had tokens of their own.
-    func enroll(_ device: ThisDevice) async throws -> Account? {
+    func enroll(_ device: ThisDevice, token: String) async throws -> Account? {
         struct Reply: Decodable { var id: String }
         var device = device
-        device.token = ThisDevice.ownToken
+        device.token = token
         do {
             let reply: Reply = try await call("POST", "/v1/devices", body: device)
-            return Account(address: account.address, token: ThisDevice.ownToken, relay: account.relay, device: reply.id)
+            return Account(address: account.address, token: token, relay: account.relay, device: reply.id)
         } catch let error as DouError where error.status == 404 {
             return nil
         }

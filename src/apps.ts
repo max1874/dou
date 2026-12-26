@@ -217,7 +217,11 @@ export async function openApps(address: string, relay: string | undefined, lan: 
   const [, host, port] = /^(.+):(\d+)$/u.exec(address) ?? [];
   if (!host) throw new Error("DOU_HTTP must be host:port");
   const file = join(state, "app.json");
-  const saved = await readFile(file, "utf8").then(text => String(JSON.parse(text).token), () => "");
+  const saved = await readFile(file, "utf8").then(text => String(JSON.parse(text).token), (error: NodeJS.ErrnoException) => {
+    // Another token would shut out everyone who has this one.
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
   const token = /^[0-9a-f]{48}$/u.test(saved) ? saved : randomBytes(24).toString("hex");
   const listeners = new Set<Listener>();
   const devices = new Devices(state, token, () => { for (const listener of listeners) listener("devices", { devices: devices.list() }); });

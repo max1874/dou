@@ -61,6 +61,8 @@ public final class Conversation {
     public var device: String? { account?.device }
     /// Keeps the account Dou has just given this device a token of its own in.
     @ObservationIgnored public var enrolled: (Account) throws -> Void = { _ in }
+    /// The token this device takes when it is next paired. One that has been removed never comes back.
+    private var ownToken = ThisDevice.newToken()
     private var loop: Task<Void, Never>?
     private var imageCache: [String: Data] = [:]
     private var imageTasks: [String: Task<Data?, Never>] = [:]
@@ -95,7 +97,7 @@ public final class Conversation {
                 do {
                     // Each attempt chooses the way in again: home when it answers, the relay otherwise.
                     let (client, events) = try await DouClient.connect(account)
-                    if account.device == nil, let device, let own = try await client.enroll(device) {
+                    if account.device == nil, let device, let token = self?.ownToken, let own = try await client.enroll(device, token: token) {
                         guard let self, !Task.isCancelled else { return }
                         // One that could not be kept is asked for again the next time; until then the old one serves.
                         if (try? self.enrolled(own)) != nil {
@@ -141,6 +143,7 @@ public final class Conversation {
                     if (error as? DouError)?.unpaired == true {
                         self.client = nil
                         self.account = nil
+                        self.ownToken = ThisDevice.newToken()
                         self.devices = []
                         self.connection = .unpaired
                         Shown.forget(self.shown)
@@ -166,6 +169,7 @@ public final class Conversation {
         loop?.cancel()
         loop = nil
         account = nil
+        ownToken = ThisDevice.newToken()
         devices = []
         client = nil
         // Called when the account is let go, so its words are not kept on this device.
@@ -234,12 +238,19 @@ public final class Conversation {
         rememberSoon()
     }
 
+    #if os(macOS)
+    /// Whether a hand was on this Mac in the last minute.
+    public static var attended: Bool {
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60
+    }
+    #endif
+
     /// Tells Dou that what it has said is seen, when it is.
     private func see() {
         guard looking, connection == .online, let client, let seen = unread, seen.count > 0 else { return }
         #if os(macOS)
         // Dou can be left in front with nobody there, on the Mac mini for days: seen once a hand is on the Mac again.
-        guard CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < 60 else {
+        guard Self.attended else {
             returning?.cancel()
             returning = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(2))

@@ -71,12 +71,18 @@ struct DouApp: App {
 
     /// iOS stops the app soon after it leaves the screen, so it asks for the moment it takes to say so.
     private func putAway() {
-        leaving = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(leaving) }
+        left()
+        leaving = UIApplication.shared.beginBackgroundTask { left() }
         let (telling, asked) = (conversation.hold(false), leaving)
         Task {
             await telling.value
-            UIApplication.shared.endBackgroundTask(asked)
+            if leaving == asked { left() }
         }
+    }
+
+    private func left() {
+        UIApplication.shared.endBackgroundTask(leaving)
+        leaving = .invalid
     }
 
     /// Tries the link as manual pairing does, and asks once before it replaces a pairing that is already there.

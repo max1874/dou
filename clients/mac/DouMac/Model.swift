@@ -1,3 +1,4 @@
+import AppKit
 import DouKit
 import Foundation
 import Observation
@@ -327,6 +328,8 @@ final class Model {
 
     /// Failures from before the connection came back no longer hold; a message that did not go still did not.
     func connectionChanged() {
-        if conversation.connection == .online, lines.contains(where: { !$0.unsent }) { withMotion(.presence) { lines.removeAll { !$0.unsent } } }
+        guard conversation.connection == .online else { return }
+        if NSApplication.shared.isActive, Conversation.attended { conversation.hold(true) }
+        if lines.contains(where: { !$0.unsent }) { withMotion(.presence) { lines.removeAll { !$0.unsent } } }
     }
 }
